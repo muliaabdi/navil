@@ -104,6 +104,7 @@ export default {
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
         }
+        this.status = 'Live'
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
@@ -124,7 +125,9 @@ export default {
       this.status = 'Connected'
     }
     conn.onclose = () => {
-      this.status = 'Disconnected'
+      if (this.status !== 'Live') {
+        this.status = 'Standby'
+      }
     }
   },
   writeChunkDirect(idx, b64Part) {
