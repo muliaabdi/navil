@@ -224,6 +224,46 @@ object MiWearProtocol {
         return out.toByteArray()
     }
 
+    /**
+     * Command{type=20, subtype=1, rpkMessage(22){rpkInfo(2){id(1), unknown2(2)=3, size(3)}}}
+     * Note: field 2 MUST be constant 3; file size MUST be in field 3.
+     */
+    fun buildRpkInstallRequest(packageId: String, fileSize: Int): ByteArray {
+        val rpkInfo = pbString(1, packageId) + pbUint(2, 3L) + pbUint(3, fileSize.toLong())
+        val rpkMsg = pbBytes(2, rpkInfo)
+        return buildCommand(type = 20, subtype = 1, bodyField = 22, body = rpkMsg)
+    }
+
+    /**
+     * Command{type=22, subtype=0, dataUpload(24){dataUploadRequest(1){type(1)=64, md5(2), size(3)}}}
+     */
+    fun buildDataUploadRequest(md5: ByteArray, fileSize: Int, dataType: Int = 64): ByteArray {
+        val req = pbUint(1, dataType.toLong()) + pbBytes(2, md5) + pbUint(3, fileSize.toLong())
+        val dataUpload = pbBytes(1, req)
+        return buildCommand(type = 22, subtype = 0, bodyField = 24, body = dataUpload)
+    }
+
+    /**
+     * Builds the Mass channel payload: 00 | type(64) | md5(16B) | len(4B LE) | data | crc32(4B LE).
+     */
+    fun buildMassBlob(data: ByteArray, dataType: Int = 64): Pair<ByteArray, ByteArray> {
+        val md5 = md5Bytes(data)
+        val inner = ByteArrayOutputStream()
+        inner.write(0x00)
+        inner.write(dataType and 0xFF)
+        inner.write(md5)
+        inner.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(data.size).array())
+        inner.write(data)
+        val innerBytes = inner.toByteArray()
+
+        val crc = java.util.zip.CRC32().apply { update(innerBytes) }.value.toInt()
+        val crcBytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(crc).array()
+        return (innerBytes + crcBytes) to md5
+    }
+
+    fun md5Bytes(data: ByteArray): ByteArray =
+        MessageDigest.getInstance("MD5").digest(data)
+
     fun buildAuthStep1(phoneNonce: ByteArray): ByteArray {
         val phoneNonceMsg = pbBytes(1, phoneNonce)
         val authMsg = pbBytes(30, phoneNonceMsg)

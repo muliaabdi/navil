@@ -32,6 +32,9 @@ class MiBandSppClient(context: Context) {
     private var rxBuffer: ByteArray = ByteArray(0)
     @Volatile private var autoAckEnabled: Boolean = false
 
+    val isAuthenticated: Boolean
+        get() = sessionKeys != null && socket?.isConnected == true
+
     data class AuthReport(
         val authenticated: Boolean,
         val details: String
@@ -145,6 +148,146 @@ class MiBandSppClient(context: Context) {
         } catch (e: Exception) {
             AuthReport(false, "Auth error: ${e.message}")
         }
+    }
+
+    /**
+     * Installs a Xiaomi Vela Quick App (.rpk) over the already-authenticated SPP session
+     * using Command{type=20} + Command{type=22} + Mass channel (ch=2, 963B chunks, ~70ms pacing).
+     */
+    suspend fun installRpk(
+        packageId: String,
+        rpkBytes: ByteArray,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val keys = sessionKeys
+            ?: return@withContext AuthReport(false, "Belum auth SPP — jalankan Auth & Tes (SPP) dulu.")
+        if (rpkBytes.isEmpty()) {
+            return@withContext AuthReport(false, "File RPK kosong.")
+        }
+
+        try {
+            // 1. Pre-warm RPK service on band
+            onLog("RPK: pre-warm list (${rpkBytes.size}B, pkg=$packageId)...")
+            sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+
+            // 2. Request install (type=20, subtype=1)
+            val (blob, md5) = MiWearProtocol.buildMassBlob(rpkBytes, dataType = 64)
+            val cmdInstall = MiWearProtocol.buildRpkInstallRequest(packageId, rpkBytes.size)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, cmdInstall)
+                )
+            )
+            onLog("RPK: menunggu persetujuan rpkInstallStart...")
+
+            val approved = waitForRpkApproval(keys, timeoutMs = 10_000, onLog = onLog)
+                ?: return@withContext AuthReport(false, "Timeout menunggu rpkInstallStart.")
+            if (approved != 0) {
+                return@withContext AuthReport(false, "Band menolak install RPK (cmd=$approved).")
+            }
+
+            // 3. Immediately send DataUploadRequest (type=22, subtype=0)
+            onLog("RPK: disetujui (cmd=0)! Kirim DataUploadRequest...")
+            val cmdDu = MiWearProtocol.buildDataUploadRequest(md5, rpkBytes.size, dataType = 64)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, cmdDu)
+                )
+            )
+
+            val gotAck = waitForDataUploadAck(keys, timeoutMs = 8_000, onLog = onLog)
+            if (!gotAck) {
+                return@withContext AuthReport(false, "Timeout menunggu DataUploadAck.")
+            }
+
+            // 4. Stream chunks over Mass channel (ch=2, opcode=1 Plain)
+            val fragSize = 963
+            val total = (blob.size + fragSize - 1) / fragSize
+            onLog("RPK: upload $total chunk (${blob.size}B) via ch=2 Mass...")
+            for (i in 0 until total) {
+                val start = i * fragSize
+                val end = minOf(start + fragSize, blob.size)
+                val part = blob.copyOfRange(start, end)
+                val pkt = java.nio.ByteBuffer.allocate(4 + part.size)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .putShort(total.toShort())
+                    .putShort((i + 1).toShort())
+                    .put(part)
+                    .array()
+                writeRaw(
+                    MiWearProtocol.encodeDataFrame(
+                        seq = nextSeq(),
+                        channel = MiWearProtocol.CH_MASS,
+                        opcode = MiWearProtocol.OP_PLAIN,
+                        payload = pkt
+                    )
+                )
+                if (i == 0 || (i + 1) % 20 == 0 || i == total - 1) {
+                    onLog("RPK: chunk ${i + 1}/$total")
+                }
+                Thread.sleep(70)
+            }
+
+            onLog("RPK: upload selesai. Menunggu verifikasi band...")
+            Thread.sleep(2_500)
+            val verify = sendEncryptedProbe(type = 20, subtype = 0, label = "RpkVerify", onLog = onLog)
+            AuthReport(true, "RPK OK ($total chunks) | $verify")
+        } catch (e: Exception) {
+            AuthReport(false, "RPK error: ${e.message}")
+        }
+    }
+
+    private fun waitForRpkApproval(
+        keys: MiWearProtocol.SessionKeys,
+        timeoutMs: Long,
+        onLog: (String) -> Unit
+    ): Int? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+            val resp = readNextDataFrame(timeoutMs = remaining, onLog = onLog) ?: return null
+            val decoded = if (resp.opcode == MiWearProtocol.OP_ENCRYPTED) {
+                MiWearProtocol.aes128Ctr(keys.decKey, resp.payload)
+            } else {
+                resp.payload
+            }
+            val cmd = MiWearProtocol.parsePb(decoded)
+            if (cmd.firstVarint(1)?.toInt() == 20) {
+                val rpkMsg = cmd.firstBytes(22)?.let { MiWearProtocol.parsePb(it) }
+                val startMsg = rpkMsg?.firstBytes(3)?.let { MiWearProtocol.parsePb(it) }
+                val cmdVal = startMsg?.firstVarint(1)?.toInt()
+                if (cmdVal != null) return cmdVal
+            }
+        }
+        return null
+    }
+
+    private fun waitForDataUploadAck(
+        keys: MiWearProtocol.SessionKeys,
+        timeoutMs: Long,
+        onLog: (String) -> Unit
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+            val resp = readNextDataFrame(timeoutMs = remaining, onLog = onLog) ?: return false
+            val decoded = if (resp.opcode == MiWearProtocol.OP_ENCRYPTED) {
+                MiWearProtocol.aes128Ctr(keys.decKey, resp.payload)
+            } else {
+                resp.payload
+            }
+            val cmd = MiWearProtocol.parsePb(decoded)
+            if (cmd.firstVarint(1)?.toInt() == 22) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun sendEncryptedProbe(

@@ -44,6 +44,13 @@
                 android:layout_marginStart="8dp"
                 android:backgroundTint="#1E8E3E"
                 android:text="Auth &amp; Tes (SPP)" />
+
+            <Button
+                android:id="@+id/installRpkButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Install RPK" />
         </LinearLayout>
 
         <TextView

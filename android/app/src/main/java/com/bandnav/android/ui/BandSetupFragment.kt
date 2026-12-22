@@ -1,11 +1,13 @@
 package com.bandnav.android.ui
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +25,12 @@ class BandSetupFragment : Fragment() {
     private val app get() = requireActivity().application as BandNavApplication
     private var validatedKeyHex: String? = null
     private var validatedMac: String? = null
+
+    private val rpkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            installSelectedRpk(uri)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -93,6 +101,15 @@ class BandSetupFragment : Fragment() {
             }
         }
 
+        binding.installRpkButton.setOnClickListener {
+            if (!app.sppClient.isAuthenticated) {
+                binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                binding.keyStatusText.text = "Jalankan Auth & Tes (SPP) dulu sebelum install RPK."
+                return@setOnClickListener
+            }
+            rpkPicker.launch(arrayOf("*/*"))
+        }
+
         binding.scanButton.setOnClickListener {
             if (app.bleManager.state.value.isScanning) {
                 app.bleManager.stopScan()
@@ -149,6 +166,31 @@ class BandSetupFragment : Fragment() {
             "Belum ada log."
         } else {
             state.logs.joinToString("\n")
+        }
+    }
+
+    private fun installSelectedRpk(uri: Uri) {
+        val bytes = runCatching {
+            requireContext().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+            binding.keyStatusText.text = "Gagal membaca file RPK."
+            return
+        }
+        binding.installRpkButton.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = app.sppClient.installRpk(
+                packageId = "com.bandnav.band",
+                rpkBytes = bytes,
+                onLog = { msg -> app.bleManager.logExternal(msg) }
+            )
+            binding.installRpkButton.isEnabled = true
+            binding.keyStatusText.setTextColor(
+                if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
+            )
+            binding.keyStatusText.text = report.details
+            app.bleManager.logExternal(report.details)
         }
     }
 
