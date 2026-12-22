@@ -48,7 +48,7 @@ object MapFrameRenderer {
         speedKmh: Int,
         route: RouteData?,
         step: NavStep?,
-        jpegQuality: Int = 72
+        jpegQuality: Int = 58
     ): RenderedFrame {
         val bitmap = Bitmap.createBitmap(BAND_WIDTH, BAND_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

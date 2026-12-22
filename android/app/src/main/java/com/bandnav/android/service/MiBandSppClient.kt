@@ -32,6 +32,7 @@ class MiBandSppClient(context: Context) {
     private var rxBuffer: ByteArray = ByteArray(0)
     @Volatile private var autoAckEnabled: Boolean = false
     private val appFingerprints = mutableMapOf<String, ByteArray>()
+    private var frameCounter: Int = 1
 
     val isAuthenticated: Boolean
         get() = sessionKeys != null && socket?.isConnected == true
@@ -211,6 +212,72 @@ class MiBandSppClient(context: Context) {
             AuthReport(true, "HUD terkirim ke Mi Band 9 ($distance · $street)")
         } catch (e: Exception) {
             AuthReport(false, "Gagal kirim HUD: ${e.message}")
+        }
+    }
+
+    /**
+     * Streams a 192x490 JPEG frame to `com.bandnav.band` as chunked Base64 JSON messages
+     * over ThirdpartyApp SEND_PHONE_MESSAGE (Command{type=20, subtype=8}).
+     */
+    suspend fun sendNavFrame(
+        packageName: String = "com.bandnav.band",
+        jpegBytes: ByteArray,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val keys = sessionKeys
+            ?: return@withContext AuthReport(false, "Belum auth SPP — jalankan Auth & Tes (SPP) dulu.")
+
+        var fp = appFingerprints[packageName]
+        if (fp == null) {
+            sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+            fp = appFingerprints[packageName]
+        }
+        if (fp == null) {
+            return@withContext AuthReport(false, "Fingerprint $packageName tidak ditemukan.")
+        }
+
+        try {
+            val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+            val chunkSize = 550
+            val total = (b64.length + chunkSize - 1) / chunkSize
+            val id = frameCounter++
+
+            fun sendJson(obj: org.json.JSONObject) {
+                val payload = obj.toString().toByteArray(Charsets.UTF_8)
+                val cmd = MiWearProtocol.buildThirdPartyMessage(packageName, fp, payload)
+                writeRaw(
+                    MiWearProtocol.encodeDataFrame(
+                        seq = nextSeq(),
+                        channel = MiWearProtocol.CH_PB,
+                        opcode = MiWearProtocol.OP_ENCRYPTED,
+                        payload = MiWearProtocol.aes128Ctr(keys.encKey, cmd)
+                    )
+                )
+            }
+
+            // Begin frame
+            sendJson(org.json.JSONObject().put("type", "fb").put("id", id).put("n", total))
+            Thread.sleep(40)
+
+            for (i in 0 until total) {
+                val start = i * chunkSize
+                val end = minOf(start + chunkSize, b64.length)
+                val part = b64.substring(start, end)
+                sendJson(
+                    org.json.JSONObject()
+                        .put("type", "fc")
+                        .put("id", id)
+                        .put("i", i)
+                        .put("d", part)
+                )
+                Thread.sleep(35)
+            }
+
+            val msg = "Frame #$id terkirim (${jpegBytes.size}B JPEG, $total chunks)"
+            onLog(msg)
+            AuthReport(true, msg)
+        } catch (e: Exception) {
+            AuthReport(false, "Gagal kirim frame: ${e.message}")
         }
     }
 

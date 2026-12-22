@@ -1,6 +1,6 @@
 <template>
   <div class="root">
-    <!-- Live raster map frame pushed from iPhone (192x490) -->
+    <!-- Live raster map frame pushed from phone (192x490 JPEG via base64) -->
     <image if="{{frameSrc}}" class="map-frame" src="{{frameSrc}}"></image>
 
     <!-- Fallback HUD when waiting for map frame -->
@@ -28,9 +28,13 @@ export default {
     clock: '--:--',
     speed: '0',
     distance: '-- m',
-    street: 'Menunggu iPhone...',
+    street: 'Menunggu HP...',
     status: 'BLE Disconnected',
-    frameSrc: ''
+    frameSrc: '',
+    rxId: -1,
+    rxTotal: 0,
+    rxGot: 0,
+    rxParts: []
   },
   onInit() {
     this.updateClock()
@@ -47,6 +51,26 @@ export default {
           this.status = 'Connected'
           if (msg.vibrate) {
             vibrator.vibrate({ mode: 'short' })
+          }
+        } else if (msg.type === 'fb') {
+          // Begin chunked base64 JPEG frame
+          this.rxId = msg.id
+          this.rxTotal = msg.n || 0
+          this.rxGot = 0
+          this.rxParts = new Array(this.rxTotal)
+          this.status = 'RX 0/' + this.rxTotal
+        } else if (msg.type === 'fc' && msg.id === this.rxId) {
+          // Append base64 chunk
+          if (msg.i >= 0 && msg.i < this.rxTotal && !this.rxParts[msg.i]) {
+            this.rxParts[msg.i] = msg.d || ''
+            this.rxGot++
+            this.status = 'RX ' + this.rxGot + '/' + this.rxTotal
+            if (this.rxGot === this.rxTotal) {
+              const b64 = this.rxParts.join('')
+              this.frameSrc = 'data:image/jpeg;base64,' + b64
+              this.rxParts = []
+              this.status = 'Live Map'
+            }
           }
         } else if (msg.type === 'frame' && msg.src) {
           this.frameSrc = msg.src

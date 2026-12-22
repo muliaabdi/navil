@@ -189,14 +189,22 @@ class NavigationFragment : Fragment() {
             val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
             if (app.sppClient.isAuthenticated) {
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val report = app.sppClient.sendNavHud(
+                    val hudReport = app.sppClient.sendNavHud(
                         speedKmh = speed,
                         distance = dist,
                         street = street,
                         vibrate = true,
                         onLog = { msg -> app.bleManager.logExternal(msg) }
                     )
-                    app.bleManager.logExternal(report.details)
+                    app.bleManager.logExternal(hudReport.details)
+
+                    lastFrame?.let { frame ->
+                        val frameReport = app.sppClient.sendNavFrame(
+                            jpegBytes = frame.jpegBytes,
+                            onLog = { msg -> app.bleManager.logExternal(msg) }
+                        )
+                        app.bleManager.logExternal(frameReport.details)
+                    }
                 }
             } else {
                 lastFrame?.let { app.bleManager.sendFramePreview(it.jpegBytes) }
