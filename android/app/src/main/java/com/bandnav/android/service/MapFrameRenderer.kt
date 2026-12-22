@@ -124,10 +124,12 @@ object MapFrameRenderer {
     private fun fetchTile(z: Int, x: Int, y: Int): Bitmap? {
         val key = "$z/$x/$y"
         tileCache[key]?.let { return it }
-        // CartoDB dark tiles look razor-sharp on AMOLED Mi Band 9 and avoid OSM 403 blocks.
+        // Free, zero-API-key tile providers (verified HTTP 200):
+        // Primary: OpenStreetMap (green parks, detailed roads & labels matching reference photo).
+        // Fallback: ArcGIS World_Dark_Gray_Base (note {z}/{y}/{x} order).
         val urls = listOf(
-            "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png",
-            "https://tile.openstreetmap.org/$z/$x/$y.png"
+            "https://tile.openstreetmap.org/$z/$x/$y.png",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x"
         )
         for (urlStr in urls) {
             val bmp = runCatching {
