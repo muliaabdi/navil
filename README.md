@@ -17,7 +17,6 @@
   <p>
     <a href="#ringkasan-platform">Platform</a> ·
     <a href="#cara-connect-dan-pakai-di-android">Android</a> ·
-    <a href="#build-dan-install-ios-18-sidestore">iOS 18</a> ·
     <a href="#troubleshooting-android">Troubleshooting</a> ·
     <a href="#struktur-proyek">Struktur</a> ·
     <a href="#keamanan">Keamanan</a>
@@ -104,18 +103,6 @@ Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.8.2.rpk`. Salin
 | `RPK error: Broken pipe` | Tutup paksa Mi Fitness di Android dan pastikan tidak ada perangkat lain yang memegang koneksi aktif ke band, lalu ulangi **Install RPK**. |
 | `SPP connect gagal` | Matikan Bluetooth sementara di ponsel lain (misalnya iPhone) yang terpasang ke band, restart Mi Band 9, lalu ketuk **Auth SPP** lagi. |
 | Ikon launcher masih ikon lama setelah update `.rpk` | Mi Band 9 menyimpan cache ikon berdasarkan package ID (`com.bandnav.band`). Restart Mi Band 9 sekali untuk memuat ikon baru. |
-
-## Build dan Install iOS 18 (SideStore)
-
-Workflow `.github/workflows/build-ios.yml` tidak berjalan pada setiap push ke `main` agar tidak memboroskan menit build macOS. File `.ipa` hanya dibuat saat dibutuhkan:
-
-1. Jalankan manual lewat **Actions > Build iOS IPA > Run workflow** di GitHub, atau push tag versi `v*`:
-   ```bash
-   git tag v0.5.1 && git push origin v0.5.1
-   ```
-2. Unduh artifact `Navil-iOS-IPA` berisi `Navil-0.5.0-unsigned.ipa`.
-3. Pasang ke iPhone (iOS 18) menggunakan **SideStore**.
-4. Di tab **Band**, pilih folder `On My iPhone/Mi Fitness` sekali. Akses folder disimpan lewat security-scoped bookmark tanpa input MAC atau token manual.
 
 ## Struktur Proyek
 
