@@ -95,11 +95,13 @@ class BandHomeFragment : Fragment() {
             if (checked && !GoogleMapsNotificationListener.isEnabled(requireContext())) {
                 binding.googleMapsSwitch.isChecked = false
                 app.preferences.googleMapsBridge = false
+                (activity as? MainActivity)?.updateNavigationTabVisibility(false)
                 showStatus("Enable Notification Access for Navil in Android Settings.", isError = true)
                 GoogleMapsNotificationListener.openSettings(requireContext())
                 return@setOnCheckedChangeListener
             }
             app.preferences.googleMapsBridge = checked
+            (activity as? MainActivity)?.updateNavigationTabVisibility(checked)
             showStatus(
                 if (checked) "Google Maps Mode enabled. Start navigation in Google Maps."
                 else "Google Maps Mode disabled.",
@@ -120,7 +122,9 @@ class BandHomeFragment : Fragment() {
         }
 
         binding.tilePreview.setOnClickListener {
-            (activity as? MainActivity)?.openTab(R.id.menu_navigation)
+            if (!app.preferences.googleMapsBridge) {
+                (activity as? MainActivity)?.openTab(R.id.menu_navigation)
+            }
         }
 
         binding.installRpkRow.setOnClickListener {

@@ -51,6 +51,12 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        val hideNavTab = app.preferences.googleMapsBridge
+        binding.bottomNav.menu.findItem(R.id.menu_navigation)?.isVisible = !hideNavTab
+        if (hideNavTab && activeTabId == R.id.menu_navigation) {
+            activeTabId = R.id.menu_home
+        }
+
         if (binding.bottomNav.selectedItemId != activeTabId) {
             binding.bottomNav.selectedItemId = activeTabId
         } else {
@@ -66,7 +72,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openTab(menuItemId: Int) {
+        if (menuItemId == R.id.menu_navigation && app.preferences.googleMapsBridge) return
         binding.bottomNav.selectedItemId = menuItemId
+    }
+
+    fun updateNavigationTabVisibility(hide: Boolean) {
+        binding.bottomNav.menu.findItem(R.id.menu_navigation)?.isVisible = !hide
+        if (hide && activeTabId == R.id.menu_navigation) {
+            binding.bottomNav.selectedItemId = R.id.menu_home
+        }
     }
 
     private fun showTab(menuItemId: Int) {

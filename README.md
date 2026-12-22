@@ -8,13 +8,14 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Mi%20Band%209-Vela%20RPK%20v0.8.2-0F766E?style=flat-square" alt="Vela RPK v0.8.2" />
+    <img src="https://img.shields.io/badge/Mi%20Band%209-Vela%20RPK%20v0.9.24-0F766E?style=flat-square" alt="Vela RPK v0.9.24" />
     <img src="https://img.shields.io/badge/Android-Kotlin%20%7C%20SPP%20ch.5-18181B?style=flat-square" alt="Android Kotlin SPP" />
     <img src="https://img.shields.io/badge/iOS%2018-SwiftUI%20%7C%20BLE%20V2-18181B?style=flat-square" alt="iOS 18 SwiftUI BLE V2" />
     <img src="https://img.shields.io/badge/License-MIT-71717A?style=flat-square" alt="MIT License" />
   </p>
 
   <p>
+    <a href="#tampilan">Tampilan</a> ·
     <a href="#ringkasan-platform">Platform</a> ·
     <a href="#cara-connect-dan-pakai-di-android">Android</a> ·
     <a href="#troubleshooting-android">Troubleshooting</a> ·
@@ -24,6 +25,24 @@
 </div>
 
 ---
+
+## Tampilan
+
+### Xiaomi Smart Band 9 (`192x490`)
+
+| Standby | Portrait | Landscape |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/miband-standby.png" width="140" alt="Mi Band 9 Standby" /> | <img src="docs/screenshots/miband-portrait.png" width="140" alt="Mi Band 9 Portrait Navigation" /> | <img src="docs/screenshots/miband-landscape.png" width="320" alt="Mi Band 9 Landscape Navigation" /> |
+
+> Pratinjau band dirender langsung dari aset `band-app/src/common/` (`arrows/`, `arrows_land/`, `sprites/`) dan tata letak `index.ux` (`v0.9.24`).
+
+### Aplikasi Companion
+
+| Android — Band Dashboard | Android — Navigate |
+| :---: | :---: |
+| <img src="docs/screenshots/android-band.png" width="280" alt="Android Band Dashboard" /> | <img src="docs/screenshots/android-navigate.png" width="280" alt="Android Navigate" /> |
+
+> **iOS 18 (SwiftUI):** Menggunakan tata letak 3 tab yang sama (`Band`, `Navigate`, `Settings`) dengan **MapKit** dan dukungan tempel tautan/koordinat Google Maps. Screenshot langsung iPhone belum ditambahkan karena build dibuat tanpa perangkat macOS/iOS lokal.
 
 ## Ringkasan Platform
 
@@ -41,15 +60,16 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Android companion | `android/` | Classic BT SPP (channel 5) | `gradle assembleDebug` |
 | iOS 18 companion | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.5.0-unsigned.ipa` (GitHub Actions) |
-| Vela Quick App | `band-app/` | `system.interconnect` | `v0.8.2` (`aiot build`) |
+| Vela Quick App | `band-app/` | `system.interconnect` | `v0.9.24` (`aiot build`) |
 
 ## Kemampuan Saat Ini
 
-- Peta raster heading-up `192x490` dari tile OpenStreetMap (fallback ArcGIS World Street Map, tanpa API key) dengan garis rute biru-putih dan panah arah selalu menghadap atas.
-- HUD langsung di band: badge kecepatan (`km/h`), jam kompak membulat di atas, kartu instruksi di bawah dengan 7 ikon panah PNG (`36x36`), jarak, dan nama jalan.
-- Layar band tetap menyala saat Navil aktif (`system.brightness`) dan bergetar ketika jarak ke belokan `<= 50 m`.
-- Pembaruan HUD otomatis setiap 2 detik; peta raster dikirim ulang saat mulai navigasi, posisi bergeser `>= 35 m`, atau setiap 25 detik. Koneksi SPP otomatis dilepas saat menekan **Stop**.
-- Pilihan rute **Motor** dan **Mobil** menggunakan Nominatim dan OSRM tanpa API key.
+- HUD 2 segmen di Mi Band 9 dalam mode **Portrait** dan **Landscape** (sprite PNG pra-rotasi `-90°` CW tanpa CSS transform) plus layar **Standby** bawaan saat navigasi tidak aktif.
+- Getaran 2 tahap per belokan: `short` saat jarak `<= 50 m`, `long` saat jarak `<= 25 m`.
+- **Google Maps Mode** di Android (membaca notifikasi Google Maps secara langsung lewat `NotificationListenerService`), serta tempel tautan/koordinat Google Maps via **MapKit** di iOS.
+- Mode **Simulate** bawaan untuk menguji semua panah belokan dan getaran tanpa bergerak keluar, serta foreground service di Android agar navigasi tetap aktif saat layar mati.
+- Layar band tetap menyala saat Navil aktif (`system.brightness`). Pembaruan HUD otomatis setiap `1,5` detik.
+- Pilihan rute **Bike** dan **Car** menggunakan Nominatim dan OSRM tanpa API key.
 
 ## Cara Connect dan Pakai di Android
 
@@ -87,7 +107,7 @@ cd band-app
 ./node_modules/.bin/aiot build
 ```
 
-Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.8.2.rpk`. Salin file tersebut ke `/sdcard/Download/` di ponsel atau tablet, lalu di tab **Band** aplikasi Navil ketuk **Install RPK** dan pilih file itu.
+Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.9.24.rpk`. Salin file tersebut ke `/sdcard/Download/` di ponsel atau tablet, lalu di tab **Band** aplikasi Navil ketuk **Install / Update RPK** dan pilih file itu.
 
 ### 5. Mulai navigasi
 
@@ -115,7 +135,7 @@ Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.8.2.rpk`. Salin
 | `android/service/BandPreferences.kt` | Penyimpanan lokal MAC, nama perangkat, dan `authKey` |
 | `android/data/` | Klien Nominatim dan OSRM tanpa API key |
 | `android/ui/` | Antarmuka Android (`NavigationFragment`, `BandSetupFragment`, `MainActivity`) |
-| `band-app/` | Xiaomi Vela Quick App (`v0.8.2`, package `com.bandnav.band`, nama tampilan `Navil`, double-buffer `nav_a.jpg` / `nav_b.jpg`, ikon panah di `src/common/arrows/`) |
+| `band-app/` | Xiaomi Vela Quick App (`v0.9.24`, package `com.bandnav.band`, nama tampilan `Navil`, ikon panah & sprite landscape di `src/common/`) |
 | `ios/` dan `project.yml` | Aplikasi companion iOS 18 (SwiftUI, XcodeGen, BLE V2 `005E` / `005F`) |
 | `.github/workflows/build-ios.yml` | Workflow GitHub Actions untuk build unsigned `.ipa` (manual atau tag `v*`) |
 
