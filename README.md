@@ -4,7 +4,7 @@
   <h1>Navil</h1>
 
   <p>
-    Navigasi belok-demi-belok dengan peta heading-up <code>192x490</code> untuk <strong>Xiaomi Smart Band 9</strong>.
+    Navigasi turn-by-turn dengan peta heading-up <code>192x490</code> untuk <strong>Xiaomi Smart Band 9</strong>.
   </p>
 
   <p>
