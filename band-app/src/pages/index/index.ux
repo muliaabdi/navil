@@ -1,7 +1,7 @@
 <template>
   <stack class="root">
     <!-- Native vector map canvas (192x490) -->
-    <canvas id="mapCanvas" class="map-canvas"></canvas>
+    <canvas id="mapCanvas" class="map-canvas" width="192" height="490"></canvas>
 
     <!-- HUD overlay layer -->
     <div class="overlay">
@@ -70,7 +70,7 @@ export default {
           if (Array.isArray(msg.pts)) {
             this.routePts = msg.pts
           }
-          this.status = msg.type === 'vec' ? 'Live Map' : 'Connected'
+          this.status = msg.type === 'vec' ? ('Live ' + this.routePts.length + 'pt') : 'Connected'
           this.drawMap()
           if (msg.vibrate) {
             vibrator.vibrate({ mode: 'short' })
@@ -117,29 +117,29 @@ export default {
       ctx.stroke()
     }
 
-    const pts = this.routePts
-    if (pts && pts.length >= 2) {
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
+    const pts = (this.routePts && this.routePts.length >= 2)
+      ? this.routePts
+      : [[96, 330], [96, 190], [185, 190]]
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
 
-      ctx.strokeStyle = '#ffffff'
-      ctx.lineWidth = 14
-      ctx.beginPath()
-      ctx.moveTo(pts[0][0], pts[0][1])
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i][0], pts[i][1])
-      }
-      ctx.stroke()
-
-      ctx.strokeStyle = '#145cf5'
-      ctx.lineWidth = 9
-      ctx.beginPath()
-      ctx.moveTo(pts[0][0], pts[0][1])
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i][0], pts[i][1])
-      }
-      ctx.stroke()
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 14
+    ctx.beginPath()
+    ctx.moveTo(pts[0][0], pts[0][1])
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1])
     }
+    ctx.stroke()
+
+    ctx.strokeStyle = '#145cf5'
+    ctx.lineWidth = 9
+    ctx.beginPath()
+    ctx.moveTo(pts[0][0], pts[0][1])
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1])
+    }
+    ctx.stroke()
 
     const px = 96
     const py = 314

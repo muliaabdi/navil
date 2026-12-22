@@ -1,8 +1,8 @@
 {
   "package": "com.bandnav.band",
   "name": "BandNav",
-  "versionName": "0.3.1",
-  "versionCode": 4,
+  "versionName": "0.3.2",
+  "versionCode": 5,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
