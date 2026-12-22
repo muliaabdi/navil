@@ -221,7 +221,7 @@ class BandHomeFragment : Fragment() {
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
         binding.appsValueText.text = snap.apps?.toString() ?: "-"
-        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.7"
+        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.9"
     }
 
     private fun renderBandPreview() {
@@ -267,18 +267,14 @@ class BandHomeFragment : Fragment() {
             canvas.drawText(speedText, w / 2f, 249f, textPaint)
 
             fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(0f, 292f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
+            canvas.drawRoundRect(RectF(0f, 320f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
 
             textPaint.color = Color.WHITE
-            textPaint.textSize = 38f
-            canvas.drawText(distanceText, w / 2f, 360f, textPaint)
-
-            textPaint.color = Color.rgb(228, 228, 231)
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.textSize = 16f
-            canvas.drawText(streetText.take(18), w / 2f, 406f, textPaint)
+            textPaint.textSize = 42f
+            canvas.drawText(distanceText, w / 2f, 400f, textPaint)
 
             textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.typeface = Typeface.DEFAULT
             textPaint.textSize = 12f
             canvas.drawText(statusText, w / 2f, 452f, textPaint)
         } else {
