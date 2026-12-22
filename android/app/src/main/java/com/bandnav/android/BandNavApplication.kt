@@ -81,6 +81,7 @@ class BandNavApplication : Application() {
                             maneuver = step.maneuver.name,
                             points = emptyList(),
                             vibrate = shouldVibrate,
+                            orientation = preferences.bandOrientation,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
                         if (serviceRunning) {
@@ -98,6 +99,7 @@ class BandNavApplication : Application() {
                         maneuver = "STRAIGHT",
                         points = emptyList(),
                         vibrate = false,
+                        orientation = preferences.bandOrientation,
                         onLog = { msg -> bleManager.logExternal(msg) }
                     )
                 } else {

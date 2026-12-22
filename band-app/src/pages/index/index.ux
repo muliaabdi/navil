@@ -1,26 +1,48 @@
 <template>
   <div class="root">
-    <!-- Segment 1: Top clock, arrow, speed -->
-    <div class="top-segment">
-      <div class="clock-pill">
-        <text class="clock">{{clock}}</text>
+    <!-- Portrait 2-segment layout (v0.9.6) -->
+    <div show="{{isPortrait}}" class="portrait-wrap">
+      <div class="top-segment">
+        <div class="clock-pill">
+          <text class="clock">{{clock}}</text>
+        </div>
+
+        <div class="arrow-stage">
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
+        </div>
+
+        <div class="speed-pill">
+          <text class="speed">{{speed}}</text>
+          <text class="unit"> km/h</text>
+        </div>
       </div>
 
-      <div class="arrow-stage">
-        <image class="arrow-img" src="{{arrowSrc}}"></image>
-      </div>
-
-      <div class="speed-pill">
-        <text class="speed">{{speed}}</text>
-        <text class="unit"> km/h</text>
+      <div class="bottom-card">
+        <text class="distance">{{distance}}</text>
+        <text class="street">{{street}}</text>
+        <text class="status">{{status}}</text>
       </div>
     </div>
 
-    <!-- Segment 2: Bottom instruction card -->
-    <div class="bottom-card">
-      <text class="distance">{{distance}}</text>
-      <text class="street">{{street}}</text>
-      <text class="status">{{status}}</text>
+    <!-- True Landscape layout using pre-rotated 90deg CW PNG sprites (zero CSS transform) -->
+    <div show="{{isLandscape}}" class="landscape-wrap">
+      <div class="land-top">
+        <image class="land-arrow" src="{{landArrowSrc}}"></image>
+      </div>
+
+      <div class="land-card">
+        <!-- Columns ordered right-to-left so tilted 90deg CW reads top-to-bottom: Distance / Speed / Clock -->
+        <div class="spr-col">
+          <image for="{{clockSprites}}" class="spr-img-c" src="{{$item}}"></image>
+        </div>
+        <div class="spr-col">
+          <image for="{{speedSprites}}" class="spr-img-s" src="{{$item}}"></image>
+          <image class="spr-kmh" src="/common/sprites/s_kmh.png"></image>
+        </div>
+        <div class="spr-col">
+          <image for="{{distSprites}}" class="spr-img-d" src="{{$item}}"></image>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -40,6 +62,40 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
+const LAND_ARROWS = {
+  STRAIGHT: '/common/arrows_land/straight.png',
+  TURN_LEFT: '/common/arrows_land/left.png',
+  TURN_RIGHT: '/common/arrows_land/right.png',
+  SLIGHT_LEFT: '/common/arrows_land/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
+  U_TURN: '/common/arrows_land/uturn.png',
+  ARRIVE: '/common/arrows_land/arrive.png'
+}
+
+function toSprites(text, prefix, allowed) {
+  const out = []
+  const s = String(text || '').toLowerCase()
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (ch === ' ') continue
+    let key = ''
+    if (ch >= '0' && ch <= '9') key = ch
+    else if (ch === '.') key = 'dot'
+    else if (ch === ':') key = 'colon'
+    else if (ch === '-') key = 'dash'
+    else if (ch === 'm') key = 'm'
+    else if (ch === 'k') key = 'k'
+    if (key && allowed.indexOf(key) >= 0) {
+      out.push(`/common/sprites/${prefix}_${key}.png`)
+    }
+  }
+  return out
+}
+
+const D_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','dot','dash','m','k']
+const S_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','dash']
+const C_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','colon','dash']
+
 export default {
   private: {
     clock: '--:--',
@@ -47,7 +103,13 @@ export default {
     distance: '-- m',
     street: 'Menunggu HP...',
     arrowSrc: ARROWS.STRAIGHT,
-    status: 'Ready'
+    landArrowSrc: LAND_ARROWS.STRAIGHT,
+    status: 'Ready',
+    isPortrait: true,
+    isLandscape: false,
+    distSprites: ['/common/sprites/d_dash.png', '/common/sprites/d_m.png'],
+    speedSprites: ['/common/sprites/s_0.png'],
+    clockSprites: ['/common/sprites/c_dash.png', '/common/sprites/c_colon.png', '/common/sprites/c_dash.png']
   },
   onInit() {
     this.updateClock()
@@ -64,12 +126,25 @@ export default {
       }
       if (!msg) return
 
+      if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
+        const land = (msg.orientation === 'landscape')
+        this.isLandscape = land
+        this.isPortrait = !land
+      }
+
       if (msg.type === 'nav' || msg.type === 'vec') {
-        if (msg.speed !== undefined) this.speed = String(msg.speed)
-        if (msg.distance) this.distance = msg.distance
+        if (msg.speed !== undefined) {
+          this.speed = String(msg.speed)
+          this.speedSprites = toSprites(this.speed, 's', S_ALLOWED)
+        }
+        if (msg.distance) {
+          this.distance = msg.distance
+          this.distSprites = toSprites(this.distance, 'd', D_ALLOWED)
+        }
         if (msg.street) this.street = msg.street
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
+          this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
         this.status = 'Live'
         if (msg.vibrate) {
@@ -105,6 +180,7 @@ export default {
     const hh = String(d.getHours()).padStart(2, '0')
     const mm = String(d.getMinutes()).padStart(2, '0')
     this.clock = `${hh}:${mm}`
+    this.clockSprites = toSprites(this.clock, 'c', C_ALLOWED)
   }
 }
 </script>
@@ -114,6 +190,10 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #09090b;
+}
+.portrait-wrap {
+  width: 192px;
+  height: 490px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
@@ -197,5 +277,57 @@ export default {
   color: #5eead4;
   font-size: 12px;
   text-align: center;
+}
+.landscape-wrap {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.land-top {
+  width: 176px;
+  height: 176px;
+  align-items: center;
+  justify-content: center;
+}
+.land-arrow {
+  width: 136px;
+  height: 136px;
+}
+.land-card {
+  width: 176px;
+  height: 290px;
+  border-radius: 28px;
+  background-color: #18181b;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-around;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.spr-col {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.spr-img-d {
+  width: 48px;
+  height: 36px;
+}
+.spr-img-s {
+  width: 32px;
+  height: 24px;
+}
+.spr-kmh {
+  width: 22px;
+  height: 46px;
+  margin-top: 4px;
+}
+.spr-img-c {
+  width: 20px;
+  height: 16px;
 }
 </style>

@@ -23,6 +23,7 @@ import com.bandnav.android.BandNavApplication
 import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentBandHomeBinding
 import com.bandnav.android.model.TurnManeuver
+import com.bandnav.android.service.BandPreferences
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -53,6 +54,7 @@ class BandHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.hudNoRouteSwitch.isChecked = app.preferences.hudWithoutRoute
+        updateOrientationPills(app.preferences.bandOrientation)
         setupListeners()
         observeState()
         renderBandPreview()
@@ -87,6 +89,14 @@ class BandHomeFragment : Fragment() {
             app.preferences.hudWithoutRoute = checked
         }
 
+        binding.orientPortraitPill.setOnClickListener {
+            setBandOrientation(BandPreferences.ORIENTATION_PORTRAIT)
+        }
+
+        binding.orientLandscapePill.setOnClickListener {
+            setBandOrientation(BandPreferences.ORIENTATION_LANDSCAPE)
+        }
+
         binding.bandPreviewContainer.setOnClickListener {
             renderBandPreview()
         }
@@ -111,6 +121,45 @@ class BandHomeFragment : Fragment() {
                 .setPositiveButton("Tutup", null)
                 .show()
         }
+    }
+
+    private fun setBandOrientation(orientation: String) {
+        app.preferences.bandOrientation = orientation
+        updateOrientationPills(orientation)
+        renderBandPreview()
+
+        val spp = app.sppClient
+        val ble = app.bleManager
+        if (spp.isAuthenticated && !spp.isInstallingRpk) {
+            val nav = app.navigationRepository.state.value
+            val step = nav.currentStep
+            viewLifecycleOwner.lifecycleScope.launch {
+                spp.sendNavVector(
+                    speedKmh = nav.speedKmh,
+                    distance = step?.formattedDistance() ?: "-- m",
+                    street = step?.streetName ?: "Menunggu HP...",
+                    maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
+                    points = emptyList(),
+                    vibrate = false,
+                    orientation = orientation,
+                    onLog = { msg -> ble.logExternal(msg) }
+                )
+            }
+        }
+    }
+
+    private fun updateOrientationPills(orientation: String) {
+        val ctx = context ?: return
+        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
+        binding.orientPortraitPill.setBackgroundResource(
+            if (!isLandscape) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
+        )
+        binding.orientPortraitPill.setTextColor(if (!isLandscape) Color.WHITE else ink)
+        binding.orientLandscapePill.setBackgroundResource(
+            if (isLandscape) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
+        )
+        binding.orientLandscapePill.setTextColor(if (isLandscape) Color.WHITE else ink)
     }
 
     private fun observeState() {
@@ -172,7 +221,7 @@ class BandHomeFragment : Fragment() {
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
         binding.appsValueText.text = snap.apps?.toString() ?: "-"
-        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.6"
+        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.7"
     }
 
     private fun renderBandPreview() {
@@ -200,35 +249,64 @@ class BandHomeFragment : Fragment() {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        fill.color = Color.rgb(24, 24, 27)
-        canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
-        textPaint.color = Color.rgb(228, 228, 231)
-        textPaint.textSize = 16f
-        canvas.drawText(clockText, w / 2f, 32f, textPaint)
+        val isLandscape = app.preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
 
-        drawArrow(canvas, w / 2f, 120f, 44f, maneuver)
+        if (!isLandscape) {
+            fill.color = Color.rgb(24, 24, 27)
+            canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
+            textPaint.color = Color.rgb(228, 228, 231)
+            textPaint.textSize = 16f
+            canvas.drawText(clockText, w / 2f, 32f, textPaint)
 
-        fill.color = Color.rgb(15, 118, 110)
-        canvas.drawRoundRect(RectF(20f, 206f, 172f, 270f), 32f, 32f, fill)
-        textPaint.color = Color.WHITE
-        textPaint.textSize = 30f
-        canvas.drawText(speedText, w / 2f, 249f, textPaint)
+            drawArrow(canvas, w / 2f, 120f, 44f, maneuver)
 
-        fill.color = Color.rgb(24, 24, 27)
-        canvas.drawRoundRect(RectF(0f, 292f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
+            fill.color = Color.rgb(15, 118, 110)
+            canvas.drawRoundRect(RectF(20f, 206f, 172f, 270f), 32f, 32f, fill)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 30f
+            canvas.drawText(speedText, w / 2f, 249f, textPaint)
 
-        textPaint.color = Color.WHITE
-        textPaint.textSize = 38f
-        canvas.drawText(distanceText, w / 2f, 360f, textPaint)
+            fill.color = Color.rgb(24, 24, 27)
+            canvas.drawRoundRect(RectF(0f, 292f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
 
-        textPaint.color = Color.rgb(228, 228, 231)
-        textPaint.typeface = Typeface.DEFAULT
-        textPaint.textSize = 16f
-        canvas.drawText(streetText.take(18), w / 2f, 406f, textPaint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 38f
+            canvas.drawText(distanceText, w / 2f, 360f, textPaint)
 
-        textPaint.color = Color.rgb(94, 234, 212)
-        textPaint.textSize = 12f
-        canvas.drawText(statusText, w / 2f, 452f, textPaint)
+            textPaint.color = Color.rgb(228, 228, 231)
+            textPaint.typeface = Typeface.DEFAULT
+            textPaint.textSize = 16f
+            canvas.drawText(streetText.take(18), w / 2f, 406f, textPaint)
+
+            textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.textSize = 12f
+            canvas.drawText(statusText, w / 2f, 452f, textPaint)
+        } else {
+            // Mirror the true-sprite 90deg CW Landscape layout from band-app v0.9.7
+            canvas.save()
+            canvas.translate(w.toFloat(), 0f)
+            canvas.rotate(90f)
+
+            drawArrow(canvas, 96f, 96f, 48f, maneuver)
+
+            fill.color = Color.rgb(24, 24, 27)
+            canvas.drawRoundRect(RectF(192f, 10f, 480f, 182f), 28f, 28f, fill)
+
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 44f
+            canvas.drawText(distanceText, 336f, 78f, textPaint)
+
+            textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.textSize = 26f
+            canvas.drawText(speedText, 336f, 124f, textPaint)
+
+            textPaint.color = Color.rgb(161, 161, 170)
+            textPaint.typeface = Typeface.DEFAULT
+            textPaint.textSize = 18f
+            canvas.drawText(clockText, 336f, 158f, textPaint)
+
+            canvas.restore()
+        }
 
         b.bandPreviewImage.setImageBitmap(bmp)
     }
