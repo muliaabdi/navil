@@ -34,11 +34,6 @@ class NavigationFragment : Fragment() {
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var routeOverlay: Polyline? = null
     private var centeredOnce = false
-    private var streamJob: kotlinx.coroutines.Job? = null
-    private var lastVibrateStreet: String? = null
-    private var lastMapCoord: GeoCoord? = null
-    private var lastMapSentMs: Long = 0L
-    @Volatile private var isSendingMap: Boolean = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -85,7 +80,6 @@ class NavigationFragment : Fragment() {
         binding.modeCarPill.setOnClickListener { updateVehicleMode(isMotor = false) }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.stopButton.setOnClickListener {
-            stopAutoStream()
             app.navigationRepository.stopNavigation()
             // Release SPP so Mi Fitness automatically reconnects after the trip.
             app.sppClient.close()
@@ -150,78 +144,6 @@ class NavigationFragment : Fragment() {
         }
     }
 
-    private fun startAutoStreamIfNeeded() {
-        if (streamJob?.isActive == true) return
-        val spp = app.sppClient
-        val prefs = app.preferences
-        val navRepo = app.navigationRepository
-        val ble = app.bleManager
-
-        streamJob = viewLifecycleOwner.lifecycleScope.launch {
-            while (navRepo.state.value.isNavigating) {
-                val s = navRepo.state.value
-                val step = s.currentStep
-                val center = s.location
-                if (center != null && step != null) {
-                    if (!spp.isAuthenticated) {
-                        spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
-                    }
-                    if (spp.isAuthenticated) {
-                        // Do not interleave HUD packets while a map file transfer is in flight.
-                        if (!isSendingMap) {
-                            val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
-                            if (shouldVibrate) lastVibrateStreet = step.streetName
-                            spp.sendNavVector(
-                                speedKmh = s.speedKmh,
-                                distance = step.formattedDistance(),
-                                street = step.streetName,
-                                maneuver = step.maneuver.name,
-                                points = emptyList(),
-                                vibrate = shouldVibrate,
-                                onLog = { msg -> ble.logExternal(msg) }
-                            )
-
-                            // Auto-refresh heading-up OSM raster map on start, >=35m movement, or every 25s
-                            val now = System.currentTimeMillis()
-                            val movedEnough = lastMapCoord?.let { approxMeters(it, center) >= 35.0 } ?: true
-                            if (movedEnough || now - lastMapSentMs >= 25_000L) {
-                                isSendingMap = true
-                                try {
-                                    val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
-                                    }
-                                    spp.sendNavFrame(
-                                        jpegBytes = mapFrame.jpegBytes,
-                                        onLog = { msg -> ble.logExternal(msg) }
-                                    )
-                                    lastMapCoord = center
-                                    lastMapSentMs = now
-                                } finally {
-                                    isSendingMap = false
-                                }
-                            }
-                        }
-                    }
-                }
-                kotlinx.coroutines.delay(2_000L)
-            }
-        }
-    }
-
-    private fun stopAutoStream() {
-        streamJob?.cancel()
-        streamJob = null
-        lastVibrateStreet = null
-        lastMapCoord = null
-        lastMapSentMs = 0L
-    }
-
-    private fun approxMeters(a: GeoCoord, b: GeoCoord): Double {
-        val dLat = (a.latitude - b.latitude) * 111_320.0
-        val dLon = (a.longitude - b.longitude) * 111_320.0 * kotlin.math.cos(Math.toRadians(a.latitude))
-        return kotlin.math.sqrt(dLat * dLat + dLon * dLon)
-    }
-
     private fun renderState(state: NavUiState) {
         currentPlaces = state.searchResults
         if (state.searchResults.isNotEmpty()) {
@@ -244,10 +166,15 @@ class NavigationFragment : Fragment() {
         }
 
         state.location?.let { loc ->
-            if (!centeredOnce) {
+            if (!centeredOnce || state.isNavigating) {
                 binding.mapView.controller.setCenter(GeoPoint(loc.latitude, loc.longitude))
                 centeredOnce = true
             }
+        }
+
+        val routeDest = state.activeRoute?.destinationName
+        if (!routeDest.isNullOrBlank() && binding.searchInput.text.isNullOrBlank()) {
+            binding.searchInput.setText(routeDest)
         }
 
         val step = state.currentStep
@@ -257,11 +184,9 @@ class NavigationFragment : Fragment() {
             binding.hudDistance.text = step.formattedDistance()
             binding.hudStreet.text = "${step.maneuver.label} · ${step.streetName}"
             binding.hudSpeed.text = "${state.speedKmh} km/h"
-            startAutoStreamIfNeeded()
         } else {
             binding.hudCard.visibility = View.GONE
             binding.stopButton.visibility = View.GONE
-            stopAutoStream()
         }
 
         updateRouteOverlay(state)

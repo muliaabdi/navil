@@ -18,9 +18,8 @@ Daftar utang teknis dan perbaikan arsitektur. Diperbarui setelah refactor & romb
     - `MiBandRpkInstaller.kt`: `install()`, `uninstall()`, `waitForRpkApproval()`, `waitForDataUploadAck()`.
     - `MiBandNavStreamer.kt`: `sendHud()`, `sendVector()`, `sendFrame()`.
     - `MiBandSppClient.kt`: facade sesi + `connectMutex` + 3-step auth + probe/telemetry `StateFlow`.
-- [ ] **Pindahkan logika streaming dari `NavigationFragment.kt` (~400 baris)**
-  - Loop auto-stream HUD (2 detik), throttling peta raster, dan `isSendingMap` mutex sebaiknya dipindahkan ke `NavigationRepository` atau `ViewModel` agar tahan perubahan konfigurasi.
-  - Karena UI Mi Band 9 `v0.9.0` kini fokus 2-segment (panah + kartu), pertimbangkan hanya mengirim JSON `vec`/`nav` ringan tanpa raster map saat `v0.9.0` sudah terpasang di band.
+- [x] **Pindahkan logika streaming dari `NavigationFragment.kt`**
+  - Loop auto-stream dipindahkan ke `BandNavApplication` (application scope, tiap 1.5 detik, hanya paket JSON ringan `vec` tanpa raster map blocking), dan `MainActivity` memakai `show`/`hide` agar tab **Navigasi** tidak pernah terreset saat pindah tab.
 - [ ] **Rapihkan `MiBandBLEManager.swift` (~494 baris)**
   - Pisahkan delegate `CBCentralManager`/`CBPeripheral` dan logika auth/command streaming agar setara strukturnya dengan Android.
 - [ ] **Verifikasi iOS end-to-end (manual authKey & launcher icon)**

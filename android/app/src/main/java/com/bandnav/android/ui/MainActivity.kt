@@ -29,6 +29,9 @@ class MainActivity : AppCompatActivity() {
         app.bleManager.refreshBluetoothState()
     }
 
+    private val fragments = mutableMapOf<Int, Fragment>()
+    private var activeTabId: Int = R.id.menu_home
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Switch cleanly from Splash theme to app theme before inflating views.
         setTheme(R.style.Theme_Navil)
@@ -36,40 +39,60 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.bottomNav.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.menu_home -> {
-                    swapFragment(BandHomeFragment())
-                    true
-                }
-                R.id.menu_navigation -> {
-                    swapFragment(NavigationFragment())
-                    true
-                }
-                R.id.menu_band -> {
-                    swapFragment(BandSetupFragment())
-                    true
-                }
-                else -> false
+        if (savedInstanceState != null) {
+            activeTabId = savedInstanceState.getInt(KEY_ACTIVE_TAB, R.id.menu_home)
+            listOf(R.id.menu_home, R.id.menu_navigation, R.id.menu_band).forEach { id ->
+                supportFragmentManager.findFragmentByTag(tagFor(id))?.let { fragments[id] = it }
             }
         }
 
-        if (savedInstanceState == null) {
-            swapFragment(BandHomeFragment())
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            showTab(item.itemId)
+            true
+        }
+
+        if (binding.bottomNav.selectedItemId != activeTabId) {
+            binding.bottomNav.selectedItemId = activeTabId
+        } else {
+            showTab(activeTabId)
         }
 
         requestNeededPermissions()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(KEY_ACTIVE_TAB, activeTabId)
+        super.onSaveInstanceState(outState)
     }
 
     fun openTab(menuItemId: Int) {
         binding.bottomNav.selectedItemId = menuItemId
     }
 
-    private fun swapFragment(fragment: Fragment) {
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.fragmentContainer, fragment)
-            .commit()
+    private fun showTab(menuItemId: Int) {
+        val target = fragments.getOrPut(menuItemId) {
+            when (menuItemId) {
+                R.id.menu_navigation -> NavigationFragment()
+                R.id.menu_band -> BandSetupFragment()
+                else -> BandHomeFragment()
+            }
+        }
+        val tx = supportFragmentManager.beginTransaction()
+        fragments.values.forEach { frag ->
+            if (frag != target && frag.isAdded && !frag.isHidden) {
+                tx.hide(frag)
+            }
+        }
+        if (target.isAdded) {
+            tx.show(target)
+        } else {
+            tx.add(R.id.fragmentContainer, target, tagFor(menuItemId))
+        }
+        tx.commit()
+        activeTabId = menuItemId
     }
+
+    private fun tagFor(menuItemId: Int): String = "tab_$menuItemId"
 
     private fun requestNeededPermissions() {
         val needed = mutableListOf(
@@ -101,5 +124,9 @@ class MainActivity : AppCompatActivity() {
             val report = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
             ble.logExternal("Auto-connect: ${report.details}")
         }
+    }
+
+    private companion object {
+        const val KEY_ACTIVE_TAB = "active_tab_id"
     }
 }

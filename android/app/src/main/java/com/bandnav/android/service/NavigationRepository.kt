@@ -54,16 +54,16 @@ class NavigationRepository(
             if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    1_500L,
-                    2f,
+                    1_000L,
+                    1f,
                     locationListener
                 )
             }
             if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
-                    3_000L,
-                    5f,
+                    2_000L,
+                    3f,
                     locationListener
                 )
             }
