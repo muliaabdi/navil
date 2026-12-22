@@ -48,7 +48,7 @@
 
       <div class="bottom-card">
         <div class="card-top">
-          <text class="arrow">{{arrowGlyph}}</text>
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
           <text class="distance">{{distance}}</text>
         </div>
         <text class="street">{{street}}</text>
@@ -63,13 +63,13 @@ import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 
 const ARROWS = {
-  STRAIGHT: '↑',
-  TURN_LEFT: '↰',
-  TURN_RIGHT: '↱',
-  SLIGHT_LEFT: '↖',
-  SLIGHT_RIGHT: '↗',
-  U_TURN: '↶',
-  ARRIVE: '◎'
+  STRAIGHT: '/common/arrows/straight.png',
+  TURN_LEFT: '/common/arrows/left.png',
+  TURN_RIGHT: '/common/arrows/right.png',
+  SLIGHT_LEFT: '/common/arrows/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows/slight_right.png',
+  U_TURN: '/common/arrows/uturn.png',
+  ARRIVE: '/common/arrows/arrive.png'
 }
 
 function buildRouteDots(pts) {
@@ -112,7 +112,7 @@ export default {
     speed: '0',
     distance: '-- m',
     street: 'Menunggu HP...',
-    arrowGlyph: '↑',
+    arrowSrc: '/common/arrows/straight.png',
     status: 'Ready',
     routeDots: []
   },
@@ -137,7 +137,7 @@ export default {
         if (msg.distance) this.distance = msg.distance
         if (msg.street) this.street = msg.street
         if (msg.maneuver && ARROWS[msg.maneuver]) {
-          this.arrowGlyph = ARROWS[msg.maneuver]
+          this.arrowSrc = ARROWS[msg.maneuver]
         }
         if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
           this.routeDots = buildRouteDots(msg.pts)
@@ -292,10 +292,9 @@ export default {
   align-items: center;
   justify-content: center;
 }
-.arrow {
-  color: #ffffff;
-  font-size: 26px;
-  font-weight: bold;
+.arrow-img {
+  width: 32px;
+  height: 32px;
   margin-right: 8px;
 }
 .distance {
