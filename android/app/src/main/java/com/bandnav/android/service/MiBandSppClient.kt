@@ -31,6 +31,7 @@ class MiBandSppClient(context: Context) {
     private val appFingerprints = mutableMapOf<String, ByteArray>()
     private val appDisplayNames = mutableMapOf<String, String>()
     private val connectMutex = Mutex()
+    private val streamMutex = Mutex()
 
     private val _authState = MutableStateFlow(false)
     val authState: StateFlow<Boolean> = _authState
@@ -117,7 +118,9 @@ class MiBandSppClient(context: Context) {
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
-        streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, vibrateMode, orientation, onLog)
+        streamMutex.withLock {
+            streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, vibrateMode, orientation, onLog)
+        }
     }
 
     suspend fun sendNavFrame(
@@ -127,7 +130,9 @@ class MiBandSppClient(context: Context) {
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
-        streamer.sendFrame(keys, packageName, fp, jpegBytes, onLog)
+        streamMutex.withLock {
+            streamer.sendFrame(keys, packageName, fp, jpegBytes, onLog)
+        }
     }
 
     suspend fun sendNavIdle(
@@ -182,6 +187,54 @@ class MiBandSppClient(context: Context) {
                 },
                 onLog = onLog
             )
+        } finally {
+            isInstallingRpk = false
+        }
+    }
+
+    /**
+     * Guards the entire reconnect + upload sequence under [isInstallingRpk] so the background
+     * HUD/map loop cannot interrupt the socket, and retries once on transient band/SPP errors.
+     */
+    suspend fun installRpkWithRetry(
+        prefs: BandPreferences,
+        packageId: String,
+        rpkBytes: ByteArray,
+        maxAttempts: Int = 2,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        isInstallingRpk = true
+        try {
+            var lastReport = AuthReport(false, "RPK install failed.")
+            for (attempt in 1..maxAttempts.coerceAtLeast(1)) {
+                if (attempt > 1) {
+                    onLog("RPK: retrying ($attempt/$maxAttempts)...")
+                    Thread.sleep(900)
+                }
+                val conn = ensureConnected(prefs, forceFresh = true, onLog = onLog)
+                if (!conn.authenticated) {
+                    lastReport = conn
+                    continue
+                }
+                val keys = sessionKeys
+                if (keys == null) {
+                    lastReport = AuthReport(false, "SPP session missing after auth.")
+                    continue
+                }
+                lastReport = installer.install(
+                    keys = keys,
+                    packageId = packageId,
+                    rpkBytes = rpkBytes,
+                    getFingerprint = { appFingerprints[packageId] },
+                    onOldRemoved = {
+                        appFingerprints.remove(packageId)
+                        appDisplayNames.remove(packageId)
+                    },
+                    onLog = onLog
+                )
+                if (lastReport.authenticated) return@withContext lastReport
+            }
+            lastReport
         } finally {
             isInstallingRpk = false
         }

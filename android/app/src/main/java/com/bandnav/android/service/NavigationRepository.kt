@@ -163,16 +163,31 @@ class NavigationRepository(
             if (isDemo) {
                 var idx = 0
                 while (isActive) {
-                    val step = route.steps[idx % route.steps.size]
+                    val stepIdx = idx % route.steps.size
+                    val step = route.steps[stepIdx]
+                    val fromCoord = route.geometry[stepIdx]
+                    val toCoord = step.endCoord
+                    val segBearing = if (distanceMeters(fromCoord, toCoord) > 1.0) {
+                        bearingDegrees(fromCoord, toCoord)
+                    } else {
+                        _state.value.headingDegrees
+                    }
                     val dists = listOf(180.0, 110.0, 45.0)
-                    for (d in dists) {
+                    val fracs = listOf(0.15, 0.50, 0.82)
+                    for (j in dists.indices) {
                         if (!isActive) break
+                        val f = fracs[j]
+                        val interp = GeoCoord(
+                            fromCoord.latitude + (toCoord.latitude - fromCoord.latitude) * f,
+                            fromCoord.longitude + (toCoord.longitude - fromCoord.longitude) * f
+                        )
                         _state.update {
                             it.copy(
-                                location = step.endCoord,
+                                location = interp,
+                                headingDegrees = segBearing,
                                 speedKmh = if (step.maneuver == TurnManeuver.ARRIVE) 0 else 36,
                                 isNavigating = true,
-                                currentStep = step.copy(distanceMeters = d)
+                                currentStep = step.copy(distanceMeters = dists[j])
                             )
                         }
                         delay(1_500L)
@@ -211,20 +226,28 @@ class NavigationRepository(
     }
 
     private fun buildDemoRoute(origin: GeoCoord): RouteData {
+        // Synthetic staircase whose actual polyline turns match each maneuver label 1:1.
+        val p1 = GeoCoord(origin.latitude + 0.0012, origin.longitude)          // North
+        val p2 = GeoCoord(origin.latitude + 0.0012, origin.longitude + 0.0012) // East (Right from North)
+        val p3 = GeoCoord(origin.latitude + 0.0024, origin.longitude + 0.0012) // North (Left from East)
+        val p4 = GeoCoord(origin.latitude + 0.0036, origin.longitude + 0.0012) // North (Straight)
+        val p5 = GeoCoord(origin.latitude + 0.0036, origin.longitude)          // West (Left from North)
+        val p6 = GeoCoord(origin.latitude + 0.0026, origin.longitude - 0.0008) // SW (Slight Left from West)
+        val p7 = GeoCoord(origin.latitude + 0.0034, origin.longitude - 0.0002) // NE (U-turn back)
         val steps = listOf(
-            NavStep(TurnManeuver.STRAIGHT, 180.0, "Jl. Asia Afrika", GeoCoord(origin.latitude, origin.longitude + 0.001)),
-            NavStep(TurnManeuver.TURN_RIGHT, 120.0, "Jl. Braga", GeoCoord(origin.latitude - 0.001, origin.longitude + 0.001)),
-            NavStep(TurnManeuver.SLIGHT_RIGHT, 140.0, "Jl. Naripan", GeoCoord(origin.latitude - 0.001, origin.longitude + 0.002)),
-            NavStep(TurnManeuver.TURN_LEFT, 160.0, "Jl. Tamblong", GeoCoord(origin.latitude, origin.longitude + 0.002)),
-            NavStep(TurnManeuver.SLIGHT_LEFT, 130.0, "Jl. Lembong", GeoCoord(origin.latitude + 0.001, origin.longitude + 0.002)),
-            NavStep(TurnManeuver.U_TURN, 90.0, "Jl. Merdeka", GeoCoord(origin.latitude + 0.001, origin.longitude + 0.001)),
-            NavStep(TurnManeuver.ARRIVE, 40.0, "Tujuan Simulasi", origin)
+            NavStep(TurnManeuver.TURN_RIGHT, 133.0, "Jl. Asia Afrika", p1),
+            NavStep(TurnManeuver.TURN_LEFT, 133.0, "Jl. Braga", p2),
+            NavStep(TurnManeuver.STRAIGHT, 133.0, "Jl. Naripan", p3),
+            NavStep(TurnManeuver.TURN_LEFT, 133.0, "Jl. Tamblong", p4),
+            NavStep(TurnManeuver.SLIGHT_LEFT, 133.0, "Jl. Lembong", p5),
+            NavStep(TurnManeuver.U_TURN, 140.0, "Jl. Merdeka", p6),
+            NavStep(TurnManeuver.ARRIVE, 110.0, "Tujuan Simulasi", p7)
         )
         return RouteData(
             destinationName = "Simulasi Rute (Demo)",
-            geometry = listOf(origin) + steps.map { it.endCoord },
+            geometry = listOf(origin, p1, p2, p3, p4, p5, p6, p7),
             steps = steps,
-            totalDistanceMeters = 860.0,
+            totalDistanceMeters = 915.0,
             totalDurationSeconds = 120.0
         )
     }
@@ -244,6 +267,7 @@ class NavigationRepository(
     }
 
     private fun onNewLocation(location: Location) {
+        if (_isSimulating.value) return
         val coord = GeoCoord(location.latitude, location.longitude)
         val speedKmh = (location.speed.coerceAtLeast(0f) * 3.6f).roundToInt()
         val heading = if (location.hasBearing()) location.bearing else _state.value.headingDegrees

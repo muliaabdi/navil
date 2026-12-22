@@ -1,8 +1,8 @@
 {
   "package": "com.bandnav.band",
   "name": "Navil",
-  "versionName": "0.9.24",
-  "versionCode": 49,
+  "versionName": "0.9.30",
+  "versionCode": 55,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -17,6 +17,9 @@
     },
     {
       "name": "system.brightness"
+    },
+    {
+      "name": "system.file"
     }
   ],
   "config": {

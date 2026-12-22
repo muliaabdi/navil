@@ -102,7 +102,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
     ): MiBandSppClient.AuthReport {
         return try {
             val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-            // Keep chunks 480B (safe under Mi Band 9 MTU) with 130ms pacing for flash append.
+            // Keep chunks 480B (safe under Mi Band 9 MTU) with 90ms pacing for faster sync.
             val chunkSize = 480
             val total = (b64.length + chunkSize - 1) / chunkSize
             val id = frameCounter++
@@ -113,7 +113,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
             }
 
             sendJson(JSONObject().put("type", "jb").put("id", id).put("n", total))
-            Thread.sleep(160)
+            Thread.sleep(140)
 
             for (i in 0 until total) {
                 val start = i * chunkSize
@@ -125,8 +125,10 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                         .put("i", i)
                         .put("d", b64.substring(start, end))
                 )
-                Thread.sleep(130)
+                Thread.sleep(110)
             }
+            // Let Mi Band 9 finish flushing the final writeArrayBuffer chunk before HUD arrow swaps.
+            Thread.sleep(220)
 
             val msg = "Frame #$id terkirim (${jpegBytes.size}B JPEG, $total chunks)"
             onLog(msg)

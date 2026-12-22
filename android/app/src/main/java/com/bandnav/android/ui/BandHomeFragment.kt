@@ -7,12 +7,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -36,12 +34,6 @@ class BandHomeFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val app get() = requireActivity().application as BandNavApplication
-
-    private val rpkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            installSelectedRpk(uri)
-        }
-    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -128,7 +120,7 @@ class BandHomeFragment : Fragment() {
         }
 
         binding.installRpkRow.setOnClickListener {
-            rpkPicker.launch(arrayOf("*/*"))
+            installBundledRpk()
         }
 
         binding.howToConnectRow.setOnClickListener {
@@ -204,13 +196,18 @@ class BandHomeFragment : Fragment() {
                     }
                 }
                 launch {
+                    app.latestDarkMap.collect {
+                        renderBandPreview()
+                    }
+                }
+                launch {
                     app.navigationRepository.state.collect {
                         renderBandPreview()
                     }
                 }
                 launch {
                     app.bleManager.state.collect { bleState ->
-                        val lines = bleState.logs.take(5)
+                        val lines = bleState.logs.take(18)
                         _binding?.recentLogText?.text = if (lines.isEmpty()) {
                             "No activity yet."
                         } else {
@@ -295,9 +292,13 @@ class BandHomeFragment : Fragment() {
         }
 
         val isLandscape = app.preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val darkMap = app.latestDarkMap.value
 
         if (!isLandscape) {
-            fill.color = Color.rgb(24, 24, 27)
+            if (darkMap != null) {
+                canvas.drawBitmap(darkMap, 0f, 0f, null)
+            }
+            fill.color = Color.argb(215, 9, 9, 11)
             canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
             textPaint.color = Color.rgb(228, 228, 231)
             textPaint.textSize = 16f
@@ -305,7 +306,7 @@ class BandHomeFragment : Fragment() {
 
             drawArrow(canvas, w / 2f, 120f, 44f, maneuver)
 
-            fill.color = Color.rgb(15, 118, 110)
+            fill.color = Color.argb(240, 15, 118, 110)
             canvas.drawRoundRect(RectF(20f, 206f, 172f, 270f), 32f, 32f, fill)
             textPaint.color = Color.WHITE
             textPaint.textSize = 30f
@@ -323,7 +324,10 @@ class BandHomeFragment : Fragment() {
             textPaint.textSize = 12f
             canvas.drawText(statusText, w / 2f, 452f, textPaint)
         } else {
-            // Mirror the true-sprite 90deg CW Landscape layout from band-app v0.9.7
+            if (darkMap != null) {
+                canvas.drawBitmap(darkMap, 0f, 0f, null)
+            }
+            // Mirror the true-sprite 90deg CW Landscape layout from band-app v0.9.26
             canvas.save()
             canvas.translate(w.toFloat(), 0f)
             canvas.rotate(90f)
@@ -436,12 +440,12 @@ class BandHomeFragment : Fragment() {
         }
     }
 
-    private fun installSelectedRpk(uri: Uri) {
+    private fun installBundledRpk() {
         val bytes = runCatching {
-            requireContext().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            requireContext().assets.open("navil.rpk").use { it.readBytes() }
         }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
-            showStatus("Failed to read RPK file.", isError = true)
+            showStatus("Bundled RPK not found.", isError = true)
             return
         }
         val ble = app.bleManager
@@ -450,17 +454,8 @@ class BandHomeFragment : Fragment() {
         binding.installRpkRow.isEnabled = false
         binding.installRpkText.text = "Installing RPK..."
         viewLifecycleOwner.lifecycleScope.launch {
-            val conn = spp.ensureConnected(prefs, forceFresh = true) { msg -> ble.logExternal(msg) }
-            if (!conn.authenticated) {
-                ble.logExternal(conn.details)
-                _binding?.let { b ->
-                    b.installRpkRow.isEnabled = true
-                    b.installRpkText.text = "Install / Update RPK"
-                }
-                showStatus(conn.details, isError = true)
-                return@launch
-            }
-            val report = spp.installRpk(
+            val report = spp.installRpkWithRetry(
+                prefs = prefs,
                 packageId = "com.bandnav.band",
                 rpkBytes = bytes,
                 onLog = { msg -> ble.logExternal(msg) }
@@ -475,13 +470,8 @@ class BandHomeFragment : Fragment() {
     }
 
     private fun showStatus(text: String, isError: Boolean) {
-        val b = _binding ?: return
-        val ctx = context ?: return
-        b.actionStatusText.visibility = View.VISIBLE
-        b.actionStatusText.setTextColor(
-            ContextCompat.getColor(ctx, if (isError) R.color.navil_danger else R.color.navil_teal)
-        )
-        b.actionStatusText.text = text
+        // Status messages are shown inside the Recent activity card instead of a separate green line.
+        app.bleManager.logExternal(if (isError) "ERR: $text" else text)
     }
 
     override fun onDestroyView() {

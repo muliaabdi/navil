@@ -20,9 +20,10 @@ struct BandHomeTabView: View {
     private let bandMint = Color(red: 0x5E / 255, green: 0xEA / 255, blue: 0xD4 / 255)
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                // Header
+        GeometryReader { geo in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    // Header
                 HStack(spacing: 10) {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 13, weight: .bold))
@@ -161,7 +162,7 @@ struct BandHomeTabView: View {
                                 iconTint: ink,
                                 iconBg: border,
                                 label: "Version",
-                                value: "0.9.23"
+                                value: "0.9.30"
                             )
                         }
                     }
@@ -171,15 +172,20 @@ struct BandHomeTabView: View {
                 // Side-by-side compact action buttons
                 HStack(spacing: 8) {
                     Button {
-                        onOpenTab(.settings)
+                        if bleManager.isAuthenticated {
+                            Task { await bleManager.installBundledRpk() }
+                        } else {
+                            onOpenTab(.settings)
+                        }
                     } label: {
                         actionButton(
-                            icon: "key.horizontal",
+                            icon: "arrow.up.to.line",
                             tint: teal,
-                            title: bleManager.pairingInfo == nil ? "Set Up Key" : "Connection"
+                            title: bleManager.isInstallingRpk ? "Installing RPK..." : "Install / Update RPK"
                         )
                     }
                     .buttonStyle(.plain)
+                    .disabled(bleManager.isInstallingRpk)
 
                     Button {
                         showHowToConnect = true
@@ -193,34 +199,36 @@ struct BandHomeTabView: View {
                     .buttonStyle(.plain)
                 }
 
-                // Recent activity log card
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Recent activity")
-                        .font(.caption.bold())
-                        .foregroundStyle(ink)
+                    // Recent activity log card (fills remaining height down to bottom tab bar)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Recent activity")
+                            .font(.caption.bold())
+                            .foregroundStyle(ink)
 
-                    if bleManager.logs.isEmpty {
-                        Text("No activity yet.")
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(muted)
-                    } else {
-                        ForEach(bleManager.logs.prefix(5), id: \.self) { line in
-                            Text(line)
+                        if bleManager.logs.isEmpty {
+                            Text("No activity yet.")
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(muted)
-                                .lineLimit(1)
+                        } else {
+                            ForEach(bleManager.logs.prefix(18), id: \.self) { line in
+                                Text(line)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(muted)
+                                    .lineLimit(1)
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(12)
+                    .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(border, lineWidth: 1)
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(border, lineWidth: 1)
-                )
+                .padding(14)
+                .frame(minHeight: geo.size.height, alignment: .top)
             }
-            .padding(14)
         }
         .background(Color.white)
         .alert("How to use on iOS", isPresented: $showHowToConnect) {
@@ -230,7 +238,7 @@ struct BandHomeTabView: View {
                 "1. Paste your 32-hex authKey in Settings once.\n" +
                     "2. Tap Connect here.\n" +
                     "3. Search or paste a Google Maps link in Navigate (routed via MapKit).\n" +
-                    "4. Install or update the .rpk file from Android."
+                    "4. Tap Install / Update RPK to install the bundled Navil RPK."
             )
         }
     }
@@ -251,72 +259,92 @@ struct BandHomeTabView: View {
                 )
 
             if !isLandscape {
-                VStack(spacing: 0) {
-                    Text(currentClock)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color(white: 0.9))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(bandCard, in: Capsule())
-                        .padding(.top, 14)
-
-                    Spacer()
-
-                    Image(systemName: arrowIcon)
-                        .font(.system(size: 46, weight: .bold))
-                        .foregroundStyle(.white)
-
-                    Spacer()
-
-                    HStack(alignment: .lastTextBaseline, spacing: 5) {
-                        Text("\(speed)")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text("km/h")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Color(red: 0xCC / 255, green: 0xFB / 255, blue: 0xF1 / 255))
+                ZStack(alignment: .top) {
+                    if let mapImg = bleManager.latestDarkMapImage {
+                        Image(uiImage: mapImg)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 122, height: 205)
+                            .clipped()
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(teal, in: Capsule())
-                    .padding(.bottom, 12)
 
-                    VStack(spacing: 8) {
-                        Text(dist)
-                            .font(.system(size: 24, weight: .bold))
+                    VStack(spacing: 0) {
+                        Text(currentClock)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color(white: 0.9))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(bandBg.opacity(0.84), in: Capsule())
+                            .padding(.top, 14)
+
+                        Spacer()
+
+                        Image(systemName: arrowIcon)
+                            .font(.system(size: 46, weight: .bold))
                             .foregroundStyle(.white)
-                        Text(status)
-                            .font(.system(size: 9))
-                            .foregroundStyle(bandMint)
+
+                        Spacer()
+
+                        HStack(alignment: .lastTextBaseline, spacing: 5) {
+                            Text("\(speed)")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text("km/h")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color(red: 0xCC / 255, green: 0xFB / 255, blue: 0xF1 / 255))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(teal.opacity(0.94), in: Capsule())
+                        .padding(.bottom, 12)
+
+                        VStack(spacing: 8) {
+                            Text(dist)
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text(status)
+                                .font(.system(size: 9))
+                                .foregroundStyle(bandMint)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 104)
+                        .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 104)
-                    .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
                 }
                 .padding(5)
                 .clipShape(RoundedRectangle(cornerRadius: 42))
             } else {
-                VStack(spacing: 8) {
-                    Image(systemName: arrowIcon)
-                        .font(.system(size: 40, weight: .bold))
-                        .foregroundStyle(.white)
-                        .rotationEffect(.degrees(90))
-                        .frame(height: 112)
-
-                    VStack(spacing: 6) {
-                        Text(dist)
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text("\(speed) km/h")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(bandMint)
-                        Text(currentClock)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color(white: 0.65))
+                ZStack(alignment: .top) {
+                    if let mapImg = bleManager.latestDarkMapImage {
+                        Image(uiImage: mapImg)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 122, height: 132)
+                            .clipped()
                     }
-                    .rotationEffect(.degrees(90))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
+
+                    VStack(spacing: 8) {
+                        Image(systemName: arrowIcon)
+                            .font(.system(size: 40, weight: .bold))
+                            .foregroundStyle(.white)
+                            .rotationEffect(.degrees(90))
+                            .frame(height: 112)
+
+                        VStack(spacing: 6) {
+                            Text(dist)
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text("\(speed) km/h")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(bandMint)
+                            Text(currentClock)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color(white: 0.65))
+                        }
+                        .rotationEffect(.degrees(90))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
+                    }
                 }
                 .padding(5)
                 .clipShape(RoundedRectangle(cornerRadius: 42))

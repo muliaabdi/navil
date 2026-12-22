@@ -267,6 +267,53 @@ enum MiWearProtocol {
         return buildCommand(type: 20, subtype: 8, bodyField: 22, body: thirdParty)
     }
 
+    static func buildThirdPartyRemoveApp(packageName: String, fingerprint: Data) -> Data {
+        let basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        let thirdParty = pbBytes(5, basicInfo)
+        return buildCommand(type: 20, subtype: 3, bodyField: 22, body: thirdParty)
+    }
+
+    /// Command{type=20, subtype=1, rpkMessage(22){rpkInfo(2){id(1), unknown2(2)=3, size(3)}}}
+    static func buildRpkInstallRequest(packageId: String, fileSize: Int) -> Data {
+        let rpkInfo = pbString(1, packageId) + pbUint(2, 3) + pbUint(3, UInt64(fileSize))
+        let rpkMsg = pbBytes(2, rpkInfo)
+        return buildCommand(type: 20, subtype: 1, bodyField: 22, body: rpkMsg)
+    }
+
+    /// Command{type=22, subtype=0, dataUpload(24){dataUploadRequest(1){type(1)=64, md5(2), size(3)}}}
+    static func buildDataUploadRequest(md5: Data, fileSize: Int, dataType: Int = 64) -> Data {
+        let req = pbUint(1, UInt64(dataType)) + pbBytes(2, md5) + pbUint(3, UInt64(fileSize))
+        let dataUpload = pbBytes(1, req)
+        return buildCommand(type: 22, subtype: 0, bodyField: 24, body: dataUpload)
+    }
+
+    /// Builds the Mass channel payload: 00 | type(64) | md5(16B) | len(4B LE) | data | crc32(4B LE).
+    static func buildMassBlob(data: Data, dataType: Int = 64) -> (blob: Data, md5: Data) {
+        let md5 = Data(Insecure.MD5.hash(data: data))
+        var inner = Data(capacity: 1 + 1 + 16 + 4 + data.count)
+        inner.append(0x00)
+        inner.append(UInt8(dataType & 0xFF))
+        inner.append(md5)
+        var sizeLE = UInt32(data.count).littleEndian
+        inner.append(Data(bytes: &sizeLE, count: 4))
+        inner.append(data)
+
+        var crcLE = crc32(inner).littleEndian
+        inner.append(Data(bytes: &crcLE, count: 4))
+        return (inner, md5)
+    }
+
+    static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : (crc >> 1)
+            }
+        }
+        return ~crc
+    }
+
     // MARK: - Crypto (HKDF miwear-auth, HMAC-SHA256, AES-128-CTR, AES-128-CCM tag=4B)
 
     static func deriveSessionKeys(authKey16: Data, phoneNonce: Data, watchNonce: Data) -> SessionKeys {

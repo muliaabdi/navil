@@ -13,37 +13,37 @@
       </div>
     </div>
 
-    <!-- Portrait 2-segment layout -->
-    <div if="{{showPortrait}}" class="portrait-wrap">
-      <div class="top-segment">
-        <div class="clock-pill">
-          <text class="clock">{{clock}}</text>
-        </div>
-
-        <div class="arrow-stage">
-          <image class="arrow-img" src="{{arrowSrc}}"></image>
-        </div>
-
-        <div class="speed-pill">
-          <text class="speed">{{speed}}</text>
-          <div class="unit-gap"></div>
-          <text class="unit">km/h</text>
-        </div>
+    <!-- Portrait 2-segment layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
+    <stack if="{{showPortrait}}" class="portrait-wrap">
+      <div class="p-bg-wrap">
+        <image if="{{mapSrc}}" class="top-map-portrait" src="{{mapSrc}}"></image>
       </div>
-
-      <div class="bottom-card">
+      <div class="p-clock-pill">
+        <text class="clock">{{clock}}</text>
+      </div>
+      <div class="p-arrow-stage">
+        <image class="arrow-img" src="{{arrowSrc}}"></image>
+      </div>
+      <div class="p-speed-pill">
+        <text class="speed">{{speed}}</text>
+        <div class="unit-gap"></div>
+        <text class="unit">km/h</text>
+      </div>
+      <div class="p-bottom-card">
         <text class="distance">{{distance}}</text>
         <text class="status">{{status}}</text>
       </div>
-    </div>
+    </stack>
 
-    <!-- True Landscape layout using pre-rotated 90deg CW PNG sprites (zero CSS transform) -->
-    <div if="{{showLandscape}}" class="landscape-wrap">
-      <div class="land-top">
+    <!-- True Landscape layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
+    <stack if="{{showLandscape}}" class="landscape-wrap">
+      <div class="l-bg-wrap">
+        <image if="{{mapSrc}}" class="top-map-landscape" src="{{mapSrc}}"></image>
+      </div>
+      <div class="l-arrow-stage">
         <image class="land-arrow" src="{{landArrowSrc}}"></image>
       </div>
-
-      <div class="land-card">
+      <div class="l-bottom-card">
         <!-- Columns ordered right-to-left so tilted 90deg CW reads top-to-bottom: Distance / Speed / Clock -->
         <div class="spr-col">
           <image for="{{clockSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
@@ -56,7 +56,7 @@
           <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
-    </div>
+    </stack>
   </stack>
 </template>
 
@@ -64,6 +64,7 @@
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
+import file from '@system.file'
 
 const ARROWS = {
   STRAIGHT: '/common/arrows/straight.png',
@@ -88,6 +89,30 @@ const LAND_ARROWS = {
 const D_H = { '0': 26, '1': 26, '2': 26, '3': 26, '4': 26, '5': 26, '6': 26, '7': 26, '8': 26, '9': 26, colon: 16, dash: 16, dot: 14, k: 26, m: 39 }
 const S_H = { '0': 20, '1': 20, '2': 20, '3': 20, '4': 20, '5': 20, '6': 20, '7': 20, '8': 20, '9': 20, dash: 14 }
 const C_H = { '0': 16, '1': 16, '2': 16, '3': 16, '4': 16, '5': 16, '6': 16, '7': 16, '8': 16, '9': 16, colon: 10, dash: 10 }
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+function decodeBase64ToUint8(b64) {
+  const clean = b64.replace(/=+$/, '')
+  const outLen = Math.floor((clean.length * 3) / 4)
+  const out = new Uint8Array(outLen)
+  let p = 0
+  for (let i = 0; i < clean.length; i += 4) {
+    const c1 = B64_CHARS.indexOf(clean[i])
+    const c2 = B64_CHARS.indexOf(clean[i + 1])
+    const c3 = i + 2 < clean.length ? B64_CHARS.indexOf(clean[i + 2]) : -1
+    const c4 = i + 3 < clean.length ? B64_CHARS.indexOf(clean[i + 3]) : -1
+    if (c1 < 0 || c2 < 0) continue
+    out[p++] = (c1 << 2) | (c2 >> 4)
+    if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
+    if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
+  }
+  const view = new Uint8Array(p)
+  for (let k = 0; k < p; k++) {
+    view[k] = out[k]
+  }
+  return view
+}
 
 function toSprites(text, prefix, w, hMap) {
   const out = []
@@ -122,6 +147,13 @@ export default {
     isLandscape: false,
     showPortrait: false,
     showLandscape: false,
+    mapSrc: '',
+    rxId: -1,
+    rxTotal: 0,
+    rxGot: 0,
+    rxQueue: [],
+    rxWriting: false,
+    targetUri: '',
     distSprites: toSprites('--m', 'd', 42, D_H),
     speedSprites: toSprites('0', 's', 32, S_H),
     clockSprites: toSprites('--:--', 'c', 22, C_H)
@@ -129,6 +161,7 @@ export default {
   onInit() {
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
+    this.purgeMapFiles()
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
@@ -145,12 +178,20 @@ export default {
         this.isIdle = true
         this.showPortrait = false
         this.showLandscape = false
+        const old = this.mapSrc
+        this.mapSrc = ''
         this.status = 'Standby'
+        if (old) {
+          try { file.delete({ uri: old }) } catch (e) {}
+        }
         return
       }
 
       if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
         const land = (msg.orientation === 'landscape')
+        if (this.isLandscape !== land) {
+          this.mapSrc = ''
+        }
         this.isLandscape = land
         this.isPortrait = !land
         if (!this.isIdle) {
@@ -175,12 +216,30 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
-        this.status = 'Live'
+        if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
+          this.status = 'Live'
+        }
         if (msg.vibrate === 'long') {
           vibrator.vibrate({ mode: 'long' })
         } else if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
+      } else if (msg.type === 'jb') {
+        if (this.targetUri && this.targetUri !== this.mapSrc) {
+          const incomplete = this.targetUri
+          try { file.delete({ uri: incomplete }) } catch (e) {}
+        }
+        this.rxId = msg.id
+        this.rxTotal = msg.n || 0
+        this.rxGot = 0
+        this.rxQueue = []
+        this.rxWriting = false
+        // Unique URI per frame busts Xiaomi Vela's <image> in-memory URI bitmap cache.
+        const tag = (Date.now() % 1000000) + '_' + msg.id
+        this.targetUri = 'internal://files/m_' + tag + '.jpg'
+      } else if (msg.type === 'jc' && msg.id === this.rxId) {
+        this.rxQueue.push({ id: msg.id, i: msg.i, d: msg.d || '', uri: this.targetUri })
+        this.flushWriteQueue()
       }
     }
     conn.onopen = () => {
@@ -194,6 +253,51 @@ export default {
       }
     }
   },
+  flushWriteQueue() {
+    if (this.rxWriting || !this.rxQueue.length) return
+    const item = this.rxQueue.shift()
+    if (!item || item.id !== this.rxId) {
+      this.flushWriteQueue()
+      return
+    }
+    this.rxWriting = true
+    try {
+      const buf = decodeBase64ToUint8(item.d)
+      const uri = item.uri
+      file.writeArrayBuffer({
+        uri: uri,
+        buffer: buf,
+        position: 0,
+        append: item.i > 0,
+        success: () => {
+          this.rxWriting = false
+          if (item.id === this.rxId) {
+            this.rxGot++
+            if (this.rxGot >= this.rxTotal) {
+              const prevUri = this.mapSrc
+              this.mapSrc = uri
+              this.status = 'Live'
+              if (prevUri && prevUri !== uri) {
+                setTimeout(() => {
+                  try { file.delete({ uri: prevUri }) } catch (e) {}
+                }, 400)
+              }
+            }
+          }
+          this.flushWriteQueue()
+        },
+        fail: (data, code) => {
+          this.rxWriting = false
+          this.status = 'FE:' + code
+          this.flushWriteQueue()
+        }
+      })
+    } catch (e) {
+      this.rxWriting = false
+      this.status = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
+      this.flushWriteQueue()
+    }
+  },
   onShow() {
     this.setScreenKeepOn(true)
   },
@@ -202,6 +306,26 @@ export default {
   },
   onDestroy() {
     this.setScreenKeepOn(false)
+    this.purgeMapFiles()
+  },
+  purgeMapFiles() {
+    try { file.delete({ uri: 'internal://files/nav_a.jpg' }) } catch (e) {}
+    try { file.delete({ uri: 'internal://files/nav_b.jpg' }) } catch (e) {}
+    try {
+      file.list({
+        uri: 'internal://files',
+        success: (data) => {
+          const list = (data && data.fileList) ? data.fileList : []
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i] && list[i].uri ? String(list[i].uri) : ''
+            if (u.indexOf('/m_') >= 0 || u.indexOf('/nav_') >= 0) {
+              try { file.delete({ uri: u }) } catch (e) {}
+            }
+          }
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
   },
   setScreenKeepOn(keepOn) {
     try {
@@ -283,24 +407,22 @@ export default {
 .portrait-wrap {
   width: 192px;
   height: 490px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
 }
-.top-segment {
+.p-bg-wrap {
   width: 192px;
-  height: 320px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 10px;
-  padding-bottom: 14px;
+  height: 490px;
 }
-.clock-pill {
+.top-map-portrait {
+  width: 192px;
+  height: 345px;
+}
+.p-clock-pill {
+  margin-left: 54px;
+  margin-top: 16px;
   width: 84px;
   height: 28px;
   border-radius: 14px;
-  background-color: #18181b;
+  background-color: #09090bd8;
   align-items: center;
   justify-content: center;
 }
@@ -310,7 +432,9 @@ export default {
   font-weight: bold;
   text-align: center;
 }
-.arrow-stage {
+.p-arrow-stage {
+  margin-left: 36px;
+  margin-top: 90px;
   width: 120px;
   height: 120px;
   align-items: center;
@@ -320,11 +444,13 @@ export default {
   width: 112px;
   height: 112px;
 }
-.speed-pill {
+.p-speed-pill {
+  margin-left: 8px;
+  margin-top: 238px;
   width: 176px;
   height: 68px;
   border-radius: 34px;
-  background-color: #0f766e;
+  background-color: #0f766ef0;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -344,7 +470,9 @@ export default {
   font-weight: bold;
   margin-top: 6px;
 }
-.bottom-card {
+.p-bottom-card {
+  margin-left: 0px;
+  margin-top: 320px;
   width: 192px;
   height: 170px;
   border-radius: 32px;
@@ -371,14 +499,20 @@ export default {
 .landscape-wrap {
   width: 192px;
   height: 490px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
 }
-.land-top {
+.l-bg-wrap {
   width: 192px;
-  height: 196px;
-  padding-top: 18px;
+  height: 490px;
+}
+.top-map-landscape {
+  width: 192px;
+  height: 224px;
+}
+.l-arrow-stage {
+  margin-left: 36px;
+  margin-top: 46px;
+  width: 120px;
+  height: 120px;
   align-items: center;
   justify-content: center;
 }
@@ -386,7 +520,9 @@ export default {
   width: 120px;
   height: 120px;
 }
-.land-card {
+.l-bottom-card {
+  margin-left: 0px;
+  margin-top: 196px;
   width: 192px;
   height: 294px;
   border-radius: 30px;
@@ -402,21 +538,9 @@ export default {
   align-items: center;
   justify-content: center;
 }
-.spr-img-d {
-  width: 42px;
-  height: 42px;
-}
-.spr-img-s {
-  width: 30px;
-  height: 30px;
-}
 .spr-kmh {
   width: 24px;
   height: 54px;
   margin-top: 6px;
-}
-.spr-img-c {
-  width: 20px;
-  height: 20px;
 }
 </style>

@@ -14,6 +14,17 @@ struct BandSetupTabView: View {
                     Section("Connection") {
                         LabeledContent("Device", value: bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 9")
                         LabeledContent("Status", value: "Connected")
+                        Button {
+                            Task { await bleManager.installBundledRpk() }
+                        } label: {
+                            Text(bleManager.isInstallingRpk ? "Installing RPK..." : "Install / Update RPK")
+                        }
+                        .disabled(bleManager.isInstallingRpk)
+                        if let rpkStatus = bleManager.rpkStatus {
+                            Text(rpkStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Button("Disconnect", role: .destructive) {
                             bleManager.disconnect()
                         }

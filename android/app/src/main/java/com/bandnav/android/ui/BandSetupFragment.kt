@@ -1,13 +1,11 @@
 package com.bandnav.android.ui
 
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -25,12 +23,6 @@ class BandSetupFragment : Fragment() {
     private val app get() = requireActivity().application as BandNavApplication
     private var validatedKeyHex: String? = null
     private var validatedMac: String? = null
-
-    private val rpkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            installSelectedRpk(uri)
-        }
-    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -142,8 +134,8 @@ class BandSetupFragment : Fragment() {
             }
         }
 
-        binding.installRpkButton.setOnClickListener { openRpkPicker() }
-        binding.summaryInstallRpkButton.setOnClickListener { openRpkPicker() }
+        binding.installRpkButton.setOnClickListener { installBundledRpk() }
+        binding.summaryInstallRpkButton.setOnClickListener { installBundledRpk() }
         binding.summaryDisconnectButton.setOnClickListener {
             app.sppClient.close()
             app.bleManager.logExternal("SPP released from Settings.")
@@ -160,16 +152,6 @@ class BandSetupFragment : Fragment() {
         binding.disconnectButton.setOnClickListener {
             app.bleManager.disconnect()
         }
-    }
-
-    private fun openRpkPicker() {
-        val prefs = app.preferences
-        if (!app.sppClient.isAuthenticated && (prefs.macAddress == null || prefs.authKeyHex == null)) {
-            binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-            binding.keyStatusText.text = "Run Auth SPP first before installing RPK."
-            return
-        }
-        rpkPicker.launch(arrayOf("*/*"))
     }
 
     private fun observeBle() {
@@ -234,13 +216,13 @@ class BandSetupFragment : Fragment() {
         }
     }
 
-    private fun installSelectedRpk(uri: Uri) {
+    private fun installBundledRpk() {
         val bytes = runCatching {
-            requireContext().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            requireContext().assets.open("navil.rpk").use { it.readBytes() }
         }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
             binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-            binding.keyStatusText.text = "Failed to read RPK file."
+            binding.keyStatusText.text = "Bundled RPK not found."
             return
         }
         val ble = app.bleManager
@@ -248,19 +230,8 @@ class BandSetupFragment : Fragment() {
         val prefs = app.preferences
         binding.installRpkButton.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
-            // Always open a fresh SPP session before RPK upload because BluetoothSocket.isConnected
-            // can stay true after the band closes an idle channel ("Broken pipe").
-            val conn = spp.ensureConnected(prefs, forceFresh = true) { msg -> ble.logExternal(msg) }
-            if (!conn.authenticated) {
-                ble.logExternal(conn.details)
-                _binding?.let { b ->
-                    b.installRpkButton.isEnabled = true
-                    b.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                    b.keyStatusText.text = conn.details
-                }
-                return@launch
-            }
-            val report = spp.installRpk(
+            val report = spp.installRpkWithRetry(
+                prefs = prefs,
                 packageId = "com.bandnav.band",
                 rpkBytes = bytes,
                 onLog = { msg -> ble.logExternal(msg) }

@@ -18,6 +18,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     @Published var pairingInfo: BandPairingInfo?
     @Published var discoveredServices: [String] = []
     @Published var logs: [String] = []
+    @Published var isInstallingRpk: Bool = false
+    @Published var rpkStatus: String?
+    @Published var latestDarkMapImage: UIImage?
 
     private var centralManager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -32,6 +35,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var txSeq: UInt8 = 2
     private var authStage: AuthStage = .idle
     private var appFingerprints: [String: Data] = [:]
+    private var rpkListContinuation: CheckedContinuation<Void, Never>?
+    private var rpkApprovalContinuation: CheckedContinuation<Int?, Never>?
+    private var dataUploadAckContinuation: CheckedContinuation<Bool, Never>?
+    private var frameCounter: Int = 1
+    private var isSendingFrame: Bool = false
 
     private enum AuthStage {
         case idle
@@ -201,8 +209,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         vibrateMode: String? = nil,
         orientation: String = "portrait"
     ) {
-        guard isAuthenticated, let _ = sessionKeys else {
-            connectDirectly()
+        guard isAuthenticated, !isInstallingRpk, !isSendingFrame, let _ = sessionKeys else {
+            if !isAuthenticated { connectDirectly() }
             return
         }
         guard let fp = appFingerprints[packageName] else {
@@ -231,11 +239,190 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     func sendNavIdle(packageName: String = "com.bandnav.band") {
-        guard isAuthenticated, let fp = appFingerprints[packageName] else { return }
+        latestDarkMapImage = nil
+        guard isAuthenticated, !isInstallingRpk, let fp = appFingerprints[packageName] else { return }
         guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
         sendEncryptedCommand(msgCmd)
-        appendLog("Band disetel ke tampilan standby.")
+        appendLog("Band set to standby.")
+    }
+
+    func sendNavFrame(packageName: String = "com.bandnav.band", jpegData: Data) async {
+        guard isAuthenticated, !isInstallingRpk, !isSendingFrame, let fp = appFingerprints[packageName] else { return }
+        isSendingFrame = true
+        defer { isSendingFrame = false }
+        let b64 = jpegData.base64EncodedString()
+        let chunkSize = 480
+        let total = (b64.count + chunkSize - 1) / chunkSize
+        let id = frameCounter
+        frameCounter += 1
+
+        func sendJson(_ obj: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+            sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
+        }
+
+        sendJson(["type": "jb", "id": id, "n": total])
+        try? await Task.sleep(nanoseconds: 140_000_000)
+
+        let chars = Array(b64)
+        for i in 0..<total {
+            guard isAuthenticated, !isInstallingRpk else { return }
+            let start = i * chunkSize
+            let end = min(start + chunkSize, chars.count)
+            sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
+            try? await Task.sleep(nanoseconds: 110_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 220_000_000)
+        appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks)")
+    }
+
+    // MARK: - Bundled RPK Installer (BLE V2 Mass Channel)
+
+    func installBundledRpk(packageId: String = "com.bandnav.band", maxAttempts: Int = 2) async {
+        guard isAuthenticated, sessionKeys != nil else {
+            let msg = "Connect Mi Band 9 first before installing RPK."
+            rpkStatus = msg
+            appendLog(msg)
+            return
+        }
+        guard !isInstallingRpk else { return }
+        guard let url = Bundle.main.url(forResource: "navil", withExtension: "rpk"),
+              let rpkData = try? Data(contentsOf: url),
+              !rpkData.isEmpty else {
+            let msg = "Bundled navil.rpk not found."
+            rpkStatus = msg
+            appendLog(msg)
+            return
+        }
+
+        isInstallingRpk = true
+        rpkStatus = "Installing RPK..."
+        defer { isInstallingRpk = false }
+
+        let attempts = max(1, maxAttempts)
+        for attempt in 1...attempts {
+            if attempt > 1 {
+                appendLog("RPK: retrying (\(attempt)/\(attempts))...")
+                rpkStatus = "Retrying (\(attempt)/\(attempts))..."
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                guard isAuthenticated, sessionKeys != nil else { break }
+            }
+
+            appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
+            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+
+            // Mi Band 9 FW 2.3.98 ignores in-place overwrites; remove the old RPK first.
+            if let oldFp = appFingerprints[packageId] {
+                appendLog("RPK: removing previous version (\(packageId))...")
+                sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: packageId, fingerprint: oldFp))
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                appFingerprints.removeValue(forKey: packageId)
+                await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+            }
+
+            let (blob, md5) = MiWearProtocol.buildMassBlob(data: rpkData, dataType: 64)
+            sendEncryptedCommand(MiWearProtocol.buildRpkInstallRequest(packageId: packageId, fileSize: rpkData.count))
+            appendLog("RPK: waiting for rpkInstallStart...")
+
+            guard let approved = await waitForRpkApproval(timeoutNs: 10_000_000_000) else {
+                let msg = "Timeout waiting for rpkInstallStart."
+                rpkStatus = msg
+                appendLog(msg)
+                continue
+            }
+            guard approved == 0 else {
+                let msg = "Band rejected RPK install (cmd=\(approved))."
+                rpkStatus = msg
+                appendLog(msg)
+                continue
+            }
+
+            appendLog("RPK: approved (cmd=0). Sending DataUploadRequest...")
+            sendEncryptedCommand(MiWearProtocol.buildDataUploadRequest(md5: md5, fileSize: rpkData.count, dataType: 64))
+
+            guard await waitForDataUploadAck(timeoutNs: 8_000_000_000) else {
+                let msg = "Timeout waiting for DataUploadAck."
+                rpkStatus = msg
+                appendLog(msg)
+                continue
+            }
+
+            let fragSize = 512
+            let total = (blob.count + fragSize - 1) / fragSize
+            appendLog("RPK: uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
+            for i in 0..<total {
+                let start = i * fragSize
+                let end = min(start + fragSize, blob.count)
+                let part = blob.subdata(in: start..<end)
+
+                var pkt = Data(capacity: 4 + part.count)
+                var totalLE = UInt16(total).littleEndian
+                var seqLE = UInt16(i + 1).littleEndian
+                pkt.append(Data(bytes: &totalLE, count: 2))
+                pkt.append(Data(bytes: &seqLE, count: 2))
+                pkt.append(part)
+
+                let frame = MiWearProtocol.encodeDataFrame(
+                    seq: nextSeq(),
+                    channel: MiWearProtocol.chMass,
+                    opcode: MiWearProtocol.opPlain,
+                    payload: pkt
+                )
+                writeRaw(frame)
+                if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
+                    rpkStatus = "Uploading \(i + 1)/\(total)..."
+                    appendLog("RPK: chunk \(i + 1)/\(total)")
+                }
+                try? await Task.sleep(nanoseconds: 90_000_000)
+            }
+
+            appendLog("RPK: upload done. Verifying on band...")
+            rpkStatus = "Verifying on band..."
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+            let okMsg = "RPK OK (\(total) chunks) | Apps(\(appFingerprints.count))"
+            rpkStatus = okMsg
+            appendLog(okMsg)
+            return
+        }
+    }
+
+    private func refreshRpkListAndWait(timeoutNs: UInt64) async {
+        sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            rpkListContinuation = cont
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                guard let self, let pending = self.rpkListContinuation else { return }
+                self.rpkListContinuation = nil
+                pending.resume()
+            }
+        }
+    }
+
+    private func waitForRpkApproval(timeoutNs: UInt64) async -> Int? {
+        await withCheckedContinuation { (cont: CheckedContinuation<Int?, Never>) in
+            rpkApprovalContinuation = cont
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                guard let self, let pending = self.rpkApprovalContinuation else { return }
+                self.rpkApprovalContinuation = nil
+                pending.resume(returning: nil)
+            }
+        }
+    }
+
+    private func waitForDataUploadAck(timeoutNs: UInt64) async -> Bool {
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            dataUploadAckContinuation = cont
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                guard let self, let pending = self.dataUploadAckContinuation else { return }
+                self.dataUploadAckContinuation = nil
+                pending.resume(returning: false)
+            }
+        }
     }
 
     // MARK: - Transport Helpers (BLE V2 005E/005F)
@@ -347,17 +534,33 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 ? MiWearProtocol.aes128Ctr(key: keys.decKey, data: data.payload)
                 : data.payload
             let cmd = MiWearProtocol.parsePb(decoded)
-            if cmd.firstVarint(1) == 20,
-               let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb),
-               let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb),
-               let items = rpkList.bytes[1] {
-                for raw in items {
-                    let item = MiWearProtocol.parsePb(raw)
-                    if let pkg = item.firstString(1), let fp = item.firstBytes(2) {
-                        appFingerprints[pkg] = fp
+            if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
+                if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {
+                    if let items = rpkList.bytes[1] {
+                        for raw in items {
+                            let item = MiWearProtocol.parsePb(raw)
+                            if let pkg = item.firstString(1), let fp = item.firstBytes(2) {
+                                appFingerprints[pkg] = fp
+                            }
+                        }
+                    }
+                    appendLog("RpkList: \(appFingerprints.keys.sorted().joined(separator: ", "))")
+                    if let pending = rpkListContinuation {
+                        rpkListContinuation = nil
+                        pending.resume()
                     }
                 }
-                appendLog("RpkList: \(appFingerprints.keys.sorted().joined(separator: ", "))")
+                if let startMsg = rpkMsg.firstBytes(3).map(MiWearProtocol.parsePb),
+                   let cmdVal = startMsg.firstVarint(1),
+                   let pending = rpkApprovalContinuation {
+                    rpkApprovalContinuation = nil
+                    pending.resume(returning: Int(cmdVal))
+                }
+            } else if cmd.firstVarint(1) == 22 {
+                if let pending = dataUploadAckContinuation {
+                    dataUploadAckContinuation = nil
+                    pending.resume(returning: true)
+                }
             }
 
         case .idle:

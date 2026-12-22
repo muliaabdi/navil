@@ -49,6 +49,129 @@ object MapFrameRenderer {
     private val tileCache = ConcurrentHashMap<String, Bitmap>()
 
     /**
+     * Renders a zoomed-in dark-mode segment map behind the large turn arrow:
+     * - Portrait: 192x345 (heading-up, anchor slightly below arrow center).
+     * - Landscape: 192x224 (drawn horizontal 224x192, rotated -90deg CW for band hardware).
+     * Uses Carto Dark Matter tiles (fallback ArcGIS World_Dark_Gray_Base), glowing teal route,
+     * and top/bottom dark vignettes for high AMOLED arrow contrast.
+     */
+    fun renderDarkSegmentMap(
+        center: GeoCoord,
+        headingDegrees: Float,
+        route: RouteData?,
+        landscape: Boolean = false,
+        jpegQuality: Int = 46
+    ): RenderedFrame {
+        val drawW = if (landscape) 224 else BAND_WIDTH
+        val drawH = if (landscape) BAND_WIDTH else 345
+        val anchorX = drawW * 0.5f
+        val anchorY = if (landscape) drawH * 0.62f else 220f
+        val zoom = 17
+
+        val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(13, 17, 23))
+
+        val n = 1 shl zoom
+        val scale = 256.0 * n
+        val centerPxX = (center.longitude + 180.0) / 360.0 * scale
+        val centerPxY = mercatorY(center.latitude) * scale
+        val centerTileX = floor(centerPxX / 256.0).toInt()
+        val centerTileY = floor(centerPxY / 256.0).toInt()
+
+        canvas.save()
+        canvas.translate(anchorX, anchorY)
+        canvas.rotate(-headingDegrees)
+        val darkMatrix = android.graphics.ColorMatrix(floatArrayOf(
+            -0.68f,  0.0f,  0.0f, 0f, 200f,
+             0.0f,  -0.68f, 0.0f, 0f, 205f,
+             0.0f,   0.0f, -0.62f, 0f, 208f,
+             0.0f,   0.0f,  0.0f, 1f,   0f
+        ))
+        val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(darkMatrix)
+        }
+        for (dx in -1..1) {
+            for (dy in -1..1) {
+                val tx = centerTileX + dx
+                val ty = centerTileY + dy
+                if (ty < 0 || ty >= n) continue
+                val wrappedX = ((tx % n) + n) % n
+                val tile = fetchTile(zoom, wrappedX, ty) ?: continue
+                val left = (tx * 256.0 - centerPxX).toFloat()
+                val top = (ty * 256.0 - centerPxY).toFloat()
+                canvas.drawBitmap(tile, left, top, tilePaint)
+            }
+        }
+        canvas.restore()
+        // Subtle cool-dark slate wash to unify roads/blocks with the #09090B AMOLED UI.
+        canvas.drawColor(Color.argb(95, 10, 14, 20))
+
+        val geom = route?.geometry?.takeIf { it.size >= 2 }
+        if (geom != null) {
+            val path = Path()
+            var started = false
+            val rad = -headingDegrees * PI / 180.0
+            val cosR = cos(rad)
+            val sinR = sin(rad)
+            for (pt in geom) {
+                val dx = (pt.longitude + 180.0) / 360.0 * scale - centerPxX
+                val dy = mercatorY(pt.latitude) * scale - centerPxY
+                val rx = dx * cosR - dy * sinR
+                val ry = dx * sinR + dy * cosR
+                val px = (anchorX + rx).toFloat()
+                val py = (anchorY + ry).toFloat()
+                if (!started) {
+                    path.moveTo(px, py)
+                    started = true
+                } else {
+                    path.lineTo(px, py)
+                }
+            }
+            if (started) {
+                canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; color = Color.argb(120, 15, 118, 110); strokeWidth = 14f
+                    strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+                })
+                canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; color = Color.rgb(20, 184, 166); strokeWidth = 8f
+                    strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+                })
+                canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; color = Color.argb(225, 204, 251, 241); strokeWidth = 3f
+                    strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+                })
+            }
+        }
+
+        // Top & bottom subtle vignette so the white turn arrow stays crisp.
+        val vigPaint = Paint()
+        for (y in 0 until 54) {
+            val a = (165 * (1f - y / 54f)).toInt()
+            vigPaint.color = Color.argb(a, 9, 9, 11)
+            canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
+        }
+        for (y in (drawH - 60) until drawH) {
+            val a = (180 * ((y - (drawH - 60)) / 60f)).toInt()
+            vigPaint.color = Color.argb(a, 9, 9, 11)
+            canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
+        }
+
+        val finalBmp = if (landscape) {
+            val m = android.graphics.Matrix().apply { postRotate(90f) }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true).also {
+                bitmap.recycle()
+            }
+        } else {
+            bitmap
+        }
+
+        val out = ByteArrayOutputStream()
+        finalBmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(28, 80), out)
+        return RenderedFrame(bitmap = finalBmp, jpegBytes = out.toByteArray())
+    }
+
+    /**
      * Renders a pure heading-up background map image (OSM tiles + blue-white route polyline)
      * without HUD text overlays — used by `navil-v0.7.0.rpk` (`internal://files/nav.jpg`).
      */

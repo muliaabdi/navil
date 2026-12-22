@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "5.10"
     TARGETED_DEVICE_FAMILY: "1"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-    MARKETING_VERSION: "0.5.0"
+    MARKETING_VERSION: "0.9.30"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -21,6 +21,10 @@ targets:
     platform: iOS
     sources:
       - path: ios
+        excludes:
+          - "Resources/**"
+      - path: ios/Resources
+        buildPhase: resources
     info:
       path: ios/Info.plist
       properties:

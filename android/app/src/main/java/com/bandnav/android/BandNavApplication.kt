@@ -1,8 +1,10 @@
 package com.bandnav.android
 
 import android.app.Application
+import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.service.BandPreferences
 import com.bandnav.android.service.ExternalNavState
+import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
@@ -21,8 +23,15 @@ class BandNavApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var lastShortVibrateKey: String? = null
     private var lastLongVibrateKey: String? = null
+    private var lastMapCoord: GeoCoord? = null
+    private var lastMapTimeMs: Long = 0L
+    private var lastMapOrientation: String = ""
+    private var lastMapHeading: Float = 0f
+    private var lastMapManeuver: String = ""
     private val _externalNavState = MutableStateFlow(ExternalNavState())
     val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
+    private val _latestDarkMap = MutableStateFlow<android.graphics.Bitmap?>(null)
+    val latestDarkMap: StateFlow<android.graphics.Bitmap?> = _latestDarkMap.asStateFlow()
 
     fun updateExternalNav(state: ExternalNavState) {
         _externalNavState.value = state
@@ -119,6 +128,14 @@ class BandNavApplication : Application() {
                     }
                     if (sppClient.isAuthenticated && step != null) {
                         val vibMode = resolveVibrateMode(step.distanceMeters, "${step.maneuver.name}_${step.streetName}")
+                        // Send updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
+                        sendDarkMapIfNeeded(
+                            center = state.location,
+                            headingDegrees = state.headingDegrees,
+                            route = state.activeRoute,
+                            maneuver = step.maneuver.name,
+                            orientation = preferences.bandOrientation
+                        )
                         sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = step.formattedDistance(),
@@ -157,6 +174,12 @@ class BandNavApplication : Application() {
                     wasStreaming = false
                     lastShortVibrateKey = null
                     lastLongVibrateKey = null
+                    lastMapCoord = null
+                    lastMapTimeMs = 0L
+                    lastMapOrientation = ""
+                    lastMapHeading = 0f
+                    lastMapManeuver = ""
+                    _latestDarkMap.value = null
                 }
 
                 delay(1_500L)
@@ -178,5 +201,54 @@ class BandNavApplication : Application() {
             return "short"
         }
         return ""
+    }
+
+    /**
+     * Uploads the zoomed dark-mode segment map synchronously (before the matching HUD arrow packet)
+     * on start, maneuver change, heading turn >= 15 deg, move >= 25 m, orientation change, or every 12 s.
+     */
+    private suspend fun sendDarkMapIfNeeded(
+        center: GeoCoord?,
+        headingDegrees: Float,
+        route: com.bandnav.android.model.RouteData?,
+        maneuver: String,
+        orientation: String
+    ) {
+        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return
+        val now = System.currentTimeMillis()
+        val prev = lastMapCoord
+        val movedM = if (prev != null) {
+            val out = FloatArray(1)
+            android.location.Location.distanceBetween(prev.latitude, prev.longitude, center.latitude, center.longitude, out)
+            out[0]
+        } else 999f
+        val headingDelta = kotlin.math.abs(((headingDegrees - lastMapHeading + 540f) % 360f) - 180f)
+        val shouldSend = prev == null ||
+            lastMapManeuver != maneuver ||
+            headingDelta >= 15f ||
+            movedM >= 25f ||
+            (now - lastMapTimeMs) >= 12_000L ||
+            lastMapOrientation != orientation
+        if (!shouldSend) return
+
+        lastMapCoord = center
+        lastMapTimeMs = now
+        lastMapOrientation = orientation
+        lastMapHeading = headingDegrees
+        lastMapManeuver = maneuver
+        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val frame = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            MapFrameRenderer.renderDarkSegmentMap(
+                center = center,
+                headingDegrees = headingDegrees,
+                route = route,
+                landscape = isLandscape,
+                jpegQuality = 36
+            )
+        }
+        _latestDarkMap.value = frame.bitmap
+        if (!sppClient.isInstallingRpk && sppClient.isAuthenticated) {
+            sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
+        }
     }
 }

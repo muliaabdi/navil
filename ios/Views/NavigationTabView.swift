@@ -15,6 +15,11 @@ struct NavigationTabView: View {
     @State private var streamTask: Task<Void, Never>?
     @State private var lastShortVibrateKey: String?
     @State private var lastLongVibrateKey: String?
+    @State private var lastMapLocation: CLLocation?
+    @State private var lastMapDate: Date = .distantPast
+    @State private var lastMapOrientation: String = ""
+    @State private var lastMapHeading: CLLocationDirection = 0
+    @State private var lastMapManeuver: String = ""
 
     var body: some View {
         NavigationStack {
@@ -217,6 +222,8 @@ struct NavigationTabView: View {
         streamTask = Task {
             while !Task.isCancelled && navEngine.isNavigating {
                 if let step = navEngine.currentStep {
+                    // Upload updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
+                    await sendDarkMapIfNeeded()
                     let key = "\(step.maneuver.velaKey)_\(step.streetName)"
                     if step.distanceMeters <= 25 && lastLongVibrateKey != key {
                         lastLongVibrateKey = key
@@ -234,11 +241,49 @@ struct NavigationTabView: View {
         }
     }
 
+    private func sendDarkMapIfNeeded() async {
+        guard let loc = navEngine.userLocation, bleManager.isAuthenticated, !bleManager.isInstallingRpk else { return }
+        let moved = lastMapLocation.map { loc.distance(from: $0) } ?? 999
+        let elapsed = Date().timeIntervalSince(lastMapDate)
+        let heading = navEngine.headingDegrees
+        let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
+        let headingDelta = abs(((heading - lastMapHeading + 540).truncatingRemainder(dividingBy: 360)) - 180)
+        guard lastMapLocation == nil
+            || lastMapManeuver != maneuver
+            || headingDelta >= 15
+            || moved >= 25
+            || elapsed >= 12
+            || lastMapOrientation != bandOrientation else { return }
+
+        lastMapLocation = loc
+        lastMapDate = Date()
+        lastMapOrientation = bandOrientation
+        lastMapHeading = heading
+        lastMapManeuver = maneuver
+        let isLandscape = bandOrientation == "landscape"
+        let route = navEngine.activeRoute
+
+        if let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
+            center: loc.coordinate,
+            headingDegrees: heading,
+            route: route,
+            landscape: isLandscape
+        ) {
+            bleManager.latestDarkMapImage = UIImage(data: jpeg)
+            await bleManager.sendNavFrame(jpegData: jpeg)
+        }
+    }
+
     private func stopAutoStream(sendIdle: Bool = true) {
         streamTask?.cancel()
         streamTask = nil
         lastShortVibrateKey = nil
         lastLongVibrateKey = nil
+        lastMapLocation = nil
+        lastMapDate = .distantPast
+        lastMapOrientation = ""
+        lastMapHeading = 0
+        lastMapManeuver = ""
         if sendIdle {
             bleManager.sendNavIdle()
         }
