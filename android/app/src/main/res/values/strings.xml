@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BandNav</string>
+    <string name="app_name">Navil</string>
+    <string name="app_subtitle">Rute &amp; Band</string>
     <string name="nav_map">Navigasi</string>
     <string name="nav_band">Mi Band 9</string>
-    <string name="search_hint">Cari tujuan...</string>
-    <string name="preview_band">Preview Mi Band 9</string>
+    <string name="mode_motor">Motor</string>
+    <string name="mode_car">Mobil</string>
+    <string name="origin_default">Lokasi saat ini</string>
+    <string name="search_hint">Lokasi tujuan...</string>
+    <string name="preview_band">Preview Band</string>
     <string name="stop_nav">Stop</string>
     <string name="refresh_frame">Refresh Frame</string>
     <string name="send_test">Kirim (Test)</string>

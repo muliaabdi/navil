@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.BandNav" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#1A54EB</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+    <style name="Theme.Navil" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/navil_teal</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorSurface">@color/navil_bg</item>
+        <item name="android:windowBackground">@color/navil_bg</item>
+        <item name="android:statusBarColor">@color/navil_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/navil_bg</item>
+    </style>
+
+    <style name="Theme.Navil.Splash" parent="Theme.Navil">
+        <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
 </resources>

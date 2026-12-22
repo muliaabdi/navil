@@ -30,6 +30,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Switch cleanly from Splash theme to app theme before inflating views.
+        setTheme(R.style.Theme_Navil)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)

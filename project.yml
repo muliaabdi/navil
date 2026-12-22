@@ -1,6 +1,6 @@
-name: BandNav
+name: Navil
 options:
-  bundleIdPrefix: com.bandnav
+  bundleIdPrefix: com.navil
   deploymentTarget:
     iOS: "18.0"
   xcodeVersion: "16.0"
@@ -12,11 +12,11 @@ settings:
     SWIFT_VERSION: "5.10"
     TARGETED_DEVICE_FAMILY: "1"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
-  BandNav:
+  Navil:
     type: application
     platform: iOS
     sources:
@@ -24,11 +24,12 @@ targets:
     info:
       path: ios/Info.plist
       properties:
-        CFBundleDisplayName: BandNav
+        CFBundleDisplayName: Navil
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
           UIColorName: ""
+          UIImageName: ""
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSLocationWhenInUseUsageDescription: "Dibutuhkan untuk menampilkan posisi, kecepatan, dan menghitung rute navigasi ke Mi Band 9."
@@ -40,8 +41,9 @@ targets:
         UISupportsDocumentBrowser: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.bandnav.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.navil.app
         INFOPLIST_FILE: ios/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

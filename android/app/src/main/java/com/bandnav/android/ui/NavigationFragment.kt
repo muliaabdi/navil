@@ -78,6 +78,8 @@ class NavigationFragment : Fragment() {
                 app.navigationRepository.startRouteTo(place)
             }
         }
+        binding.modeMotorPill.setOnClickListener { updateVehicleMode(isMotor = true) }
+        binding.modeCarPill.setOnClickListener { updateVehicleMode(isMotor = false) }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.stopButton.setOnClickListener {
             stopAutoStream()
@@ -102,6 +104,15 @@ class NavigationFragment : Fragment() {
         }
     }
 
+    private fun updateVehicleMode(isMotor: Boolean) {
+        val activeBg = com.bandnav.android.R.drawable.bg_pill_teal
+        val inactiveBg = com.bandnav.android.R.drawable.bg_pill_outline
+        binding.modeMotorPill.setBackgroundResource(if (isMotor) activeBg else inactiveBg)
+        binding.modeMotorPill.setTextColor(if (isMotor) Color.WHITE else Color.rgb(24, 24, 27))
+        binding.modeCarPill.setBackgroundResource(if (!isMotor) activeBg else inactiveBg)
+        binding.modeCarPill.setTextColor(if (!isMotor) Color.WHITE else Color.rgb(24, 24, 27))
+    }
+
     private fun runSearch() {
         val query = binding.searchInput.text.toString()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -121,12 +132,13 @@ class NavigationFragment : Fragment() {
                     spp.statusText.collect { text ->
                         _binding?.let { b ->
                             val connected = spp.isAuthenticated
-                            b.bandPill.text = if (connected) "● $text (tap to release)" else "○ $text (tap to connect)"
-                            b.bandPill.setBackgroundColor(
-                                if (connected) Color.rgb(220, 245, 226) else Color.rgb(232, 238, 248)
+                            b.bandPill.text = if (connected) "● Band" else "○ Band"
+                            b.bandPill.setBackgroundResource(
+                                if (connected) com.bandnav.android.R.drawable.bg_pill_teal
+                                else com.bandnav.android.R.drawable.bg_pill_outline
                             )
                             b.bandPill.setTextColor(
-                                if (connected) Color.rgb(18, 108, 46) else Color.rgb(26, 43, 73)
+                                if (connected) Color.WHITE else Color.rgb(24, 24, 27)
                             )
                         }
                     }

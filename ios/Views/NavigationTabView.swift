@@ -165,7 +165,7 @@ struct NavigationTabView: View {
                     .padding()
                 }
             }
-            .navigationTitle("BandNav")
+            .navigationTitle("Navil")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showBandPreview) {
                 BandPreviewSheet(

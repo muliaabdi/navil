@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/navil_bg"
     android:orientation="vertical">
 
     <FrameLayout
@@ -11,10 +12,19 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/navil_border" />
+
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/navil_surface"
+        app:elevation="0dp"
+        app:itemIconTint="@color/navil_ink"
+        app:itemTextColor="@color/navil_ink"
         app:menu="@menu/bottom_nav_menu" />
 
 </LinearLayout>
