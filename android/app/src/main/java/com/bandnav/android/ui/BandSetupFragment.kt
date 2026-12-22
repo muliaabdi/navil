@@ -143,9 +143,10 @@ class BandSetupFragment : Fragment() {
         }
 
         binding.installRpkButton.setOnClickListener {
-            if (!app.sppClient.isAuthenticated) {
+            val prefs = app.preferences
+            if (!app.sppClient.isAuthenticated && (prefs.macAddress == null || prefs.authKeyHex == null)) {
                 binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                binding.keyStatusText.text = "Jalankan Auth & Tes (SPP) dulu sebelum install RPK."
+                binding.keyStatusText.text = "Jalankan Auth SPP dulu sebelum install RPK."
                 return@setOnClickListener
             }
             rpkPicker.launch(arrayOf("*/*"))
@@ -226,8 +227,19 @@ class BandSetupFragment : Fragment() {
         }
         val ble = app.bleManager
         val spp = app.sppClient
+        val prefs = app.preferences
         binding.installRpkButton.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
+            val conn = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
+            if (!conn.authenticated) {
+                ble.logExternal(conn.details)
+                _binding?.let { b ->
+                    b.installRpkButton.isEnabled = true
+                    b.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                    b.keyStatusText.text = conn.details
+                }
+                return@launch
+            }
             val report = spp.installRpk(
                 packageId = "com.bandnav.band",
                 rpkBytes = bytes,
