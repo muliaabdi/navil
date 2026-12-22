@@ -1,9 +1,39 @@
 <template>
   <stack class="root">
-    <!-- Native vector map canvas (192x490) -->
-    <canvas id="mapCanvas" class="map-canvas"></canvas>
+    <!-- Layer 1: Subtle dark map background + road grid -->
+    <div class="map-bg">
+      <div class="grid-v" style="left: 48px;"></div>
+      <div class="grid-v" style="left: 96px;"></div>
+      <div class="grid-v" style="left: 144px;"></div>
+      <div class="grid-h" style="top: 96px;"></div>
+      <div class="grid-h" style="top: 192px;"></div>
+      <div class="grid-h" style="top: 288px;"></div>
+    </div>
 
-    <!-- HUD overlay layer -->
+    <!-- Layer 2: Native Vela route polyline (white border nodes, zero canvas/base64) -->
+    <div class="route-layer">
+      <div
+        for="item in routeDots"
+        class="route-border"
+        style="left: {{item.bx}}px; top: {{item.by}}px;"
+      ></div>
+      <div
+        for="item in routeDots"
+        class="route-core"
+        style="left: {{item.cx}}px; top: {{item.cy}}px;"
+      ></div>
+    </div>
+
+    <!-- Layer 3: White/blue user heading puck -->
+    <div class="puck-layer">
+      <div class="puck-outer">
+        <div class="puck-inner">
+          <text class="puck-arrow">▲</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- Layer 4: HUD overlay -->
     <div class="overlay">
       <text class="clock">{{clock}}</text>
 
@@ -42,6 +72,40 @@ const ARROWS = {
   ARRIVE: '◎'
 }
 
+function buildRouteDots(pts) {
+  const source = (Array.isArray(pts) && pts.length >= 2)
+    ? pts
+    : [[96, 330], [96, 190], [185, 190]]
+
+  const dots = []
+  const maxDots = 46
+  for (let i = 0; i < source.length - 1; i++) {
+    const x1 = Number(source[i][0]) || 0
+    const y1 = Number(source[i][1]) || 0
+    const x2 = Number(source[i + 1][0]) || 0
+    const y2 = Number(source[i + 1][1]) || 0
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const dist = Math.sqrt(dx * dx + dy * dy)
+    const steps = Math.max(1, Math.min(18, Math.round(dist / 7)))
+    for (let s = 0; s <= steps; s++) {
+      if (dots.length >= maxDots) break
+      const t = s / steps
+      const x = Math.round(x1 + dx * t)
+      const y = Math.round(y1 + dy * t)
+      if (x >= -10 && x <= 202 && y >= -10 && y <= 490) {
+        dots.push({
+          bx: x - 8,
+          by: y - 8,
+          cx: x - 5,
+          cy: y - 5
+        })
+      }
+    }
+  }
+  return dots
+}
+
 export default {
   private: {
     clock: '--:--',
@@ -49,12 +113,13 @@ export default {
     distance: '-- m',
     street: 'Menunggu HP...',
     arrowGlyph: '↑',
-    status: 'BLE Ready',
-    routePts: []
+    status: 'Ready',
+    routeDots: []
   },
   onInit() {
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
+    this.routeDots = buildRouteDots(null)
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
@@ -62,13 +127,11 @@ export default {
       try {
         msg = (typeof event.data === 'string') ? JSON.parse(event.data) : event.data
       } catch (e) {
-        this.status = 'JSON:' + String(e && e.message ? e.message : e).slice(0, 14)
+        this.status = 'Bad JSON'
         return
       }
-      if (!msg) {
-        this.status = 'Empty'
-        return
-      }
+      if (!msg) return
+
       if (msg.type === 'nav' || msg.type === 'vec') {
         if (msg.speed !== undefined) this.speed = String(msg.speed)
         if (msg.distance) this.distance = msg.distance
@@ -76,15 +139,10 @@ export default {
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowGlyph = ARROWS[msg.maneuver]
         }
-        if (Array.isArray(msg.pts)) {
-          this.routePts = msg.pts
+        if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
+          this.routeDots = buildRouteDots(msg.pts)
         }
-        this.status = msg.type === 'vec' ? ('Live ' + this.routePts.length + 'pt') : 'Connected'
-        try {
-          this.drawMap()
-        } catch (e) {
-          this.status = 'Draw:' + String(e && e.message ? e.message : e).slice(0, 14)
-        }
+        this.status = msg.type === 'vec' ? ('Live ' + this.routeDots.length + 'd') : 'Connected'
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
@@ -96,74 +154,6 @@ export default {
     conn.onclose = () => {
       this.status = 'Disconnected'
     }
-  },
-  onReady() {
-    this.drawMap()
-  },
-  onShow() {
-    this.drawMap()
-  },
-  drawMap() {
-    const canvas = this.$element('mapCanvas')
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    ctx.fillStyle = '#12221c'
-    ctx.fillRect(0, 0, 192, 490)
-
-    ctx.strokeStyle = '#1f362d'
-    ctx.lineWidth = 2
-    for (let x = 0; x <= 192; x += 32) {
-      ctx.beginPath()
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, 490)
-      ctx.stroke()
-    }
-    for (let y = 0; y <= 490; y += 32) {
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(192, y)
-      ctx.stroke()
-    }
-
-    const pts = (this.routePts && this.routePts.length >= 2)
-      ? this.routePts
-      : [[96, 330], [96, 190], [185, 190]]
-
-    ctx.strokeStyle = '#ffffff'
-    ctx.lineWidth = 14
-    ctx.beginPath()
-    ctx.moveTo(pts[0][0], pts[0][1])
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i][0], pts[i][1])
-    }
-    ctx.stroke()
-
-    ctx.strokeStyle = '#145cf5'
-    ctx.lineWidth = 9
-    ctx.beginPath()
-    ctx.moveTo(pts[0][0], pts[0][1])
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i][0], pts[i][1])
-    }
-    ctx.stroke()
-
-    const px = 96
-    const py = 314
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(px, py, 16, 0, Math.PI * 2, false)
-    ctx.fill()
-
-    ctx.fillStyle = '#145cf5'
-    ctx.beginPath()
-    ctx.moveTo(px, py - 9)
-    ctx.lineTo(px + 7, py + 7)
-    ctx.lineTo(px, py + 3)
-    ctx.lineTo(px - 7, py + 7)
-    ctx.lineTo(px, py - 9)
-    ctx.fill()
   },
   updateClock() {
     const d = new Date()
@@ -180,9 +170,69 @@ export default {
   height: 490px;
   background-color: #12221c;
 }
-.map-canvas {
+.map-bg {
   width: 192px;
   height: 490px;
+  background-color: #142720;
+}
+.grid-v {
+  position: absolute;
+  top: 0px;
+  width: 2px;
+  height: 490px;
+  background-color: #243e34;
+}
+.grid-h {
+  position: absolute;
+  left: 0px;
+  width: 192px;
+  height: 2px;
+  background-color: #243e34;
+}
+.route-layer {
+  width: 192px;
+  height: 490px;
+}
+.route-border {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+.route-core {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background-color: #145cf5;
+}
+.puck-layer {
+  width: 192px;
+  height: 490px;
+}
+.puck-outer {
+  position: absolute;
+  left: 80px;
+  top: 298px;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  background-color: #ffffff;
+  align-items: center;
+  justify-content: center;
+}
+.puck-inner {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+}
+.puck-arrow {
+  color: #145cf5;
+  font-size: 16px;
+  font-weight: bold;
 }
 .overlay {
   width: 192px;
