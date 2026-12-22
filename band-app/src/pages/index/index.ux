@@ -1,7 +1,7 @@
 <template>
   <div class="root">
     <!-- Portrait 2-segment layout -->
-    <div if="{{!isLandscape}}" class="portrait-wrap">
+    <div show="{{isPortrait}}" class="portrait-wrap">
       <div class="top-segment">
         <div class="clock-pill">
           <text class="clock">{{clock}}</text>
@@ -25,7 +25,7 @@
     </div>
 
     <!-- Landscape 2-segment layout (rotated 90deg for horizontal band viewing) -->
-    <div else class="landscape-wrap">
+    <div show="{{isLandscape}}" class="landscape-wrap">
       <div class="land-top">
         <image class="land-arrow" src="{{landArrowSrc}}"></image>
       </div>
@@ -73,6 +73,7 @@ export default {
     arrowSrc: ARROWS.STRAIGHT,
     landArrowSrc: LAND_ARROWS.STRAIGHT,
     status: 'Ready',
+    isPortrait: true,
     isLandscape: false
   },
   onInit() {
@@ -91,7 +92,9 @@ export default {
       if (!msg) return
 
       if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
-        this.isLandscape = (msg.orientation === 'landscape')
+        const land = (msg.orientation === 'landscape')
+        this.isLandscape = land
+        this.isPortrait = !land
       }
 
       if (msg.type === 'nav' || msg.type === 'vec') {
