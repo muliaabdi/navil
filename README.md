@@ -1,14 +1,48 @@
-# Navil
+<div align="center">
+  <img src="ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" height="96" alt="Ikon Navil" />
 
-Aplikasi navigasi belok-demi-belok dengan peta heading-up `192x490` untuk **Xiaomi Smart Band 9**. Proyek ini terdiri dari Quick App Xiaomi Vela (`.rpk`), aplikasi companion Android (Kotlin via SPP RFCOMM channel 5), dan aplikasi companion iOS 18 (SwiftUI via BLE V2).
+  <h1>Navil</h1>
+
+  <p>
+    Navigasi belok-demi-belok dengan peta heading-up <code>192x490</code> untuk <strong>Xiaomi Smart Band 9</strong>.
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Mi%20Band%209-Vela%20RPK%20v0.8.2-0F766E?style=flat-square" alt="Vela RPK v0.8.2" />
+    <img src="https://img.shields.io/badge/Android-Kotlin%20%7C%20SPP%20ch.5-18181B?style=flat-square" alt="Android Kotlin SPP" />
+    <img src="https://img.shields.io/badge/iOS%2018-SwiftUI%20%7C%20BLE%20V2-18181B?style=flat-square" alt="iOS 18 SwiftUI BLE V2" />
+    <img src="https://img.shields.io/badge/License-MIT-71717A?style=flat-square" alt="MIT License" />
+  </p>
+
+  <p>
+    <a href="#ringkasan-platform">Platform</a> ·
+    <a href="#cara-connect-dan-pakai-di-android">Android</a> ·
+    <a href="#build-dan-install-ios-18-sidestore">iOS 18</a> ·
+    <a href="#troubleshooting-android">Troubleshooting</a> ·
+    <a href="#struktur-proyek">Struktur</a> ·
+    <a href="#keamanan">Keamanan</a>
+  </p>
+</div>
+
+---
 
 ## Ringkasan Platform
 
-| Komponen | Direktori | Transport | Build |
+Navil memadukan Quick App Xiaomi Vela di gelang dengan aplikasi companion di ponsel. Semua routing dan peta memakai layanan publik tanpa API key (Nominatim, OSRM, OpenStreetMap, dan fallback ArcGIS World Street Map).
+
+```mermaid
+flowchart LR
+  A["Android (Kotlin)"] -- "SPP RFCOMM ch.5" --> C["Xiaomi Smart Band 9<br/>Navil RPK 192x490"]
+  B["iOS 18 (SwiftUI)"] -- "BLE V2 (005E / 005F)" --> C
+  D["Nominatim · OSRM · OSM Tiles"] --> A
+  D --> B
+```
+
+| Komponen | Direktori | Transport | Versi / Build |
 | :--- | :--- | :--- | :--- |
 | Android companion | `android/` | Classic BT SPP (channel 5) | `gradle assembleDebug` |
-| iOS 18 companion | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | GitHub Actions (`Navil-0.5.0-unsigned.ipa`) |
-| Vela Quick App | `band-app/` | `system.interconnect` | `aiot build` (`v0.8.2`) |
+| iOS 18 companion | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.5.0-unsigned.ipa` (GitHub Actions) |
+| Vela Quick App | `band-app/` | `system.interconnect` | `v0.8.2` (`aiot build`) |
 
 ## Kemampuan Saat Ini
 
@@ -35,7 +69,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - Jalankan tool ekstraksi token Xiaomi secara lokal (misalnya `Xiaomi-cloud-tokens-extractor`), lalu salin nilai `key` 32 karakter hex milik Xiaomi Smart Band 9.
 - Atau salin `encryptKey` dari folder `Files > On My iPhone > Mi Fitness` jika band pernah di-pair di iPhone.
 
-Mi Band 9 hanya menerima satu sesi Bluetooth SPP aktif dalam satu waktu. Sebelum memasang `.rpk` atau memulai navigasi, pastikan Mi Fitness tidak berjalan di latar belakang (force-stop, nonaktifkan sementara, atau uninstall di perangkat Android yang dipakai untuk Navil).
+> **Satu sesi SPP:** Mi Band 9 hanya menerima satu sesi Bluetooth SPP aktif dalam satu waktu. Sebelum memasang `.rpk` atau memulai navigasi, pastikan Mi Fitness tidak berjalan di latar belakang (force-stop, nonaktifkan sementara, atau uninstall di perangkat Android yang dipakai untuk Navil).
 
 ### 3. Pairing dan autentikasi di aplikasi Navil
 
@@ -48,8 +82,6 @@ Mi Band 9 hanya menerima satu sesi Bluetooth SPP aktif dalam satu waktu. Sebelum
 Langkah ini cukup dilakukan sekali. Saat aplikasi dibuka kembali, Navil mencoba terhubung otomatis memakai MAC dan `authKey` yang tersimpan.
 
 ### 4. Build dan install Quick App (`.rpk`)
-
-Build paket `.rpk`:
 
 ```bash
 cd band-app
@@ -65,17 +97,22 @@ Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.8.2.rpk`. Salin
 3. HUD dan peta heading-up dikirim otomatis ke band. Ketuk **Preview Band** untuk melihat atau mengirim ulang frame secara manual.
 4. Ketuk **Stop** saat selesai agar koneksi SPP otomatis dilepas.
 
-### Troubleshooting Android
+## Troubleshooting Android
 
-- **`RPK error: Broken pipe`**: tutup paksa Mi Fitness di Android dan pastikan tidak ada perangkat lain yang memegang koneksi aktif ke band, lalu ulangi **Install RPK**.
-- **`SPP connect gagal`**: matikan Bluetooth sementara di ponsel lain (misalnya iPhone) yang terpasang ke band, restart Mi Band 9, lalu ketuk **Auth SPP** lagi.
-- **Ikon launcher di band masih ikon lama setelah update `.rpk`**: Mi Band 9 menyimpan cache ikon berdasarkan package ID (`com.bandnav.band`). Restart Mi Band 9 sekali untuk memuat ikon baru.
+| Gejala | Penanganan |
+| :--- | :--- |
+| `RPK error: Broken pipe` | Tutup paksa Mi Fitness di Android dan pastikan tidak ada perangkat lain yang memegang koneksi aktif ke band, lalu ulangi **Install RPK**. |
+| `SPP connect gagal` | Matikan Bluetooth sementara di ponsel lain (misalnya iPhone) yang terpasang ke band, restart Mi Band 9, lalu ketuk **Auth SPP** lagi. |
+| Ikon launcher masih ikon lama setelah update `.rpk` | Mi Band 9 menyimpan cache ikon berdasarkan package ID (`com.bandnav.band`). Restart Mi Band 9 sekali untuk memuat ikon baru. |
 
 ## Build dan Install iOS 18 (SideStore)
 
 Workflow `.github/workflows/build-ios.yml` tidak berjalan pada setiap push ke `main` agar tidak memboroskan menit build macOS. File `.ipa` hanya dibuat saat dibutuhkan:
 
-1. Jalankan manual lewat **Actions > Build iOS IPA > Run workflow** di GitHub, atau push tag versi `v*` (contoh: `git tag v0.5.1 && git push origin v0.5.1`).
+1. Jalankan manual lewat **Actions > Build iOS IPA > Run workflow** di GitHub, atau push tag versi `v*`:
+   ```bash
+   git tag v0.5.1 && git push origin v0.5.1
+   ```
 2. Unduh artifact `Navil-iOS-IPA` berisi `Navil-0.5.0-unsigned.ipa`.
 3. Pasang ke iPhone (iOS 18) menggunakan **SideStore**.
 4. Di tab **Band**, pilih folder `On My iPhone/Mi Fitness` sekali. Akses folder disimpan lewat security-scoped bookmark tanpa input MAC atau token manual.
@@ -95,9 +132,17 @@ Workflow `.github/workflows/build-ios.yml` tidak berjalan pada setiap push ke `m
 | `ios/` dan `project.yml` | Aplikasi companion iOS 18 (SwiftUI, XcodeGen, BLE V2 `005E` / `005F`) |
 | `.github/workflows/build-ios.yml` | Workflow GitHub Actions untuk build unsigned `.ipa` (manual atau tag `v*`) |
 
-Jangan ubah nilai `package` (`com.bandnav.band`) di `band-app/src/manifest.json` karena akan memutus pembaruan in-place pada band.
+> Jangan ubah nilai `package` (`com.bandnav.band`) di `band-app/src/manifest.json` karena akan memutus pembaruan in-place pada band.
 
 ## Keamanan
 
 - `authKey` dan `encryptKey` hanya disimpan lokal di perangkat (`SharedPreferences` `MODE_PRIVATE` di Android, security-scoped bookmark di iOS) dan tidak dikirim ke server lain.
 - Jangan commit `authKey`, `local.properties`, file `.apk`, atau folder `tools/` ke repositori.
+
+---
+
+<div align="center">
+  <img src="band-app/src/common/icon.png" width="28" height="28" alt="Ikon Band Navil" />
+  <br />
+  <sub>Navil · Lisensi <a href="LICENSE">MIT</a></sub>
+</div>
