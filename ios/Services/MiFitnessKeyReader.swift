@@ -97,9 +97,9 @@ enum MiFitnessKeyReader {
             throw ScanError(message: "Tidak bisa membuka folder Mi Fitness.")
         }
 
-        let allowedExtensions = Set([
-            "json", "txt", "plist", "log", "cfg", "db", "sqlite", "sqlite3",
-            "db-wal", "xml", "dat", "bak", "csv", "ini", "xlog", "bin"
+        let skippedExtensions = Set([
+            "jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "mp3", "aac", "wav",
+            "zip", "gz", "rpk", "ttf", "otf", "pdf", "lottie", "svga"
         ])
         var foundKey: String?
         var foundMac: String?
@@ -107,7 +107,8 @@ enum MiFitnessKeyReader {
         var sourceFile: String?
         var totalFiles = 0
         var scannedFiles = 0
-        var sampleNames: [String] = []
+        var extCounts: [String: Int] = [:]
+        var dbFiles: [String] = []
 
         let keyPattern = try NSRegularExpression(
             pattern: #"(?:encrypt[_-]?key|auth[_-]?key|bind[_-]?key|enc[_-]?key|device[_-]?key|token|secret)[^A-Fa-f0-9]{0,20}([A-Fa-f0-9]{32})|"key"\s*:\s*"([A-Fa-f0-9]{32})""#,
@@ -122,19 +123,16 @@ enum MiFitnessKeyReader {
             let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values?.isRegularFile == true else { continue }
             totalFiles += 1
-            if sampleNames.count < 8 {
-                sampleNames.append(fileURL.lastPathComponent)
+            let ext = fileURL.pathExtension.lowercased()
+            extCounts[ext.isEmpty ? "(none)" : ext, default: 0] += 1
+            if ext.contains("db") || ext.contains("sqlite"), dbFiles.count < 12 {
+                dbFiles.append(fileURL.lastPathComponent)
             }
 
             let fileSize = values?.fileSize ?? 0
             // Skip oversized files to keep scan fast on iPhone SE.
-            guard fileSize > 0 && fileSize <= 16 * 1024 * 1024 else { continue }
-
-            let ext = fileURL.pathExtension.lowercased()
-            let isNumericExt = !ext.isEmpty && ext.allSatisfy { $0.isNumber }
-            if !ext.isEmpty && !isNumericExt && !allowedExtensions.contains(ext) {
-                continue
-            }
+            guard fileSize > 0 && fileSize <= 32 * 1024 * 1024 else { continue }
+            if skippedExtensions.contains(ext) { continue }
 
             guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { continue }
             scannedFiles += 1
@@ -144,7 +142,8 @@ enum MiFitnessKeyReader {
                let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) {
                 text = String(describing: plist)
             } else {
-                text = String(decoding: data, as: UTF8.self)
+                // Latin-1 keeps every byte, so ASCII hex inside SQLite/binary blobs stays searchable.
+                text = String(data: data, encoding: .isoLatin1) ?? ""
             }
             let range = NSRange(text.startIndex..., in: text)
 
@@ -191,9 +190,11 @@ enum MiFitnessKeyReader {
             )
         }
 
-        let sample = sampleNames.isEmpty ? "folder kosong" : sampleNames.joined(separator: ", ")
+        let topExts = extCounts.sorted { $0.value > $1.value }.prefix(8)
+            .map { "\($0.key):\($0.value)" }.joined(separator: " ")
+        let dbList = dbFiles.isEmpty ? "-" : dbFiles.joined(separator: ", ")
         throw ScanError(
-            message: "encryptKey 32-hex belum ditemukan (\(scannedFiles)/\(totalFiles) file dicek: \(sample)). Kamu bisa input authKey 32-hex manual di bawah."
+            message: "encryptKey 32-hex tidak ada sebagai teks di folder ini (\(scannedFiles)/\(totalFiles) file dicek). Ekstensi: \(topExts). DB: \(dbList). Kemungkinan key terenkripsi/tidak disimpan lokal: pakai input authKey manual."
         )
     }
 }
