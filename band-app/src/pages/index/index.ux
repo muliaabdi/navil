@@ -1,25 +1,31 @@
 <template>
-  <div class="root">
-    <!-- Native vector map canvas (zero base64, zero JPEG decoder, instant 1-packet updates) -->
+  <stack class="root">
+    <!-- Native vector map canvas (192x490) -->
     <canvas id="mapCanvas" class="map-canvas"></canvas>
 
-    <!-- Crisp native overlays -->
-    <text class="clock">{{clock}}</text>
+    <!-- HUD overlay layer -->
+    <div class="overlay">
+      <text class="clock">{{clock}}</text>
 
-    <div class="speed-badge">
-      <text class="speed">{{speed}}</text>
-      <text class="unit">km/h</text>
-    </div>
-
-    <div class="bottom-card">
-      <div class="card-top">
-        <text class="arrow">{{arrowGlyph}}</text>
-        <text class="distance">{{distance}}</text>
+      <div class="speed-row">
+        <div class="speed-badge">
+          <text class="speed">{{speed}}</text>
+          <text class="unit">km/h</text>
+        </div>
       </div>
-      <text class="street">{{street}}</text>
-      <text class="status">{{status}}</text>
+
+      <div class="spacer"></div>
+
+      <div class="bottom-card">
+        <div class="card-top">
+          <text class="arrow">{{arrowGlyph}}</text>
+          <text class="distance">{{distance}}</text>
+        </div>
+        <text class="street">{{street}}</text>
+        <text class="status">{{status}}</text>
+      </div>
     </div>
-  </div>
+  </stack>
 </template>
 
 <script>
@@ -81,6 +87,9 @@ export default {
       this.status = 'Disconnected'
     }
   },
+  onReady() {
+    this.drawMap()
+  },
   onShow() {
     this.drawMap()
   },
@@ -90,11 +99,9 @@ export default {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    // 1. Dark map background
     ctx.fillStyle = '#12221c'
     ctx.fillRect(0, 0, 192, 490)
 
-    // 2. Subtle road grid
     ctx.strokeStyle = '#1f362d'
     ctx.lineWidth = 2
     for (let x = 0; x <= 192; x += 32) {
@@ -110,7 +117,6 @@ export default {
       ctx.stroke()
     }
 
-    // 3. Route polyline (white outer border + blue core)
     const pts = this.routePts
     if (pts && pts.length >= 2) {
       ctx.lineCap = 'round'
@@ -135,7 +141,6 @@ export default {
       ctx.stroke()
     }
 
-    // 4. Heading puck (white circle + blue arrow) at (96, 314)
     const px = 96
     const py = 314
     ctx.fillStyle = '#ffffff'
@@ -166,29 +171,32 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #12221c;
-  position: relative;
 }
 .map-canvas {
   width: 192px;
   height: 490px;
-  position: absolute;
-  left: 0px;
-  top: 0px;
+}
+.overlay {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 6px 10px 6px;
 }
 .clock {
-  position: absolute;
-  left: 0px;
-  top: 12px;
-  width: 192px;
-  text-align: center;
   color: #ffffff;
   font-size: 22px;
   font-weight: bold;
+  text-align: center;
+  margin-bottom: 68px;
+}
+.speed-row {
+  width: 180px;
+  flex-direction: row;
+  justify-content: flex-start;
+  padding-left: 4px;
 }
 .speed-badge {
-  position: absolute;
-  left: 10px;
-  top: 126px;
   width: 48px;
   height: 48px;
   border-radius: 24px;
@@ -207,10 +215,10 @@ export default {
   color: #e6efff;
   font-size: 8px;
 }
+.spacer {
+  flex: 1;
+}
 .bottom-card {
-  position: absolute;
-  left: 6px;
-  top: 368px;
   width: 180px;
   height: 112px;
   border-radius: 24px;

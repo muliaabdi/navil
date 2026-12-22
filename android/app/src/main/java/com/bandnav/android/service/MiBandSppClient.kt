@@ -242,6 +242,19 @@ class MiBandSppClient(context: Context) {
         }
 
         try {
+            // 1. Mark companion app CONNECTED (triggers conn.onopen, required before 20/8)
+            val statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName, fp, status = 1)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, statusCmd)
+                )
+            )
+            Thread.sleep(80)
+
+            // 2. Send compact vector map JSON
             val ptsArr = org.json.JSONArray()
             points.take(18).forEach { (x, y) ->
                 ptsArr.put(org.json.JSONArray().put(x).put(y))
