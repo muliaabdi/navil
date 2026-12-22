@@ -152,6 +152,52 @@ class BandSetupFragment : Fragment() {
             rpkPicker.launch(arrayOf("*/*"))
         }
 
+        binding.manageRpkButton.setOnClickListener {
+            val spp = app.sppClient
+            val ble = app.bleManager
+            val prefs = app.preferences
+            binding.manageRpkButton.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                val conn = spp.ensureConnected(prefs, forceFresh = true) { msg -> ble.logExternal(msg) }
+                if (!conn.authenticated) {
+                    ble.logExternal(conn.details)
+                    _binding?.let { b ->
+                        b.manageRpkButton.isEnabled = true
+                        b.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                        b.keyStatusText.text = conn.details
+                    }
+                    return@launch
+                }
+                val others = spp.fetchInstalledRpks { msg -> ble.logExternal(msg) }
+                    .filter { (pkg, _) -> pkg != "com.bandnav.band" }
+                val ctx = context ?: return@launch
+                _binding?.manageRpkButton?.isEnabled = true
+                if (others.isEmpty()) {
+                    _binding?.keyStatusText?.setTextColor(Color.rgb(22, 130, 62))
+                    _binding?.keyStatusText?.text = "Tidak ada app RPK lain (selain Navil)."
+                    return@launch
+                }
+                val labels = others.map { (pkg, name) -> "$name ($pkg)" }.toTypedArray()
+                androidx.appcompat.app.AlertDialog.Builder(ctx)
+                    .setTitle("Hapus App RPK di Mi Band 9")
+                    .setItems(labels) { _, which ->
+                        val (pkg, name) = others[which]
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            val res = spp.uninstallRpk(pkg) { msg -> ble.logExternal(msg) }
+                            ble.logExternal(res.details)
+                            _binding?.let { b ->
+                                b.keyStatusText.setTextColor(
+                                    if (res.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
+                                )
+                                b.keyStatusText.text = if (res.authenticated) "Terhapus: $name" else res.details
+                            }
+                        }
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+        }
+
         binding.scanButton.setOnClickListener {
             if (app.bleManager.state.value.isScanning) {
                 app.bleManager.stopScan()

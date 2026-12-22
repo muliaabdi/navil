@@ -246,6 +246,15 @@ object MiWearProtocol {
     }
 
     /**
+     * Command{type=20, subtype=3, thirdparty_app(22){basic_info(5){package_name(1), fingerprint(2)}}}
+     */
+    fun buildThirdPartyRemoveApp(packageName: String, fingerprint: ByteArray): ByteArray {
+        val basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        val thirdParty = pbBytes(5, basicInfo)
+        return buildCommand(type = 20, subtype = 3, bodyField = 22, body = thirdParty)
+    }
+
+    /**
      * Command{type=20, subtype=4, thirdparty_app(22){launch_info(6){basic_info(1), uri(2)}}}
      */
     fun buildThirdPartyLaunchApp(packageName: String, fingerprint: ByteArray, uri: String = "/pages/index"): ByteArray {

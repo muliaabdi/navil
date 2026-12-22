@@ -209,6 +209,7 @@ class MiBandBleManager(context: Context) {
     private fun appendLog(message: String) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val line = "[$ts] $message"
+        android.util.Log.d("NavilSPP", message)
         _state.update { current ->
             val updated = (listOf(line) + current.logs).take(40)
             current.copy(logs = updated)

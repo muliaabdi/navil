@@ -32,6 +32,7 @@ class MiBandSppClient(context: Context) {
     private var rxBuffer: ByteArray = ByteArray(0)
     @Volatile private var autoAckEnabled: Boolean = false
     private val appFingerprints = mutableMapOf<String, ByteArray>()
+    private val appDisplayNames = mutableMapOf<String, String>()
     private var frameCounter: Int = 1
 
     private val _authState = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -389,6 +390,55 @@ class MiBandSppClient(context: Context) {
     }
 
     /**
+     * Returns installed third-party RPK apps (packageId -> displayName) from the last RpkList query.
+     */
+    suspend fun fetchInstalledRpks(onLog: (String) -> Unit): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        if (!isAuthenticated) return@withContext emptyList()
+        sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+        appFingerprints.keys.sorted().map { pkg ->
+            pkg to (appDisplayNames[pkg] ?: pkg)
+        }
+    }
+
+    /**
+     * Uninstalls a third-party RPK app via Command{type=20, subtype=3} (REMOVE_APP).
+     */
+    suspend fun uninstallRpk(
+        packageName: String,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val keys = sessionKeys
+            ?: return@withContext AuthReport(false, "Belum auth SPP.")
+        var fp = appFingerprints[packageName]
+        if (fp == null) {
+            sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+            fp = appFingerprints[packageName]
+        }
+        if (fp == null) {
+            return@withContext AuthReport(false, "Fingerprint $packageName tidak ditemukan.")
+        }
+        try {
+            val cmd = MiWearProtocol.buildThirdPartyRemoveApp(packageName, fp)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, cmd)
+                )
+            )
+            onLog("Hapus RPK: mengirim REMOVE_APP ($packageName)...")
+            Thread.sleep(1_500)
+            appFingerprints.remove(packageName)
+            appDisplayNames.remove(packageName)
+            val verify = sendEncryptedProbe(type = 20, subtype = 0, label = "RpkVerify", onLog = onLog)
+            AuthReport(true, "Berhasil hapus $packageName | $verify")
+        } catch (e: Exception) {
+            AuthReport(false, "Gagal hapus $packageName: ${e.message}")
+        }
+    }
+
+    /**
      * Installs a Xiaomi Vela Quick App (.rpk) over the already-authenticated SPP session
      * using Command{type=20} + Command{type=22} + Mass channel (ch=2, 963B chunks, ~70ms pacing).
      */
@@ -403,12 +453,15 @@ class MiBandSppClient(context: Context) {
             return@withContext AuthReport(false, "File RPK kosong.")
         }
 
+        var stage = "init"
         try {
             // 1. Pre-warm RPK service on band
+            stage = "prewarm"
             onLog("RPK: pre-warm list (${rpkBytes.size}B, pkg=$packageId)...")
             sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
 
             // 2. Request install (type=20, subtype=1)
+            stage = "install_req"
             val (blob, md5) = MiWearProtocol.buildMassBlob(rpkBytes, dataType = 64)
             val cmdInstall = MiWearProtocol.buildRpkInstallRequest(packageId, rpkBytes.size)
             writeRaw(
@@ -421,6 +474,7 @@ class MiBandSppClient(context: Context) {
             )
             onLog("RPK: menunggu persetujuan rpkInstallStart...")
 
+            stage = "wait_start"
             val approved = waitForRpkApproval(keys, timeoutMs = 10_000, onLog = onLog)
                 ?: return@withContext AuthReport(false, "Timeout menunggu rpkInstallStart.")
             if (approved != 0) {
@@ -428,6 +482,7 @@ class MiBandSppClient(context: Context) {
             }
 
             // 3. Immediately send DataUploadRequest (type=22, subtype=0)
+            stage = "upload_req"
             onLog("RPK: disetujui (cmd=0)! Kirim DataUploadRequest...")
             val cmdDu = MiWearProtocol.buildDataUploadRequest(md5, rpkBytes.size, dataType = 64)
             writeRaw(
@@ -439,6 +494,7 @@ class MiBandSppClient(context: Context) {
                 )
             )
 
+            stage = "wait_ack"
             val gotAck = waitForDataUploadAck(keys, timeoutMs = 8_000, onLog = onLog)
             if (!gotAck) {
                 return@withContext AuthReport(false, "Timeout menunggu DataUploadAck.")
@@ -450,6 +506,7 @@ class MiBandSppClient(context: Context) {
             val total = (blob.size + fragSize - 1) / fragSize
             onLog("RPK: upload $total chunk (${blob.size}B, frag=$fragSize) via ch=2 Mass...")
             for (i in 0 until total) {
+                stage = "chunk_${i + 1}_of_$total"
                 val start = i * fragSize
                 val end = minOf(start + fragSize, blob.size)
                 val part = blob.copyOfRange(start, end)
@@ -473,12 +530,13 @@ class MiBandSppClient(context: Context) {
                 Thread.sleep(90)
             }
 
+            stage = "verify"
             onLog("RPK: upload selesai. Menunggu verifikasi band...")
             Thread.sleep(2_500)
             val verify = sendEncryptedProbe(type = 20, subtype = 0, label = "RpkVerify", onLog = onLog)
             AuthReport(true, "RPK OK ($total chunks) | $verify")
         } catch (e: Exception) {
-            AuthReport(false, "RPK error: ${e.message}")
+            AuthReport(false, "RPK error [$stage]: ${e.message}")
         }
     }
 
@@ -597,10 +655,12 @@ class MiBandSppClient(context: Context) {
                 val item = MiWearProtocol.parsePb(entry)
                 val pkg = item.firstString(1)
                 val fp = item.firstBytes(2)
+                val displayName = item.firstString(5) ?: pkg
                 if (pkg != null && fp != null) {
                     appFingerprints[pkg] = fp
+                    if (displayName != null) appDisplayNames[pkg] = displayName
                 }
-                item.firstString(5) ?: pkg
+                displayName
             }
             if (apps.isNotEmpty()) {
                 return "Apps(${apps.size})=${apps.take(5).joinToString(",")}"
