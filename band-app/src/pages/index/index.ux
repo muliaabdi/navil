@@ -201,10 +201,10 @@ export default {
 }
 .clock-bar {
   margin-left: 52px;
-  margin-top: 0px;
+  margin-top: 2px;
   width: 88px;
   height: 30px;
-  border-radius: 0px 0px 15px 15px;
+  border-radius: 15px;
   background-color: #000000cc;
   align-items: center;
   justify-content: center;
@@ -241,7 +241,7 @@ export default {
   margin-top: 374px;
   width: 192px;
   height: 116px;
-  border-radius: 26px 26px 0px 0px;
+  border-radius: 26px;
   background-color: #0e1319;
   padding: 10px 12px 14px 12px;
   flex-direction: column;
