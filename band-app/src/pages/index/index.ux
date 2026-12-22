@@ -200,17 +200,18 @@ export default {
   height: 490px;
 }
 .clock-bar {
-  margin-top: 0px;
-  width: 192px;
-  height: 44px;
-  background-color: #00000066;
+  margin-left: 54px;
+  margin-top: 4px;
+  width: 84px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #000000b3;
   align-items: center;
   justify-content: center;
-  padding-top: 8px;
 }
 .clock {
   color: #ffffff;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: bold;
   text-align: center;
 }
