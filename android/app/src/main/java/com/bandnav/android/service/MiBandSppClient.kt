@@ -238,7 +238,7 @@ class MiBandSppClient(context: Context) {
 
         try {
             val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
-            val chunkSize = 550
+            val chunkSize = 350
             val total = (b64.length + chunkSize - 1) / chunkSize
             val id = frameCounter++
 
@@ -257,7 +257,7 @@ class MiBandSppClient(context: Context) {
 
             // Begin frame
             sendJson(org.json.JSONObject().put("type", "fb").put("id", id).put("n", total))
-            Thread.sleep(40)
+            Thread.sleep(90)
 
             for (i in 0 until total) {
                 val start = i * chunkSize
@@ -270,7 +270,7 @@ class MiBandSppClient(context: Context) {
                         .put("i", i)
                         .put("d", part)
                 )
-                Thread.sleep(35)
+                Thread.sleep(80)
             }
 
             val msg = "Frame #$id terkirim (${jpegBytes.size}B JPEG, $total chunks)"

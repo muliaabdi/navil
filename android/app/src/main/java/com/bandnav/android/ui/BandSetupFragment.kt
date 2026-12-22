@@ -111,24 +111,34 @@ class BandSetupFragment : Fragment() {
             app.preferences.macAddress = mac
             validatedKeyHex = keyHex
             validatedMac = mac
+            // Capture app-scoped singletons before entering background thread / coroutine
+            // so switching tabs never triggers requireActivity() on a detached fragment.
+            val ble = app.bleManager
+            val spp = app.sppClient
+            val prefs = app.preferences
+
             // Disconnect BLE GATT first so the band accepts SPP RFCOMM cleanly.
-            app.bleManager.disconnect()
+            ble.disconnect()
             binding.authSppButton.isEnabled = false
             binding.keyStatusText.setTextColor(Color.rgb(26, 84, 235))
             binding.keyStatusText.text = "Menjalankan Auth SPP ke $mac..."
 
             viewLifecycleOwner.lifecycleScope.launch {
-                val report = app.sppClient.connectAndAuth(
+                val report = spp.connectAndAuth(
                     macAddress = mac,
                     authKeyHex = keyHex,
-                    onLog = { msg -> app.bleManager.logExternal(msg) }
+                    onLog = { msg -> ble.logExternal(msg) }
                 )
-                binding.authSppButton.isEnabled = true
-                binding.keyStatusText.setTextColor(
-                    if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
-                )
-                binding.keyStatusText.text = report.details
-                app.bleManager.logExternal(report.details)
+                prefs.authKeyHex = keyHex
+                prefs.macAddress = mac
+                ble.logExternal(report.details)
+                _binding?.let { b ->
+                    b.authSppButton.isEnabled = true
+                    b.keyStatusText.setTextColor(
+                        if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
+                    )
+                    b.keyStatusText.text = report.details
+                }
             }
         }
 
@@ -214,19 +224,23 @@ class BandSetupFragment : Fragment() {
             binding.keyStatusText.text = "Gagal membaca file RPK."
             return
         }
+        val ble = app.bleManager
+        val spp = app.sppClient
         binding.installRpkButton.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
-            val report = app.sppClient.installRpk(
+            val report = spp.installRpk(
                 packageId = "com.bandnav.band",
                 rpkBytes = bytes,
-                onLog = { msg -> app.bleManager.logExternal(msg) }
+                onLog = { msg -> ble.logExternal(msg) }
             )
-            binding.installRpkButton.isEnabled = true
-            binding.keyStatusText.setTextColor(
-                if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
-            )
-            binding.keyStatusText.text = report.details
-            app.bleManager.logExternal(report.details)
+            ble.logExternal(report.details)
+            _binding?.let { b ->
+                b.installRpkButton.isEnabled = true
+                b.keyStatusText.setTextColor(
+                    if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
+                )
+                b.keyStatusText.text = report.details
+            }
         }
     }
 

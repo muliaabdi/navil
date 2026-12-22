@@ -182,32 +182,44 @@ class NavigationFragment : Fragment() {
 
         renderNow()
         sheetBinding.refreshFrameButton.setOnClickListener { renderNow() }
+        val ble = app.bleManager
+        val spp = app.sppClient
+        val navRepo = app.navigationRepository
+
         sheetBinding.sendFrameButton.setOnClickListener {
-            val s = app.navigationRepository.state.value
+            val s = navRepo.state.value
             val speed = if (s.speedKmh > 0) s.speedKmh else 42
             val dist = s.currentStep?.formattedDistance() ?: "50 m"
             val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
-            if (app.sppClient.isAuthenticated) {
+            if (spp.isAuthenticated) {
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val hudReport = app.sppClient.sendNavHud(
+                    val hudReport = spp.sendNavHud(
                         speedKmh = speed,
                         distance = dist,
                         street = street,
                         vibrate = true,
-                        onLog = { msg -> app.bleManager.logExternal(msg) }
+                        onLog = { msg -> ble.logExternal(msg) }
                     )
-                    app.bleManager.logExternal(hudReport.details)
-
-                    lastFrame?.let { frame ->
-                        val frameReport = app.sppClient.sendNavFrame(
-                            jpegBytes = frame.jpegBytes,
-                            onLog = { msg -> app.bleManager.logExternal(msg) }
-                        )
-                        app.bleManager.logExternal(frameReport.details)
-                    }
+                    ble.logExternal(hudReport.details)
                 }
             } else {
-                lastFrame?.let { app.bleManager.sendFramePreview(it.jpegBytes) }
+                lastFrame?.let { ble.sendFramePreview(it.jpegBytes) }
+            }
+            dialog.dismiss()
+        }
+
+        sheetBinding.sendMapImageButton.setOnClickListener {
+            val frame = lastFrame ?: return@setOnClickListener
+            if (spp.isAuthenticated) {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val frameReport = spp.sendNavFrame(
+                        jpegBytes = frame.jpegBytes,
+                        onLog = { msg -> ble.logExternal(msg) }
+                    )
+                    ble.logExternal(frameReport.details)
+                }
+            } else {
+                ble.sendFramePreview(frame.jpegBytes)
             }
             dialog.dismiss()
         }
