@@ -1,0 +1,35 @@
+package com.bandnav.android.service
+
+import android.content.Context
+
+/**
+ * Local-only SharedPreferences storage for the user's Mi Band 9 pairing metadata
+ * so rebuilding or restarting the app does not require re-scanning or re-pasting every time.
+ * Stored strictly inside app-private storage (`MODE_PRIVATE`).
+ */
+class BandPreferences(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var macAddress: String?
+        get() = prefs.getString(KEY_MAC, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_MAC, value?.uppercase()).apply()
+
+    var deviceName: String?
+        get() = prefs.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_NAME, value).apply()
+
+    var authKeyHex: String?
+        get() = prefs.getString(KEY_AUTH, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_AUTH, value?.lowercase()).apply()
+
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
+    private companion object {
+        const val PREFS_NAME = "bandnav_pairing_prefs"
+        const val KEY_MAC = "mac_address"
+        const val KEY_NAME = "device_name"
+        const val KEY_AUTH = "auth_key_hex"
+    }
+}

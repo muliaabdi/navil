@@ -43,8 +43,29 @@ class BandSetupFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        restoreSavedPairing()
         setupListeners()
         observeBle()
+    }
+
+    private fun restoreSavedPairing() {
+        val savedKey = app.preferences.authKeyHex
+        val savedMac = app.preferences.macAddress
+        if (savedKey != null) {
+            validatedKeyHex = savedKey
+            binding.keyInput.setText(savedKey)
+        }
+        if (savedMac != null) {
+            validatedMac = savedMac
+        }
+        if (savedKey != null || savedMac != null) {
+            val parts = buildList {
+                savedMac?.let { add("MAC $it") }
+                savedKey?.let { add("Key ${it.take(4)}••••${it.takeLast(4)}") }
+            }
+            binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
+            binding.keyStatusText.text = "Tersimpan: ${parts.joinToString(" · ")}"
+        }
     }
 
     private fun setupListeners() {
@@ -53,11 +74,16 @@ class BandSetupFragment : Fragment() {
             MiFitnessKeyStore.parse(raw)
                 .onSuccess { info ->
                     validatedKeyHex = info.keyHex
-                    validatedMac = info.macAddress
-                    val macPart = info.macAddress?.let { " · MAC $it" }.orEmpty()
+                    app.preferences.authKeyHex = info.keyHex
+                    if (info.macAddress != null) {
+                        validatedMac = info.macAddress
+                        app.preferences.macAddress = info.macAddress
+                    }
+                    val macDisplay = validatedMac ?: app.preferences.macAddress
+                    val macPart = macDisplay?.let { " · MAC $it" }.orEmpty()
                     binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
                     binding.keyStatusText.text =
-                        "OK: ${info.deviceName} · Key ${info.preview}$macPart"
+                        "Tersimpan: ${info.deviceName} · Key ${info.preview}$macPart"
                 }
                 .onFailure { err ->
                     validatedKeyHex = null
@@ -68,8 +94,8 @@ class BandSetupFragment : Fragment() {
 
         binding.authSppButton.setOnClickListener {
             val parsed = MiFitnessKeyStore.parse(binding.keyInput.text.toString()).getOrNull()
-            val keyHex = parsed?.keyHex ?: validatedKeyHex
-            val mac = parsed?.macAddress ?: validatedMac ?: app.bleManager.lastConnectedAddress
+            val keyHex = parsed?.keyHex ?: validatedKeyHex ?: app.preferences.authKeyHex
+            val mac = parsed?.macAddress ?: validatedMac ?: app.bleManager.lastConnectedAddress ?: app.preferences.macAddress
             if (keyHex == null) {
                 binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
                 binding.keyStatusText.text = "Paste authKey 32-hex dulu."
@@ -80,6 +106,11 @@ class BandSetupFragment : Fragment() {
                 binding.keyStatusText.text = "MAC belum ada. Scan & pilih Mi Band 9 dulu (atau sertakan MAC)."
                 return@setOnClickListener
             }
+            // Persist locally so subsequent rebuilds/restarts can Auth in 1 tap.
+            app.preferences.authKeyHex = keyHex
+            app.preferences.macAddress = mac
+            validatedKeyHex = keyHex
+            validatedMac = mac
             // Disconnect BLE GATT first so the band accepts SPP RFCOMM cleanly.
             app.bleManager.disconnect()
             binding.authSppButton.isEnabled = false
@@ -157,7 +188,12 @@ class BandSetupFragment : Fragment() {
             val btn = Button(requireContext()).apply {
                 isAllCaps = false
                 text = "$tag${device.name} (${device.rssi} dBm)\n${device.address}"
-                setOnClickListener { app.bleManager.connect(device.address) }
+                setOnClickListener {
+                    validatedMac = device.address
+                    app.preferences.macAddress = device.address
+                    app.preferences.deviceName = device.name
+                    app.bleManager.connect(device.address)
+                }
             }
             binding.deviceContainer.addView(btn)
         }
