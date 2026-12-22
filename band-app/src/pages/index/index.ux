@@ -1,19 +1,22 @@
 <template>
   <div class="root">
-    <!-- Live raster map frame pushed from phone (192x490 JPEG via base64) -->
-    <image if="{{frameSrc}}" class="map-frame" src="{{frameSrc}}"></image>
+    <!-- Native vector map canvas (zero base64, zero JPEG decoder, instant 1-packet updates) -->
+    <canvas id="mapCanvas" class="map-canvas"></canvas>
 
-    <!-- Fallback HUD when waiting for map frame -->
-    <div else class="fallback">
-      <text class="clock">{{clock}}</text>
-      <div class="badge">
-        <text class="speed">{{speed}}</text>
-        <text class="unit">km/h</text>
-      </div>
-      <div class="card">
+    <!-- Crisp native overlays -->
+    <text class="clock">{{clock}}</text>
+
+    <div class="speed-badge">
+      <text class="speed">{{speed}}</text>
+      <text class="unit">km/h</text>
+    </div>
+
+    <div class="bottom-card">
+      <div class="card-top">
+        <text class="arrow">{{arrowGlyph}}</text>
         <text class="distance">{{distance}}</text>
-        <text class="street">{{street}}</text>
       </div>
+      <text class="street">{{street}}</text>
       <text class="status">{{status}}</text>
     </div>
   </div>
@@ -23,18 +26,25 @@
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 
+const ARROWS = {
+  STRAIGHT: '↑',
+  TURN_LEFT: '↰',
+  TURN_RIGHT: '↱',
+  SLIGHT_LEFT: '↖',
+  SLIGHT_RIGHT: '↗',
+  U_TURN: '↶',
+  ARRIVE: '◎'
+}
+
 export default {
   private: {
     clock: '--:--',
     speed: '0',
     distance: '-- m',
     street: 'Menunggu HP...',
-    status: 'BLE Disconnected',
-    frameSrc: '',
-    rxId: -1,
-    rxTotal: 0,
-    rxGot: 0,
-    rxParts: []
+    arrowGlyph: '↑',
+    status: 'BLE Ready',
+    routePts: []
   },
   onInit() {
     this.updateClock()
@@ -44,40 +54,24 @@ export default {
     conn.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data)
-        if (msg.type === 'nav') {
-          this.speed = String(msg.speed ?? 0)
-          this.distance = msg.distance || '-- m'
-          this.street = msg.street || ''
-          this.status = 'Connected'
+        if (msg.type === 'nav' || msg.type === 'vec') {
+          if (msg.speed !== undefined) this.speed = String(msg.speed)
+          if (msg.distance) this.distance = msg.distance
+          if (msg.street) this.street = msg.street
+          if (msg.maneuver && ARROWS[msg.maneuver]) {
+            this.arrowGlyph = ARROWS[msg.maneuver]
+          }
+          if (Array.isArray(msg.pts)) {
+            this.routePts = msg.pts
+          }
+          this.status = msg.type === 'vec' ? 'Live Map' : 'Connected'
+          this.drawMap()
           if (msg.vibrate) {
             vibrator.vibrate({ mode: 'short' })
           }
-        } else if (msg.type === 'fb') {
-          // Begin chunked base64 JPEG frame
-          this.rxId = msg.id
-          this.rxTotal = msg.n || 0
-          this.rxGot = 0
-          this.rxParts = new Array(this.rxTotal)
-          this.status = 'RX 0/' + this.rxTotal
-        } else if (msg.type === 'fc' && msg.id === this.rxId) {
-          // Append base64 chunk
-          if (msg.i >= 0 && msg.i < this.rxTotal && !this.rxParts[msg.i]) {
-            this.rxParts[msg.i] = msg.d || ''
-            this.rxGot++
-            this.status = 'RX ' + this.rxGot + '/' + this.rxTotal
-            if (this.rxGot === this.rxTotal) {
-              const b64 = this.rxParts.join('')
-              this.frameSrc = 'data:image/jpeg;base64,' + b64
-              this.rxParts = []
-              this.status = 'Live Map'
-            }
-          }
-        } else if (msg.type === 'frame' && msg.src) {
-          this.frameSrc = msg.src
-          this.status = 'Live Map'
         }
       } catch (e) {
-        this.status = 'Bad Packet'
+        this.status = 'Bad Pkt'
       }
     }
     conn.onopen = () => {
@@ -86,6 +80,77 @@ export default {
     conn.onclose = () => {
       this.status = 'Disconnected'
     }
+  },
+  onShow() {
+    this.drawMap()
+  },
+  drawMap() {
+    const canvas = this.$element('mapCanvas')
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    // 1. Dark map background
+    ctx.fillStyle = '#12221c'
+    ctx.fillRect(0, 0, 192, 490)
+
+    // 2. Subtle road grid
+    ctx.strokeStyle = '#1f362d'
+    ctx.lineWidth = 2
+    for (let x = 0; x <= 192; x += 32) {
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, 490)
+      ctx.stroke()
+    }
+    for (let y = 0; y <= 490; y += 32) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(192, y)
+      ctx.stroke()
+    }
+
+    // 3. Route polyline (white outer border + blue core)
+    const pts = this.routePts
+    if (pts && pts.length >= 2) {
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 14
+      ctx.beginPath()
+      ctx.moveTo(pts[0][0], pts[0][1])
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1])
+      }
+      ctx.stroke()
+
+      ctx.strokeStyle = '#145cf5'
+      ctx.lineWidth = 9
+      ctx.beginPath()
+      ctx.moveTo(pts[0][0], pts[0][1])
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1])
+      }
+      ctx.stroke()
+    }
+
+    // 4. Heading puck (white circle + blue arrow) at (96, 314)
+    const px = 96
+    const py = 314
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(px, py, 16, 0, Math.PI * 2, false)
+    ctx.fill()
+
+    ctx.fillStyle = '#145cf5'
+    ctx.beginPath()
+    ctx.moveTo(px, py - 9)
+    ctx.lineTo(px + 7, py + 7)
+    ctx.lineTo(px, py + 3)
+    ctx.lineTo(px - 7, py + 7)
+    ctx.closePath()
+    ctx.fill()
   },
   updateClock() {
     const d = new Date()
@@ -100,67 +165,85 @@ export default {
 .root {
   width: 192px;
   height: 490px;
-  background-color: #0b1411;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  background-color: #12221c;
+  position: relative;
 }
-.map-frame {
+.map-canvas {
   width: 192px;
   height: 490px;
-}
-.fallback {
-  width: 192px;
-  height: 490px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 8px 16px 8px;
+  position: absolute;
+  left: 0px;
+  top: 0px;
 }
 .clock {
+  position: absolute;
+  left: 0px;
+  top: 12px;
+  width: 192px;
+  text-align: center;
   color: #ffffff;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: bold;
 }
-.badge {
-  width: 64px;
-  height: 64px;
-  border-radius: 32px;
+.speed-badge {
+  position: absolute;
+  left: 10px;
+  top: 126px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
   background-color: #1a54eb;
+  border: 2px solid #dbe8ff;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 .speed {
   color: #ffffff;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: bold;
 }
 .unit {
   color: #e6efff;
-  font-size: 10px;
+  font-size: 8px;
 }
-.card {
-  width: 176px;
-  border-radius: 22px;
-  background-color: #11161d;
-  padding: 14px 10px;
+.bottom-card {
+  position: absolute;
+  left: 6px;
+  top: 368px;
+  width: 180px;
+  height: 112px;
+  border-radius: 24px;
+  background-color: #10151c;
+  padding: 10px 10px;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
+}
+.card-top {
+  width: 160px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.arrow {
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: bold;
+  margin-right: 8px;
 }
 .distance {
   color: #ffffff;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: bold;
 }
 .street {
-  color: #dbe3f0;
-  font-size: 14px;
+  color: #e6edf7;
+  font-size: 13px;
   text-align: center;
-  margin-top: 6px;
 }
 .status {
   color: #7d8da6;
-  font-size: 11px;
+  font-size: 10px;
 }
 </style>

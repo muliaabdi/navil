@@ -216,6 +216,65 @@ class MiBandSppClient(context: Context) {
     }
 
     /**
+     * Sends a single compact vector map packet (~250B JSON, 1 SPP frame!) directly to
+     * `com.bandnav.band` v0.3.0 `<canvas>` renderer. Zero base64, zero JPEG decoder, zero reboot.
+     */
+    suspend fun sendNavVector(
+        packageName: String = "com.bandnav.band",
+        speedKmh: Int,
+        distance: String,
+        street: String,
+        maneuver: String,
+        points: List<Pair<Int, Int>>,
+        vibrate: Boolean = false,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val keys = sessionKeys
+            ?: return@withContext AuthReport(false, "Belum auth SPP — jalankan Auth & Tes (SPP) dulu.")
+
+        var fp = appFingerprints[packageName]
+        if (fp == null) {
+            sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+            fp = appFingerprints[packageName]
+        }
+        if (fp == null) {
+            return@withContext AuthReport(false, "Fingerprint $packageName tidak ditemukan.")
+        }
+
+        try {
+            val ptsArr = org.json.JSONArray()
+            points.take(18).forEach { (x, y) ->
+                ptsArr.put(org.json.JSONArray().put(x).put(y))
+            }
+            val payload = org.json.JSONObject()
+                .put("type", "vec")
+                .put("speed", speedKmh)
+                .put("distance", distance)
+                .put("street", street)
+                .put("maneuver", maneuver)
+                .put("vibrate", vibrate)
+                .put("pts", ptsArr)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+
+            val cmd = MiWearProtocol.buildThirdPartyMessage(packageName, fp, payload)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, cmd)
+                )
+            )
+            val msg = "Vector map terkirim (${payload.size}B, ${points.size} titik)"
+            onLog(msg)
+            AuthReport(true, msg)
+        } catch (e: Exception) {
+            AuthReport(false, "Gagal kirim vector map: ${e.message}")
+        }
+    }
+
+    /**
      * Streams a 192x490 JPEG frame to `com.bandnav.band` as chunked Base64 JSON messages
      * over ThirdpartyApp SEND_PHONE_MESSAGE (Command{type=20, subtype=8}).
      */

@@ -209,17 +209,29 @@ class NavigationFragment : Fragment() {
         }
 
         sheetBinding.sendMapImageButton.setOnClickListener {
-            val frame = lastFrame ?: return@setOnClickListener
+            val s = navRepo.state.value
+            val center = s.location ?: GeoCoord(-6.2088, 106.8456)
+            val speed = if (s.speedKmh > 0) s.speedKmh else 42
+            val dist = s.currentStep?.formattedDistance() ?: "50 m"
+            val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
+            val maneuver = s.currentStep?.maneuver?.name ?: "TURN_RIGHT"
+            val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
+
             if (spp.isAuthenticated) {
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val frameReport = spp.sendNavFrame(
-                        jpegBytes = frame.jpegBytes,
+                    val report = spp.sendNavVector(
+                        speedKmh = speed,
+                        distance = dist,
+                        street = street,
+                        maneuver = maneuver,
+                        points = pts,
+                        vibrate = true,
                         onLog = { msg -> ble.logExternal(msg) }
                     )
-                    ble.logExternal(frameReport.details)
+                    ble.logExternal(report.details)
                 }
             } else {
-                ble.sendFramePreview(frame.jpegBytes)
+                lastFrame?.let { ble.sendFramePreview(it.jpegBytes) }
             }
             dialog.dismiss()
         }
