@@ -7,7 +7,9 @@
     </div>
 
     <!-- Layer 2: Fixed-coordinate HUD nodes directly in <stack> (no flex spacer z-order issues) -->
-    <text class="clock">{{clock}}</text>
+    <div class="clock-bar">
+      <text class="clock">{{clock}}</text>
+    </div>
 
     <div class="speed-badge">
       <text class="speed">{{speed}}</text>
@@ -192,14 +194,20 @@ export default {
   width: 192px;
   height: 490px;
 }
-.clock {
-  margin-top: 12px;
+.clock-bar {
+  margin-top: 0px;
   width: 192px;
-  text-align: center;
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: bold;
+  height: 44px;
   background-color: #00000066;
+  align-items: center;
+  justify-content: center;
+  padding-top: 8px;
+}
+.clock {
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
 }
 .speed-badge {
   margin-left: 10px;
