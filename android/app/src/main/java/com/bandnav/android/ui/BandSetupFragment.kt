@@ -230,7 +230,9 @@ class BandSetupFragment : Fragment() {
         val prefs = app.preferences
         binding.installRpkButton.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
-            val conn = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
+            // Always open a fresh SPP session before RPK upload because BluetoothSocket.isConnected
+            // can stay true after the band closes an idle channel ("Broken pipe").
+            val conn = spp.ensureConnected(prefs, forceFresh = true) { msg -> ble.logExternal(msg) }
             if (!conn.authenticated) {
                 ble.logExternal(conn.details)
                 _binding?.let { b ->

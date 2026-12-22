@@ -54,10 +54,14 @@ class MiBandSppClient(context: Context) {
      */
     suspend fun ensureConnected(
         prefs: BandPreferences,
+        forceFresh: Boolean = false,
         onLog: (String) -> Unit
     ): AuthReport {
-        if (isAuthenticated) {
+        if (!forceFresh && isAuthenticated) {
             return AuthReport(true, "Already connected")
+        }
+        if (forceFresh) {
+            close()
         }
         val mac = prefs.macAddress
             ?: return AuthReport(false, "MAC belum tersimpan.")
