@@ -140,56 +140,6 @@
                 app:trackTint="@color/navil_teal" />
         </LinearLayout>
 
-        <!-- Band orientation toggle -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_home_tile"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="10dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Orientasi band"
-                android:textColor="@color/navil_ink"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/orientPortraitPill"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="@drawable/bg_pill_teal"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="Potret"
-                android:textColor="@android:color/white"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/orientLandscapePill"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_pill_outline"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="Lanskap"
-                android:textColor="@color/navil_ink"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
         <!-- Split: live pill preview (left) + 2x2 real-data tiles (right) -->
         <LinearLayout
             android:layout_width="match_parent"

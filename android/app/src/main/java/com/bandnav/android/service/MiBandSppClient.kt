@@ -50,6 +50,9 @@ class MiBandSppClient(context: Context) {
     val isAuthenticated: Boolean
         get() = sessionKeys != null && transport.isConnected
 
+    @Volatile var isInstallingRpk: Boolean = false
+        private set
+
     data class AuthReport(
         val authenticated: Boolean,
         val details: String
@@ -108,12 +111,11 @@ class MiBandSppClient(context: Context) {
         points: List<Pair<Int, Int>>,
         roads: List<List<Pair<Int, Int>>> = emptyList(),
         vibrate: Boolean = false,
-        orientation: String = "portrait",
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
-        streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, orientation, onLog)
+        streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, onLog)
     }
 
     suspend fun sendNavFrame(
@@ -156,7 +158,12 @@ class MiBandSppClient(context: Context) {
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val keys = sessionKeys ?: return@withContext AuthReport(false, "Belum auth SPP.")
-        installer.install(keys, packageId, rpkBytes, onLog)
+        isInstallingRpk = true
+        try {
+            installer.install(keys, packageId, rpkBytes, onLog)
+        } finally {
+            isInstallingRpk = false
+        }
     }
 
     fun close() {

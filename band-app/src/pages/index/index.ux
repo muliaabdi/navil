@@ -1,40 +1,26 @@
 <template>
   <div class="root">
-    <!-- Portrait 2-segment layout -->
-    <div show="{{isPortrait}}" class="portrait-wrap">
-      <div class="top-segment">
-        <div class="clock-pill">
-          <text class="clock">{{clock}}</text>
-        </div>
-
-        <div class="arrow-stage">
-          <image class="arrow-img" src="{{arrowSrc}}"></image>
-        </div>
-
-        <div class="speed-pill">
-          <text class="speed">{{speed}}</text>
-          <text class="unit"> km/h</text>
-        </div>
+    <!-- Segment 1: Top clock, arrow, speed -->
+    <div class="top-segment">
+      <div class="clock-pill">
+        <text class="clock">{{clock}}</text>
       </div>
 
-      <div class="bottom-card">
-        <text class="distance">{{distance}}</text>
-        <text class="street">{{street}}</text>
-        <text class="status">{{status}}</text>
+      <div class="arrow-stage">
+        <image class="arrow-img" src="{{arrowSrc}}"></image>
+      </div>
+
+      <div class="speed-pill">
+        <text class="speed">{{speed}}</text>
+        <text class="unit"> km/h</text>
       </div>
     </div>
 
-    <!-- Landscape 2-segment layout (rotated 90deg for horizontal band viewing) -->
-    <div show="{{isLandscape}}" class="landscape-wrap">
-      <div class="land-top">
-        <image class="land-arrow" src="{{landArrowSrc}}"></image>
-      </div>
-
-      <div class="land-card">
-        <text class="land-distance">{{distance}}</text>
-        <text class="land-street">{{street}}</text>
-        <text class="land-meta">{{clock}} · {{speed}} km/h</text>
-      </div>
+    <!-- Segment 2: Bottom instruction card -->
+    <div class="bottom-card">
+      <text class="distance">{{distance}}</text>
+      <text class="street">{{street}}</text>
+      <text class="status">{{status}}</text>
     </div>
   </div>
 </template>
@@ -54,16 +40,6 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
-const LAND_ARROWS = {
-  STRAIGHT: '/common/arrows_land/straight.png',
-  TURN_LEFT: '/common/arrows_land/left.png',
-  TURN_RIGHT: '/common/arrows_land/right.png',
-  SLIGHT_LEFT: '/common/arrows_land/slight_left.png',
-  SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
-  U_TURN: '/common/arrows_land/uturn.png',
-  ARRIVE: '/common/arrows_land/arrive.png'
-}
-
 export default {
   private: {
     clock: '--:--',
@@ -71,10 +47,7 @@ export default {
     distance: '-- m',
     street: 'Menunggu HP...',
     arrowSrc: ARROWS.STRAIGHT,
-    landArrowSrc: LAND_ARROWS.STRAIGHT,
-    status: 'v0.9.4 Ready',
-    isPortrait: true,
-    isLandscape: false
+    status: 'Ready'
   },
   onInit() {
     this.updateClock()
@@ -91,22 +64,14 @@ export default {
       }
       if (!msg) return
 
-      if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
-        const land = (msg.orientation === 'landscape')
-        this.isLandscape = land
-        this.isPortrait = !land
-      }
-
       if (msg.type === 'nav' || msg.type === 'vec') {
         if (msg.speed !== undefined) this.speed = String(msg.speed)
         if (msg.distance) this.distance = msg.distance
         if (msg.street) this.street = msg.street
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
-          this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
-        const tag = msg.orientation === 'landscape' ? 'L' : (msg.orientation === 'portrait' ? 'P' : '?')
-        this.status = 'v0.9.4 ' + tag
+        this.status = 'Live'
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
@@ -149,10 +114,6 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #09090b;
-}
-.portrait-wrap {
-  width: 192px;
-  height: 490px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
@@ -187,8 +148,8 @@ export default {
   justify-content: center;
 }
 .arrow-img {
-  width: 124px;
-  height: 124px;
+  width: 128px;
+  height: 128px;
 }
 .speed-pill {
   height: 46px;
@@ -224,7 +185,7 @@ export default {
 }
 .distance {
   color: #ffffff;
-  font-size: 38px;
+  font-size: 40px;
   font-weight: bold;
   text-align: center;
 }
@@ -237,62 +198,5 @@ export default {
   color: #5eead4;
   font-size: 12px;
   text-align: center;
-}
-.landscape-wrap {
-  width: 192px;
-  height: 490px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-.land-top {
-  width: 176px;
-  height: 176px;
-  align-items: center;
-  justify-content: center;
-}
-.land-arrow {
-  width: 120px;
-  height: 120px;
-}
-.land-card {
-  width: 176px;
-  height: 284px;
-  border-radius: 28px;
-  background-color: #18181b;
-  padding-left: 6px;
-  padding-right: 6px;
-  padding-top: 16px;
-  padding-bottom: 16px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-around;
-}
-.land-distance {
-  width: 160px;
-  height: 44px;
-  color: #ffffff;
-  font-size: 30px;
-  font-weight: bold;
-  text-align: center;
-  transform: rotate(90deg);
-}
-.land-street {
-  width: 160px;
-  height: 36px;
-  color: #e4e4e7;
-  font-size: 14px;
-  text-align: center;
-  transform: rotate(90deg);
-}
-.land-meta {
-  width: 160px;
-  height: 28px;
-  color: #5eead4;
-  font-size: 12px;
-  text-align: center;
-  transform: rotate(90deg);
 }
 </style>

@@ -23,7 +23,6 @@ import com.bandnav.android.BandNavApplication
 import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentBandHomeBinding
 import com.bandnav.android.model.TurnManeuver
-import com.bandnav.android.service.BandPreferences
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -54,7 +53,6 @@ class BandHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.hudNoRouteSwitch.isChecked = app.preferences.hudWithoutRoute
-        updateOrientationPills(app.preferences.bandOrientation)
         setupListeners()
         observeState()
         renderBandPreview()
@@ -89,14 +87,6 @@ class BandHomeFragment : Fragment() {
             app.preferences.hudWithoutRoute = checked
         }
 
-        binding.orientPortraitPill.setOnClickListener {
-            setBandOrientation(BandPreferences.ORIENTATION_PORTRAIT)
-        }
-
-        binding.orientLandscapePill.setOnClickListener {
-            setBandOrientation(BandPreferences.ORIENTATION_LANDSCAPE)
-        }
-
         binding.bandPreviewContainer.setOnClickListener {
             renderBandPreview()
         }
@@ -121,45 +111,6 @@ class BandHomeFragment : Fragment() {
                 .setPositiveButton("Tutup", null)
                 .show()
         }
-    }
-
-    private fun setBandOrientation(orientation: String) {
-        app.preferences.bandOrientation = orientation
-        updateOrientationPills(orientation)
-        renderBandPreview()
-
-        val spp = app.sppClient
-        val ble = app.bleManager
-        if (spp.isAuthenticated) {
-            val nav = app.navigationRepository.state.value
-            val step = nav.currentStep
-            viewLifecycleOwner.lifecycleScope.launch {
-                spp.sendNavVector(
-                    speedKmh = nav.speedKmh,
-                    distance = step?.formattedDistance() ?: "-- m",
-                    street = step?.streetName ?: "Menunggu HP...",
-                    maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
-                    points = emptyList(),
-                    vibrate = false,
-                    orientation = orientation,
-                    onLog = { msg -> ble.logExternal(msg) }
-                )
-            }
-        }
-    }
-
-    private fun updateOrientationPills(orientation: String) {
-        val ctx = context ?: return
-        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
-        val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
-        binding.orientPortraitPill.setBackgroundResource(
-            if (!isLandscape) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
-        )
-        binding.orientPortraitPill.setTextColor(if (!isLandscape) Color.WHITE else ink)
-        binding.orientLandscapePill.setBackgroundResource(
-            if (isLandscape) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
-        )
-        binding.orientLandscapePill.setTextColor(if (isLandscape) Color.WHITE else ink)
     }
 
     private fun observeState() {
@@ -221,18 +172,13 @@ class BandHomeFragment : Fragment() {
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
         binding.appsValueText.text = snap.apps?.toString() ?: "-"
-        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.1"
+        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.5"
     }
 
-    /**
-     * Renders a crisp 192x490 preview matching the actual Mi Band 9 2-segment UI (`v0.9.x`).
-     * Rotates the rendered content 90 degrees when Landscape mode is selected.
-     */
     private fun renderBandPreview() {
         val b = _binding ?: return
         val nav = app.navigationRepository.state.value
         val step = nav.currentStep
-        val isLandscape = app.preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
         val connected = app.sppClient.isAuthenticated
 
         val distanceText = step?.formattedDistance() ?: "-- m"
@@ -254,71 +200,35 @@ class BandHomeFragment : Fragment() {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        if (!isLandscape) {
-            // Segment 1: top arrow
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
-            textPaint.color = Color.rgb(228, 228, 231)
-            textPaint.textSize = 16f
-            canvas.drawText(clockText, w / 2f, 32f, textPaint)
+        fill.color = Color.rgb(24, 24, 27)
+        canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
+        textPaint.color = Color.rgb(228, 228, 231)
+        textPaint.textSize = 16f
+        canvas.drawText(clockText, w / 2f, 32f, textPaint)
 
-            drawArrow(canvas, w / 2f, 142f, 52f, maneuver)
+        drawArrow(canvas, w / 2f, 134f, 52f, maneuver)
 
-            fill.color = Color.rgb(15, 118, 110)
-            canvas.drawRoundRect(RectF(48f, 236f, 144f, 266f), 15f, 15f, fill)
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 14f
-            canvas.drawText(speedText, w / 2f, 256f, textPaint)
+        fill.color = Color.rgb(15, 118, 110)
+        canvas.drawRoundRect(RectF(36f, 224f, 156f, 270f), 23f, 23f, fill)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 22f
+        canvas.drawText(speedText, w / 2f, 255f, textPaint)
 
-            // Segment 2: bottom card
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(0f, 292f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
+        fill.color = Color.rgb(24, 24, 27)
+        canvas.drawRoundRect(RectF(0f, 292f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
 
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 36f
-            canvas.drawText(distanceText, w / 2f, 360f, textPaint)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 38f
+        canvas.drawText(distanceText, w / 2f, 360f, textPaint)
 
-            textPaint.color = Color.rgb(228, 228, 231)
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.textSize = 15f
-            canvas.drawText(streetText.take(18), w / 2f, 405f, textPaint)
+        textPaint.color = Color.rgb(228, 228, 231)
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.textSize = 16f
+        canvas.drawText(streetText.take(18), w / 2f, 406f, textPaint)
 
-            textPaint.color = Color.rgb(94, 234, 212)
-            textPaint.textSize = 12f
-            canvas.drawText(statusText, w / 2f, 452f, textPaint)
-        } else {
-            // Landscape: rotate virtual 490x192 layout 90 degrees onto 192x490 panel
-            canvas.save()
-            canvas.translate(w.toFloat(), 0f)
-            canvas.rotate(90f)
-
-            // Left segment (arrow + speed)
-            drawArrow(canvas, 110f, 96f, 44f, maneuver)
-            fill.color = Color.rgb(15, 118, 110)
-            canvas.drawRoundRect(RectF(176f, 134f, 270f, 166f), 16f, 16f, fill)
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 14f
-            canvas.drawText(speedText, 223f, 155f, textPaint)
-
-            // Right segment (card)
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(210f, 10f, 478f, 182f), 26f, 26f, fill)
-
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 42f
-            canvas.drawText(distanceText, 344f, 82f, textPaint)
-
-            textPaint.color = Color.rgb(228, 228, 231)
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.textSize = 18f
-            canvas.drawText(streetText.take(22), 344f, 122f, textPaint)
-
-            textPaint.color = Color.rgb(94, 234, 212)
-            textPaint.textSize = 13f
-            canvas.drawText("$clockText · $statusText", 344f, 156f, textPaint)
-
-            canvas.restore()
-        }
+        textPaint.color = Color.rgb(94, 234, 212)
+        textPaint.textSize = 12f
+        canvas.drawText(statusText, w / 2f, 452f, textPaint)
 
         b.bandPreviewImage.setImageBitmap(bmp)
     }

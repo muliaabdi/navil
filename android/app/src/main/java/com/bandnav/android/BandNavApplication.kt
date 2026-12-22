@@ -62,6 +62,11 @@ class BandNavApplication : Application() {
                     serviceRunning = false
                 }
 
+                if (sppClient.isInstallingRpk) {
+                    delay(500L)
+                    continue
+                }
+
                 if (shouldStreamNav) {
                     if (!sppClient.isAuthenticated && preferences.macAddress != null && preferences.authKeyHex != null) {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
@@ -76,7 +81,6 @@ class BandNavApplication : Application() {
                             maneuver = step.maneuver.name,
                             points = emptyList(),
                             vibrate = shouldVibrate,
-                            orientation = preferences.bandOrientation,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
                         if (serviceRunning) {
@@ -94,7 +98,6 @@ class BandNavApplication : Application() {
                         maneuver = "STRAIGHT",
                         points = emptyList(),
                         vibrate = false,
-                        orientation = preferences.bandOrientation,
                         onLog = { msg -> bleManager.logExternal(msg) }
                     )
                 } else {
