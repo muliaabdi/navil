@@ -67,7 +67,7 @@ function decodeBase64ToUint8(b64) {
     if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
     if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
   }
-  return out.subarray(0, p)
+  return out.subarray(0, p).slice().buffer
 }
 
 export default {
@@ -138,14 +138,17 @@ export default {
     try {
       const fullB64 = this.rxParts.join('')
       this.rxParts = []
-      const bytes = decodeBase64ToUint8(fullB64)
-      const targetUri = 'internal://files/nav.jpg'
+      const buf = decodeBase64ToUint8(fullB64)
+      // Alternate two filenames because Vela <image> rejects `?t=` query params on internal:// URIs.
+      const targetUri = (frameId % 2 === 0)
+        ? 'internal://files/nav_a.jpg'
+        : 'internal://files/nav_b.jpg'
       file.writeArrayBuffer({
         uri: targetUri,
-        buffer: bytes,
+        buffer: buf,
         success: () => {
-          this.mapSrc = targetUri + '?t=' + frameId
-          this.status = 'Live #' + frameId
+          this.mapSrc = targetUri
+          this.status = 'Live ' + buf.byteLength + 'B'
         },
         fail: (data, code) => {
           this.status = 'FileErr:' + code
