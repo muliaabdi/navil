@@ -72,7 +72,7 @@ export default {
     street: 'Menunggu HP...',
     arrowSrc: ARROWS.STRAIGHT,
     landArrowSrc: LAND_ARROWS.STRAIGHT,
-    status: 'Ready',
+    status: 'v0.9.4 Ready',
     isPortrait: true,
     isLandscape: false
   },
@@ -105,7 +105,8 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
-        this.status = 'Live'
+        const tag = msg.orientation === 'landscape' ? 'L' : (msg.orientation === 'portrait' ? 'P' : '?')
+        this.status = 'v0.9.4 ' + tag
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }

@@ -83,7 +83,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 .toByteArray(Charsets.UTF_8)
 
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
-            val msg = "Vector/HUD terkirim (${payload.size}B, $maneuver)"
+            val msg = "Vector/HUD terkirim (${payload.size}B, $maneuver, $orientation)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
         } catch (e: Exception) {
