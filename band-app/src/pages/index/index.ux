@@ -1,0 +1,142 @@
+<template>
+  <div class="root">
+    <!-- Live raster map frame pushed from iPhone (192x490) -->
+    <image if="{{frameSrc}}" class="map-frame" src="{{frameSrc}}"></image>
+
+    <!-- Fallback HUD when waiting for map frame -->
+    <div else class="fallback">
+      <text class="clock">{{clock}}</text>
+      <div class="badge">
+        <text class="speed">{{speed}}</text>
+        <text class="unit">km/h</text>
+      </div>
+      <div class="card">
+        <text class="distance">{{distance}}</text>
+        <text class="street">{{street}}</text>
+      </div>
+      <text class="status">{{status}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+
+export default {
+  private: {
+    clock: '--:--',
+    speed: '0',
+    distance: '-- m',
+    street: 'Menunggu iPhone...',
+    status: 'BLE Disconnected',
+    frameSrc: ''
+  },
+  onInit() {
+    this.updateClock()
+    setInterval(() => this.updateClock(), 15000)
+
+    const conn = interconnect.instance()
+    conn.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data)
+        if (msg.type === 'nav') {
+          this.speed = String(msg.speed ?? 0)
+          this.distance = msg.distance || '-- m'
+          this.street = msg.street || ''
+          this.status = 'Connected'
+          if (msg.vibrate) {
+            vibrator.vibrate({ mode: 'short' })
+          }
+        } else if (msg.type === 'frame' && msg.src) {
+          this.frameSrc = msg.src
+          this.status = 'Live Map'
+        }
+      } catch (e) {
+        this.status = 'Bad Packet'
+      }
+    }
+    conn.onopen = () => {
+      this.status = 'Connected'
+    }
+    conn.onclose = () => {
+      this.status = 'Disconnected'
+    }
+  },
+  updateClock() {
+    const d = new Date()
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    this.clock = `${hh}:${mm}`
+  }
+}
+</script>
+
+<style>
+.root {
+  width: 192px;
+  height: 490px;
+  background-color: #0b1411;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.map-frame {
+  width: 192px;
+  height: 490px;
+}
+.fallback {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 8px 16px 8px;
+}
+.clock {
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: bold;
+}
+.badge {
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
+  background-color: #1a54eb;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.speed {
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: bold;
+}
+.unit {
+  color: #e6efff;
+  font-size: 10px;
+}
+.card {
+  width: 176px;
+  border-radius: 22px;
+  background-color: #11161d;
+  padding: 14px 10px;
+  flex-direction: column;
+  align-items: center;
+}
+.distance {
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: bold;
+}
+.street {
+  color: #dbe3f0;
+  font-size: 14px;
+  text-align: center;
+  margin-top: 6px;
+}
+.status {
+  color: #7d8da6;
+  font-size: 11px;
+}
+</style>

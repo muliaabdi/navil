@@ -1,0 +1,47 @@
+name: BandNav
+options:
+  bundleIdPrefix: com.bandnav
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  BandNav:
+    type: application
+    platform: iOS
+    sources:
+      - path: ios
+    info:
+      path: ios/Info.plist
+      properties:
+        CFBundleDisplayName: BandNav
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSLocationWhenInUseUsageDescription: "Dibutuhkan untuk menampilkan posisi, kecepatan, dan menghitung rute navigasi ke Mi Band 9."
+        NSBluetoothAlwaysUsageDescription: "Dibutuhkan untuk terhubung dan mengirim tampilan navigasi ke Xiaomi Mi Band 9."
+        UIBackgroundModes:
+          - location
+          - bluetooth-central
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportsDocumentBrowser: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bandnav.app
+        INFOPLIST_FILE: ios/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO

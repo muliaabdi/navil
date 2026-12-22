@@ -1,0 +1,101 @@
+import Foundation
+
+/// Reads Xiaomi pairing metadata (`encryptKey`, MAC address, device name) from a
+/// user-selected `Mi Fitness` folder in the iOS Files app.
+/// Read-only: never modifies files, never persists keys, never transmits keys externally.
+enum MiFitnessKeyReader {
+    struct ScanError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    static func scanFolder(url: URL) throws -> BandPairingInfo {
+        let accessGranted = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessGranted {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            throw ScanError(message: "Tidak bisa membuka folder Mi Fitness.")
+        }
+
+        let allowedExtensions = Set(["json", "txt", "plist", "log", "cfg", "db", "sqlite"])
+        var foundKey: String?
+        var foundMac: String?
+        var foundName: String?
+        var sourceFile: String?
+
+        let keyPattern = try NSRegularExpression(
+            pattern: #"(?:encryptKey|encrypt_key|authKey|auth_key|token)[^A-Fa-f0-9]{0,12}([A-Fa-f0-9]{32})"#,
+            options: [.caseInsensitive]
+        )
+        let macPattern = try NSRegularExpression(
+            pattern: #"\b([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\b"#,
+            options: []
+        )
+
+        for case let fileURL as URL in enumerator {
+            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true else { continue }
+            let fileSize = values?.fileSize ?? 0
+            // Skip oversized files to keep scan fast on iPhone SE.
+            guard fileSize > 0 && fileSize <= 12 * 1024 * 1024 else { continue }
+
+            let ext = fileURL.pathExtension.lowercased()
+            if !ext.isEmpty && !allowedExtensions.contains(ext) {
+                continue
+            }
+
+            guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { continue }
+            let text = String(decoding: data, as: UTF8.self)
+            let range = NSRange(text.startIndex..., in: text)
+
+            if foundKey == nil,
+               let match = keyPattern.firstMatch(in: text, options: [], range: range),
+               let keyRange = Range(match.range(at: 1), in: text) {
+                foundKey = String(text[keyRange]).lowercased()
+                sourceFile = fileURL.lastPathComponent
+            }
+
+            if foundMac == nil,
+               let match = macPattern.firstMatch(in: text, options: [], range: range),
+               let macRange = Range(match.range(at: 1), in: text) {
+                foundMac = String(text[macRange]).uppercased()
+            }
+
+            if foundName == nil {
+                if text.localizedCaseInsensitiveContains("Smart Band 9") {
+                    foundName = "Xiaomi Smart Band 9"
+                } else if text.localizedCaseInsensitiveContains("Mi Band 9") {
+                    foundName = "Xiaomi Mi Band 9"
+                }
+            }
+
+            if foundKey != nil && foundMac != nil {
+                break
+            }
+        }
+
+        if let key = foundKey {
+            let preview = "\(key.prefix(4))••••\(key.suffix(4))"
+            return BandPairingInfo(
+                deviceName: foundName ?? "Xiaomi Wearable",
+                macAddress: foundMac,
+                hasEncryptKey: true,
+                encryptKeyPreview: preview,
+                sourceFile: sourceFile ?? url.lastPathComponent
+            )
+        }
+
+        throw ScanError(
+            message: "Folder terbaca, tetapi encryptKey 32-hex belum ditemukan. Pastikan Mi Band 9 sudah dipair di Mi Fitness."
+        )
+    }
+}

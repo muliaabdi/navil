@@ -1,0 +1,21 @@
+# Xcode / build artifacts
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+*.xcuserdata/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+
+# Band / Node
+band-app/node_modules/
+band-app/dist/
+band-app/build/
+
+# Secrets / local Mi Fitness dumps
+*.key
+mi_fitness_dump/
