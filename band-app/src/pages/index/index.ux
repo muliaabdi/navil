@@ -1,37 +1,34 @@
 <template>
-  <stack class="root">
-    <!-- Layer 1: Background map container (fixed 192x490) -->
-    <div class="bg-wrap">
-      <image if="{{mapSrc}}" class="map-img" src="{{mapSrc}}"></image>
-      <div else class="map-bg"></div>
-    </div>
-
-    <!-- Layer 2: Fixed-coordinate HUD nodes directly in <stack> (no flex spacer z-order issues) -->
-    <div class="clock-bar">
-      <text class="clock">{{clock}}</text>
-    </div>
-
-    <div class="speed-badge">
-      <text class="speed">{{speed}}</text>
-      <text class="unit">km/h</text>
-    </div>
-
-    <div class="bottom-card">
-      <div class="card-top">
-        <image class="arrow-img" src="{{arrowSrc}}"></image>
-        <text class="distance">{{distance}}</text>
+  <div class="root">
+    <!-- Segment 1: Top navigation arrow -->
+    <div class="top-segment">
+      <div class="clock-pill">
+        <text class="clock">{{clock}}</text>
       </div>
+
+      <div class="arrow-stage">
+        <image class="arrow-img" src="{{arrowSrc}}"></image>
+      </div>
+
+      <div class="speed-pill">
+        <text class="speed">{{speed}}</text>
+        <text class="unit"> km/h</text>
+      </div>
+    </div>
+
+    <!-- Segment 2: Bottom instruction card -->
+    <div class="bottom-card">
+      <text class="distance">{{distance}}</text>
       <text class="street">{{street}}</text>
       <text class="status">{{status}}</text>
     </div>
-  </stack>
+  </div>
 </template>
 
 <script>
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
-import file from '@system.file'
 
 const ARROWS = {
   STRAIGHT: '/common/arrows/straight.png',
@@ -43,50 +40,18 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-
-function decodeBase64ToUint8(b64) {
-  const clean = b64.replace(/=+$/, '')
-  const outLen = Math.floor((clean.length * 3) / 4)
-  const out = new Uint8Array(outLen)
-  let p = 0
-  for (let i = 0; i < clean.length; i += 4) {
-    const c1 = B64_CHARS.indexOf(clean[i])
-    const c2 = B64_CHARS.indexOf(clean[i + 1])
-    const c3 = i + 2 < clean.length ? B64_CHARS.indexOf(clean[i + 2]) : -1
-    const c4 = i + 3 < clean.length ? B64_CHARS.indexOf(clean[i + 3]) : -1
-    if (c1 < 0 || c2 < 0) continue
-    out[p++] = (c1 << 2) | (c2 >> 4)
-    if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
-    if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
-  }
-  const view = new Uint8Array(p)
-  for (let k = 0; k < p; k++) {
-    view[k] = out[k]
-  }
-  return view
-}
-
 export default {
   private: {
     clock: '--:--',
     speed: '0',
     distance: '-- m',
     street: 'Menunggu HP...',
-    arrowSrc: '/common/arrows/straight.png',
-    status: 'Ready',
-    mapSrc: '',
-    rxId: -1,
-    rxTotal: 0,
-    rxGot: 0,
-    targetUri: 'internal://files/nav_a.jpg'
+    arrowSrc: ARROWS.STRAIGHT,
+    status: 'Ready'
   },
   onInit() {
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
-    // Clear any partial map files left from interrupted transfers before rendering.
-    try { file.delete({ uri: 'internal://files/nav_a.jpg' }) } catch (e) {}
-    try { file.delete({ uri: 'internal://files/nav_b.jpg' }) } catch (e) {}
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
@@ -110,17 +75,6 @@ export default {
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
-      } else if (msg.type === 'jb') {
-        this.rxId = msg.id
-        this.rxTotal = msg.n || 0
-        this.rxGot = 0
-        // Double-buffer: write to inactive slot so current map never blanks mid-transfer.
-        this.targetUri = (this.mapSrc === 'internal://files/nav_a.jpg')
-          ? 'internal://files/nav_b.jpg'
-          : 'internal://files/nav_a.jpg'
-        this.status = 'Map 0/' + this.rxTotal
-      } else if (msg.type === 'jc' && msg.id === this.rxId) {
-        this.writeChunkDirect(msg.i, msg.d || '')
       }
     }
     conn.onopen = () => {
@@ -130,31 +84,6 @@ export default {
       if (this.status !== 'Live') {
         this.status = 'Standby'
       }
-    }
-  },
-  writeChunkDirect(idx, b64Part) {
-    try {
-      const buf = decodeBase64ToUint8(b64Part)
-      const uri = this.targetUri || 'internal://files/nav_a.jpg'
-      file.writeArrayBuffer({
-        uri: uri,
-        buffer: buf,
-        position: 0,
-        append: idx > 0,
-        success: () => {
-          this.rxGot++
-          this.status = 'Map ' + this.rxGot + '/' + this.rxTotal
-          if (this.rxGot >= this.rxTotal) {
-            this.mapSrc = uri
-            this.status = 'Live #' + this.rxId
-          }
-        },
-        fail: (data, code) => {
-          this.status = 'FileErr:' + code
-        }
-      })
-    } catch (e) {
-      this.status = 'CE:' + String(e && e.message ? e.message : e).slice(0, 14)
     }
   },
   onShow() {
@@ -184,93 +113,90 @@ export default {
 .root {
   width: 192px;
   height: 490px;
-  background-color: #132821;
+  background-color: #09090b;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
 }
-.bg-wrap {
+.top-segment {
   width: 192px;
-  height: 490px;
+  height: 292px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  padding-bottom: 14px;
 }
-.map-bg {
-  width: 192px;
-  height: 490px;
-  background-color: #173027;
-}
-.map-img {
-  width: 192px;
-  height: 490px;
-}
-.clock-bar {
-  margin-left: 52px;
-  margin-top: 2px;
-  width: 88px;
-  height: 30px;
-  border-radius: 15px;
-  background-color: #000000cc;
+.clock-pill {
+  width: 84px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #18181b;
   align-items: center;
   justify-content: center;
 }
 .clock {
-  color: #ffffff;
-  font-size: 18px;
+  color: #e4e4e7;
+  font-size: 16px;
   font-weight: bold;
   text-align: center;
 }
-.speed-badge {
-  margin-left: 10px;
-  margin-top: 120px;
-  width: 48px;
-  height: 48px;
-  border-radius: 24px;
-  background-color: #1a54eb;
-  border: 2px solid #dbe8ff;
-  flex-direction: column;
+.arrow-stage {
+  width: 156px;
+  height: 156px;
+  align-items: center;
+  justify-content: center;
+}
+.arrow-img {
+  width: 136px;
+  height: 136px;
+}
+.speed-pill {
+  height: 30px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 15px;
+  background-color: #0f766e;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
 }
 .speed {
   color: #ffffff;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: bold;
 }
 .unit {
-  color: #e6efff;
-  font-size: 8px;
+  color: #ccfbf1;
+  font-size: 11px;
 }
 .bottom-card {
-  margin-left: 0px;
-  margin-top: 374px;
   width: 192px;
-  height: 116px;
-  border-radius: 26px;
-  background-color: #0e1319;
-  padding: 10px 12px 14px 12px;
+  height: 198px;
+  border-radius: 32px;
+  background-color: #18181b;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-top: 20px;
+  padding-bottom: 22px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
 }
-.card-top {
-  width: 160px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.arrow-img {
-  width: 32px;
-  height: 32px;
-  margin-right: 8px;
-}
 .distance {
   color: #ffffff;
-  font-size: 26px;
+  font-size: 38px;
   font-weight: bold;
+  text-align: center;
 }
 .street {
-  color: #e6edf7;
-  font-size: 13px;
+  color: #e4e4e7;
+  font-size: 16px;
   text-align: center;
 }
 .status {
-  color: #7d8da6;
-  font-size: 10px;
+  color: #5eead4;
+  font-size: 12px;
+  text-align: center;
 }
 </style>

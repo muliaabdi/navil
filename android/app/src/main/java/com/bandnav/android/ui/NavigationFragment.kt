@@ -31,7 +31,6 @@ class NavigationFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val app get() = requireActivity().application as BandNavApplication
-    private val nearbyRoadsService = com.bandnav.android.data.NearbyRoadsService()
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var routeOverlay: Polyline? = null
     private var centeredOnce = false
