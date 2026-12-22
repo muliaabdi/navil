@@ -176,7 +176,9 @@ export default {
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
         this.status = 'Live'
-        if (msg.vibrate) {
+        if (msg.vibrate === 'long') {
+          vibrator.vibrate({ mode: 'long' })
+        } else if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
       }

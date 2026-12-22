@@ -13,7 +13,8 @@ struct NavigationTabView: View {
     @State private var showBandPreview: Bool = false
     @State private var isRenderingFrame: Bool = false
     @State private var streamTask: Task<Void, Never>?
-    @State private var lastVibrateStreet: String?
+    @State private var lastShortVibrateKey: String?
+    @State private var lastLongVibrateKey: String?
 
     var body: some View {
         NavigationStack {
@@ -74,7 +75,7 @@ struct NavigationTabView: View {
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "Tanpa nama")
+                                Text(item.name ?? "Unnamed")
                                     .font(.headline)
                                 if let addr = item.placemark.title {
                                     Text(addr)
@@ -155,7 +156,6 @@ struct NavigationTabView: View {
                                 Button(role: .destructive) {
                                     stopAutoStream()
                                     navEngine.stopNavigation()
-                                    bleManager.disconnect()
                                 } label: {
                                     Text("Stop")
                                 }
@@ -189,7 +189,7 @@ struct NavigationTabView: View {
         }
     }
 
-    private func sendCurrentVector(vibrate: Bool) {
+    private func sendCurrentVector(vibrate: Bool, vibrateMode: String? = nil) {
         let center = navEngine.userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -6.2088, longitude: 106.8456)
         let speed = navEngine.speedKmh > 0 ? navEngine.speedKmh : 42
         let dist = navEngine.currentStep?.formattedDistance ?? "50 m"
@@ -207,29 +207,41 @@ struct NavigationTabView: View {
             maneuver: maneuver,
             points: pts,
             vibrate: vibrate,
+            vibrateMode: vibrateMode,
             orientation: bandOrientation
         )
     }
 
     private func startAutoStream() {
-        stopAutoStream()
+        stopAutoStream(sendIdle: false)
         streamTask = Task {
             while !Task.isCancelled && navEngine.isNavigating {
                 if let step = navEngine.currentStep {
-                    let shouldVibrate = step.distanceMeters <= 50 && lastVibrateStreet != step.streetName
-                    if shouldVibrate { lastVibrateStreet = step.streetName }
-                    sendCurrentVector(vibrate: shouldVibrate)
+                    let key = "\(step.maneuver.velaKey)_\(step.streetName)"
+                    if step.distanceMeters <= 25 && lastLongVibrateKey != key {
+                        lastLongVibrateKey = key
+                        lastShortVibrateKey = key
+                        sendCurrentVector(vibrate: true, vibrateMode: "long")
+                    } else if step.distanceMeters <= 50 && lastShortVibrateKey != key {
+                        lastShortVibrateKey = key
+                        sendCurrentVector(vibrate: true, vibrateMode: "short")
+                    } else {
+                        sendCurrentVector(vibrate: false)
+                    }
                 }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
         }
     }
 
-    private func stopAutoStream() {
+    private func stopAutoStream(sendIdle: Bool = true) {
         streamTask?.cancel()
         streamTask = nil
-        lastVibrateStreet = nil
-        bleManager.sendNavIdle()
+        lastShortVibrateKey = nil
+        lastLongVibrateKey = nil
+        if sendIdle {
+            bleManager.sendNavIdle()
+        }
     }
 
     private func refreshBandFrame() async {
@@ -275,24 +287,24 @@ private struct BandPreviewSheet: View {
                             .frame(width: 192, height: 490)
                             .clipShape(RoundedRectangle(cornerRadius: 92, style: .continuous))
                     } else if isRendering {
-                        ProgressView("Merender peta...")
+                        ProgressView("Rendering map...")
                             .tint(.white)
                             .foregroundStyle(.white)
                     } else {
-                        Text("GPS belum tersedia")
+                        Text("GPS unavailable")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.7))
                     }
                 }
 
-                Text(byteCount > 0 ? String(format: "Ukuran JPEG: %.1f KB", Double(byteCount) / 1024.0) : "Ukuran JPEG: -")
+                Text(byteCount > 0 ? String(format: "JPEG size: %.1f KB", Double(byteCount) / 1024.0) : "JPEG size: -")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 12) {
                     Button("Refresh Frame", action: onRefresh)
                         .buttonStyle(.bordered)
-                    Button("Kirim (Test)", action: onSend)
+                    Button("Send (Test)", action: onSend)
                         .buttonStyle(.borderedProminent)
                 }
             }

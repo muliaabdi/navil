@@ -19,8 +19,8 @@ import org.osmdroid.config.Configuration
 
 class BandNavApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var lastVibrateStreet: String? = null
-    private var lastExternalVibrateKey: String? = null
+    private var lastShortVibrateKey: String? = null
+    private var lastLongVibrateKey: String? = null
     private val _externalNavState = MutableStateFlow(ExternalNavState())
     val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
 
@@ -93,17 +93,18 @@ class BandNavApplication : Application() {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
                     if (sppClient.isAuthenticated) {
-                        val vibKey = "${ext.maneuver.name}_${ext.distance}"
-                        val isClose = ext.distance.endsWith(" m") && (ext.distance.substringBefore(' ').toDoubleOrNull() ?: 999.0) <= 50.0
-                        val shouldVibrate = isClose && lastExternalVibrateKey != vibKey
-                        if (shouldVibrate) lastExternalVibrateKey = vibKey
+                        val distM = if (ext.distance.endsWith(" m")) {
+                            ext.distance.substringBefore(' ').toDoubleOrNull() ?: 999.0
+                        } else 999.0
+                        val vibMode = resolveVibrateMode(distM, "gmaps_${ext.maneuver.name}")
                         sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = ext.distance,
                             street = "",
                             maneuver = ext.maneuver.name,
                             points = emptyList(),
-                            vibrate = shouldVibrate,
+                            vibrate = vibMode.isNotEmpty(),
+                            vibrateMode = vibMode,
                             orientation = preferences.bandOrientation,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
@@ -117,15 +118,15 @@ class BandNavApplication : Application() {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
                     if (sppClient.isAuthenticated && step != null) {
-                        val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
-                        if (shouldVibrate) lastVibrateStreet = step.streetName
+                        val vibMode = resolveVibrateMode(step.distanceMeters, "${step.maneuver.name}_${step.streetName}")
                         sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = step.formattedDistance(),
                             street = step.streetName,
                             maneuver = step.maneuver.name,
                             points = emptyList(),
-                            vibrate = shouldVibrate,
+                            vibrate = vibMode.isNotEmpty(),
+                            vibrateMode = vibMode,
                             orientation = preferences.bandOrientation,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
@@ -154,12 +155,28 @@ class BandNavApplication : Application() {
                         sppClient.sendNavIdle { msg -> bleManager.logExternal(msg) }
                     }
                     wasStreaming = false
-                    lastVibrateStreet = null
-                    lastExternalVibrateKey = null
+                    lastShortVibrateKey = null
+                    lastLongVibrateKey = null
                 }
 
                 delay(1_500L)
             }
         }
+    }
+
+    /**
+     * Two-stage vibration cue: short buzz at <= 50 m, long buzz at <= 25 m (once per turn).
+     */
+    private fun resolveVibrateMode(distanceMeters: Double, turnKey: String): String {
+        if (distanceMeters <= 25.0 && lastLongVibrateKey != turnKey) {
+            lastLongVibrateKey = turnKey
+            lastShortVibrateKey = turnKey
+            return "long"
+        }
+        if (distanceMeters <= 50.0 && lastShortVibrateKey != turnKey) {
+            lastShortVibrateKey = turnKey
+            return "short"
+        }
+        return ""
     }
 }

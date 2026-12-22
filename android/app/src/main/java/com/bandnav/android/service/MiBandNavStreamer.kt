@@ -51,6 +51,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         points: List<Pair<Int, Int>>,
         roads: List<List<Pair<Int, Int>>>,
         vibrate: Boolean,
+        vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
@@ -69,13 +70,14 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 }
                 if (line.length() >= 2) roadsArr.put(line)
             }
+            val vibrateValue: Any = if (vibrateMode.isNotEmpty()) vibrateMode else false
             val payload = JSONObject()
                 .put("type", "vec")
                 .put("speed", speedKmh)
                 .put("distance", distance)
                 .put("street", street)
                 .put("maneuver", maneuver)
-                .put("vibrate", vibrate)
+                .put("vibrate", vibrateValue)
                 .put("orientation", orientation)
                 .put("pts", ptsArr)
                 .put("roads", roadsArr)

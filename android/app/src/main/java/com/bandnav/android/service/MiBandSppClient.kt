@@ -111,12 +111,13 @@ class MiBandSppClient(context: Context) {
         points: List<Pair<Int, Int>>,
         roads: List<List<Pair<Int, Int>>> = emptyList(),
         vibrate: Boolean = false,
+        vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
-        streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, orientation, onLog)
+        streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, vibrateMode, orientation, onLog)
     }
 
     suspend fun sendNavFrame(

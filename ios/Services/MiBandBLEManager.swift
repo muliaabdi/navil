@@ -198,6 +198,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         maneuver: String,
         points: [[Int]],
         vibrate: Bool,
+        vibrateMode: String? = nil,
         orientation: String = "portrait"
     ) {
         guard isAuthenticated, let _ = sessionKeys else {
@@ -213,13 +214,14 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
         sendEncryptedCommand(statusCmd)
 
+        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
         let obj: [String: Any] = [
             "type": "vec",
             "speed": speedKmh,
             "distance": distance,
             "street": street,
             "maneuver": maneuver,
-            "vibrate": vibrate,
+            "vibrate": vibValue,
             "orientation": orientation,
             "pts": points
         ]
