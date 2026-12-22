@@ -5,6 +5,7 @@ import com.bandnav.android.service.BandPreferences
 import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
+import com.bandnav.android.service.NavilForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,12 +44,23 @@ class BandNavApplication : Application() {
      * so switching tabs or pausing the screen never interrupts live navigation updates.
      */
     private fun startAppScopedBandStream() {
+        var serviceRunning = false
         appScope.launch {
             while (true) {
                 val state = navigationRepository.state.value
                 val step = state.currentStep
                 val hudNoRoute = preferences.hudWithoutRoute && state.location != null && sppClient.isAuthenticated
                 val shouldStreamNav = state.isNavigating && step != null
+                val keepAlive = shouldStreamNav || hudNoRoute
+
+                if (keepAlive && !serviceRunning) {
+                    val label = step?.let { "${it.formattedDistance()} · ${it.streetName}" } ?: "Mode bebas aktif"
+                    NavilForegroundService.start(this@BandNavApplication, label)
+                    serviceRunning = true
+                } else if (!keepAlive && serviceRunning) {
+                    NavilForegroundService.stop(this@BandNavApplication)
+                    serviceRunning = false
+                }
 
                 if (shouldStreamNav) {
                     if (!sppClient.isAuthenticated && preferences.macAddress != null && preferences.authKeyHex != null) {
@@ -66,6 +78,12 @@ class BandNavApplication : Application() {
                             vibrate = shouldVibrate,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
+                        if (serviceRunning) {
+                            NavilForegroundService.updateText(
+                                this@BandNavApplication,
+                                "${step.formattedDistance()} · ${step.streetName}"
+                            )
+                        }
                     }
                 } else if (hudNoRoute) {
                     sppClient.sendNavVector(
