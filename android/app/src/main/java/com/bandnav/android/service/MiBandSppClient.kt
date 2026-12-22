@@ -8,6 +8,8 @@ import android.content.Context
 import android.os.Build
 import com.bandnav.android.protocol.MiWearProtocol
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -34,6 +36,7 @@ class MiBandSppClient(context: Context) {
     private val appFingerprints = mutableMapOf<String, ByteArray>()
     private val appDisplayNames = mutableMapOf<String, String>()
     private var frameCounter: Int = 1
+    private val connectMutex = Mutex()
 
     private val _authState = kotlinx.coroutines.flow.MutableStateFlow(false)
     val authState: kotlinx.coroutines.flow.StateFlow<Boolean> = _authState
@@ -57,23 +60,24 @@ class MiBandSppClient(context: Context) {
         prefs: BandPreferences,
         forceFresh: Boolean = false,
         onLog: (String) -> Unit
-    ): AuthReport {
+    ): AuthReport = connectMutex.withLock {
         if (!forceFresh && isAuthenticated) {
-            return AuthReport(true, "Already connected")
+            return@withLock AuthReport(true, "Already connected")
         }
         if (forceFresh) {
             close()
+            kotlinx.coroutines.delay(350)
         }
         val mac = prefs.macAddress
-            ?: return AuthReport(false, "MAC belum tersimpan.")
+            ?: return@withLock AuthReport(false, "MAC belum tersimpan.")
         val key = prefs.authKeyHex
-            ?: return AuthReport(false, "authKey belum tersimpan.")
+            ?: return@withLock AuthReport(false, "authKey belum tersimpan.")
         _statusText.value = "Connecting..."
-        val report = connectAndAuth(mac, key, onLog)
+        val report = connectAndAuthInternal(mac, key, onLog)
         if (!report.authenticated) {
             _statusText.value = "Disconnected"
         }
-        return report
+        report
     }
 
     @SuppressLint("MissingPermission")
@@ -81,8 +85,18 @@ class MiBandSppClient(context: Context) {
         macAddress: String,
         authKeyHex: String,
         onLog: (String) -> Unit
+    ): AuthReport = connectMutex.withLock {
+        connectAndAuthInternal(macAddress, authKeyHex, onLog)
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun connectAndAuthInternal(
+        macAddress: String,
+        authKeyHex: String,
+        onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         close()
+        Thread.sleep(250)
         val bt = adapter ?: return@withContext AuthReport(false, "Bluetooth adapter tidak tersedia.")
         if (!bt.isEnabled) return@withContext AuthReport(false, "Bluetooth nonaktif.")
 
