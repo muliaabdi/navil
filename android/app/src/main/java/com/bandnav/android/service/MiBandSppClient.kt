@@ -356,7 +356,8 @@ class MiBandSppClient(context: Context) {
 
         try {
             val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
-            val chunkSize = 350
+            // Keep chunks 480B (safe under Mi Band 9 MTU) and 130ms pacing for direct flash append.
+            val chunkSize = 480
             val total = (b64.length + chunkSize - 1) / chunkSize
             val id = frameCounter++
 
@@ -373,9 +374,9 @@ class MiBandSppClient(context: Context) {
                 )
             }
 
-            // Begin frame (`jb` / `jc` writes directly to internal://files/nav.jpg on Mi Band 9)
+            // Begin frame (`jb` / `jc` streams directly to internal://files/nav_a|b.jpg on Mi Band 9)
             sendJson(org.json.JSONObject().put("type", "jb").put("id", id).put("n", total))
-            Thread.sleep(90)
+            Thread.sleep(160)
 
             for (i in 0 until total) {
                 val start = i * chunkSize
@@ -388,7 +389,7 @@ class MiBandSppClient(context: Context) {
                         .put("i", i)
                         .put("d", part)
                 )
-                Thread.sleep(80)
+                Thread.sleep(130)
             }
 
             val msg = "Frame #$id terkirim (${jpegBytes.size}B JPEG, $total chunks)"

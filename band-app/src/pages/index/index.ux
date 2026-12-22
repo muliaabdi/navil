@@ -114,17 +114,16 @@ export default {
         this.rxId = msg.id
         this.rxTotal = msg.n || 0
         this.rxGot = 0
-        this.rxParts = new Array(this.rxTotal)
+        this.rxParts = []
+        this.targetUri = (msg.id % 2 === 0)
+          ? 'internal://files/nav_a.jpg'
+          : 'internal://files/nav_b.jpg'
+        try {
+          file.delete({ uri: this.targetUri })
+        } catch (e) {}
         this.status = 'Map 0/' + this.rxTotal
       } else if (msg.type === 'jc' && msg.id === this.rxId) {
-        if (msg.i >= 0 && msg.i < this.rxTotal && !this.rxParts[msg.i]) {
-          this.rxParts[msg.i] = msg.d || ''
-          this.rxGot++
-          this.status = 'Map ' + this.rxGot + '/' + this.rxTotal
-          if (this.rxGot === this.rxTotal) {
-            this.flushMapFile(msg.id)
-          }
-        }
+        this.writeChunkDirect(msg.i, msg.d || '')
       }
     }
     conn.onopen = () => {
@@ -134,28 +133,28 @@ export default {
       this.status = 'Disconnected'
     }
   },
-  flushMapFile(frameId) {
+  writeChunkDirect(idx, b64Part) {
     try {
-      const fullB64 = this.rxParts.join('')
-      this.rxParts = []
-      const buf = decodeBase64ToUint8(fullB64)
-      // Alternate two filenames because Vela <image> rejects `?t=` query params on internal:// URIs.
-      const targetUri = (frameId % 2 === 0)
-        ? 'internal://files/nav_a.jpg'
-        : 'internal://files/nav_b.jpg'
+      const buf = decodeBase64ToUint8(b64Part)
+      const uri = this.targetUri || 'internal://files/nav_a.jpg'
       file.writeArrayBuffer({
-        uri: targetUri,
+        uri: uri,
         buffer: buf,
+        append: idx > 0,
         success: () => {
-          this.mapSrc = targetUri
-          this.status = 'Live ' + buf.byteLength + 'B'
+          this.rxGot++
+          this.status = 'Map ' + this.rxGot + '/' + this.rxTotal
+          if (this.rxGot >= this.rxTotal) {
+            this.mapSrc = uri
+            this.status = 'Live #' + this.rxId
+          }
         },
         fail: (data, code) => {
           this.status = 'FileErr:' + code
         }
       })
     } catch (e) {
-      this.status = 'DecErr:' + String(e && e.message ? e.message : e).slice(0, 10)
+      this.status = 'ChunkErr'
     }
   },
   onShow() {

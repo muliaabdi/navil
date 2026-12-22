@@ -341,7 +341,7 @@ class NavigationFragment : Fragment() {
                 )
                 // 2. Render & push heading-up OSM raster map to internal://files/nav.jpg
                 val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 48)
+                    MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
                 }
                 val report = spp.sendNavFrame(
                     jpegBytes = mapFrame.jpegBytes,
