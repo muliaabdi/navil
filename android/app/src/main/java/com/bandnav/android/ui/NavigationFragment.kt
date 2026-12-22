@@ -39,6 +39,7 @@ class NavigationFragment : Fragment() {
     private var lastVibrateStreet: String? = null
     private var lastMapCoord: GeoCoord? = null
     private var lastMapSentMs: Long = 0L
+    @Volatile private var isSendingMap: Boolean = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -167,31 +168,39 @@ class NavigationFragment : Fragment() {
                         spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
                     }
                     if (spp.isAuthenticated) {
-                        val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
-                        if (shouldVibrate) lastVibrateStreet = step.streetName
-                        spp.sendNavVector(
-                            speedKmh = s.speedKmh,
-                            distance = step.formattedDistance(),
-                            street = step.streetName,
-                            maneuver = step.maneuver.name,
-                            points = emptyList(),
-                            vibrate = shouldVibrate,
-                            onLog = { msg -> ble.logExternal(msg) }
-                        )
-
-                        // Auto-refresh heading-up OSM raster map on start, >25m movement, or every 12s
-                        val now = System.currentTimeMillis()
-                        val movedEnough = lastMapCoord?.let { approxMeters(it, center) >= 25.0 } ?: true
-                        if (movedEnough || now - lastMapSentMs >= 12_000L) {
-                            val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
-                            }
-                            spp.sendNavFrame(
-                                jpegBytes = mapFrame.jpegBytes,
+                        // Do not interleave HUD packets while a map file transfer is in flight.
+                        if (!isSendingMap) {
+                            val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
+                            if (shouldVibrate) lastVibrateStreet = step.streetName
+                            spp.sendNavVector(
+                                speedKmh = s.speedKmh,
+                                distance = step.formattedDistance(),
+                                street = step.streetName,
+                                maneuver = step.maneuver.name,
+                                points = emptyList(),
+                                vibrate = shouldVibrate,
                                 onLog = { msg -> ble.logExternal(msg) }
                             )
-                            lastMapCoord = center
-                            lastMapSentMs = now
+
+                            // Auto-refresh heading-up OSM raster map on start, >=35m movement, or every 25s
+                            val now = System.currentTimeMillis()
+                            val movedEnough = lastMapCoord?.let { approxMeters(it, center) >= 35.0 } ?: true
+                            if (movedEnough || now - lastMapSentMs >= 25_000L) {
+                                isSendingMap = true
+                                try {
+                                    val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
+                                    }
+                                    spp.sendNavFrame(
+                                        jpegBytes = mapFrame.jpegBytes,
+                                        onLog = { msg -> ble.logExternal(msg) }
+                                    )
+                                    lastMapCoord = center
+                                    lastMapSentMs = now
+                                } finally {
+                                    isSendingMap = false
+                                }
+                            }
                         }
                     }
                 }
