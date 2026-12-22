@@ -1,15 +1,10 @@
 <template>
   <stack class="root">
-    <!-- Layer 1: Real raster map loaded from flash file (zero base64 data URI in RAM!) -->
+    <!-- Layer 1: Real heading-up raster map with baked upward puck (zero flicker!) -->
     <image if="{{mapSrc}}" class="map-img" src="{{mapSrc}}"></image>
     <div else class="map-bg"></div>
 
-    <!-- Layer 2: Fixed upward-pointing user puck (always points UP) -->
-    <div class="puck-outer">
-      <text class="puck-arrow">▲</text>
-    </div>
-
-    <!-- Layer 3: Crisp native HUD overlay -->
+    <!-- Layer 2: Crisp native HUD overlay -->
     <div class="overlay">
       <text class="clock">{{clock}}</text>
 
@@ -119,12 +114,11 @@ export default {
         this.rxTotal = msg.n || 0
         this.rxGot = 0
         this.rxParts = []
-        this.targetUri = (msg.id % 2 === 0)
-          ? 'internal://files/nav_a.jpg'
-          : 'internal://files/nav_b.jpg'
-        try {
-          file.delete({ uri: this.targetUri })
-        } catch (e) {}
+        // Always write to the inactive slot so the displayed map never disappears mid-transfer.
+        const nextUri = (this.mapSrc === 'internal://files/nav_a.jpg')
+          ? 'internal://files/nav_b.jpg'
+          : 'internal://files/nav_a.jpg'
+        this.targetUri = nextUri
         this.status = 'Map 0/' + this.rxTotal
       } else if (msg.type === 'jc' && msg.id === this.rxId) {
         this.writeChunkDirect(msg.i, msg.d || '')
