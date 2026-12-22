@@ -445,9 +445,10 @@ class MiBandSppClient(context: Context) {
             }
 
             // 4. Stream chunks over Mass channel (ch=2, opcode=1 Plain)
-            val fragSize = 963
+            // Keep fragSize <= 512 to stay safely under Mi Band 9's negotiated max packet size (~609B).
+            val fragSize = 512
             val total = (blob.size + fragSize - 1) / fragSize
-            onLog("RPK: upload $total chunk (${blob.size}B) via ch=2 Mass...")
+            onLog("RPK: upload $total chunk (${blob.size}B, frag=$fragSize) via ch=2 Mass...")
             for (i in 0 until total) {
                 val start = i * fragSize
                 val end = minOf(start + fragSize, blob.size)
@@ -466,10 +467,10 @@ class MiBandSppClient(context: Context) {
                         payload = pkt
                     )
                 )
-                if (i == 0 || (i + 1) % 20 == 0 || i == total - 1) {
+                if (i == 0 || (i + 1) % 10 == 0 || i == total - 1) {
                     onLog("RPK: chunk ${i + 1}/$total")
                 }
-                Thread.sleep(70)
+                Thread.sleep(90)
             }
 
             onLog("RPK: upload selesai. Menunggu verifikasi band...")
@@ -626,9 +627,13 @@ class MiBandSppClient(context: Context) {
         return s
     }
 
+    private val writeLock = Any()
+
     private fun writeRaw(bytes: ByteArray) {
-        output?.write(bytes)
-        output?.flush()
+        synchronized(writeLock) {
+            output?.write(bytes)
+            output?.flush()
+        }
     }
 
     private val frameQueue = java.util.concurrent.LinkedBlockingQueue<MiWearProtocol.Frame>()
