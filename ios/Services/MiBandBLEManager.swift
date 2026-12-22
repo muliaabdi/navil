@@ -55,11 +55,37 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     // MARK: - Zero-Input Folder Auto-Connect
 
     func loadSavedMiFitnessFolderAndConnect() {
-        guard let url = MiFitnessKeyReader.resolveSavedFolderURL() else {
-            appendLog("Pilih folder Mi Fitness sekali di tab Mi Band 9.")
+        if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
+            applyMiFitnessFolder(url: url)
             return
         }
-        applyMiFitnessFolder(url: url)
+        if let info = MiFitnessKeyReader.loadManualKey(),
+           let keyHex = info.encryptKeyHex,
+           let keyData = Data(hexString: keyHex),
+           keyData.count == 16 {
+            pairingInfo = info
+            pendingAuthKey = keyData
+            appendLog("Manual authKey dimuat (\(info.encryptKeyPreview ?? ""))")
+            connectDirectly()
+            return
+        }
+        appendLog("Pilih folder Mi Fitness atau input authKey 32-hex di tab Pengaturan.")
+    }
+
+    @discardableResult
+    func applyManualAuthKey(_ rawHex: String) -> Bool {
+        guard let info = MiFitnessKeyReader.saveManualKey(rawHex),
+              let keyHex = info.encryptKeyHex,
+              let keyData = Data(hexString: keyHex),
+              keyData.count == 16 else {
+            appendLog("authKey tidak valid (harus 32 karakter hex).")
+            return false
+        }
+        pairingInfo = info
+        pendingAuthKey = keyData
+        appendLog("Manual authKey tersimpan (\(info.encryptKeyPreview ?? ""))")
+        connectDirectly()
+        return true
     }
 
     func applyMiFitnessFolder(url: URL) {

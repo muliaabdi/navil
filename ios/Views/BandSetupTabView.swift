@@ -5,6 +5,7 @@ struct BandSetupTabView: View {
 
     @State private var showFolderPicker: Bool = false
     @State private var keyError: String?
+    @State private var manualKeyInput: String = ""
 
     var body: some View {
         NavigationStack {
@@ -37,6 +38,29 @@ struct BandSetupTabView: View {
                     Text("1. Folder Mi Fitness")
                 } footer: {
                     Text("Cukup pilih sekali: Files → On My iPhone → Mi Fitness. Bookmark folder disimpan lokal agar otomatis konek & auth tanpa input MAC atau token.")
+                }
+
+                // Fallback: manual 32-hex authKey (same key as Android / token extractor)
+                Section {
+                    TextField("Paste authKey 32-hex", text: $manualKeyInput)
+                        .font(.caption.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Button("Simpan Key & Connect") {
+                        let ok = bleManager.applyManualAuthKey(manualKeyInput)
+                        if ok {
+                            keyError = nil
+                            manualKeyInput = ""
+                        } else {
+                            keyError = "authKey harus tepat 32 karakter hex."
+                        }
+                    }
+                    .disabled(manualKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } header: {
+                    Text("Fallback: Input authKey Manual")
+                } footer: {
+                    Text("Jika folder Mi Fitness di iOS tidak berisi encryptKey plaintext, tempel authKey 32-hex yang sama seperti di Android.")
                 }
 
                 // Section 2: Direct Auto-Connect BLE V2
