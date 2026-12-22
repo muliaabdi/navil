@@ -286,7 +286,7 @@
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
                     android:backgroundTint="@color/navil_teal"
-                    android:text="Simulasi"
+                    android:text="Simulate"
                     android:textAllCaps="false"
                     android:textColor="@android:color/white"
                     android:textStyle="bold" />

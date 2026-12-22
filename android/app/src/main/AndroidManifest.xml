@@ -54,5 +54,15 @@
             android:name=".service.NavilForegroundService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <service
+            android:name=".service.GoogleMapsNotificationListener"
+            android:exported="true"
+            android:label="Navil Google Maps Reader"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -21,6 +21,10 @@ class BandPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_HUD_WITHOUT_ROUTE, false)
         set(value) = prefs.edit().putBoolean(KEY_HUD_WITHOUT_ROUTE, value).apply()
 
+    var googleMapsBridge: Boolean
+        get() = prefs.getBoolean(KEY_GOOGLE_MAPS_BRIDGE, false)
+        set(value) = prefs.edit().putBoolean(KEY_GOOGLE_MAPS_BRIDGE, value).apply()
+
     var bandOrientation: String
         get() = prefs.getString(KEY_BAND_ORIENTATION, ORIENTATION_PORTRAIT) ?: ORIENTATION_PORTRAIT
         set(value) = prefs.edit().putString(KEY_BAND_ORIENTATION, value).apply()
@@ -38,6 +42,7 @@ class BandPreferences(context: Context) {
         private const val KEY_NAME = "device_name"
         private const val KEY_AUTH = "auth_key_hex"
         private const val KEY_HUD_WITHOUT_ROUTE = "hud_without_route"
+        private const val KEY_GOOGLE_MAPS_BRIDGE = "google_maps_bridge"
         private const val KEY_BAND_ORIENTATION = "band_orientation"
     }
 }

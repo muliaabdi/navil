@@ -134,6 +134,22 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         }
     }
 
+    fun sendIdle(
+        keys: MiWearProtocol.SessionKeys,
+        packageName: String,
+        fingerprint: ByteArray,
+        onLog: (String) -> Unit
+    ): MiBandSppClient.AuthReport {
+        return try {
+            val payload = JSONObject().put("type", "idle").toString().toByteArray(Charsets.UTF_8)
+            transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
+            onLog("Band disetel ke tampilan standby.")
+            MiBandSppClient.AuthReport(true, "Standby")
+        } catch (e: Exception) {
+            MiBandSppClient.AuthReport(false, "Gagal kirim standby: ${e.message}")
+        }
+    }
+
     private fun markAppConnected(
         keys: MiWearProtocol.SessionKeys,
         packageName: String,

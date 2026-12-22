@@ -197,9 +197,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         street: String,
         maneuver: String,
         points: [[Int]],
-        vibrate: Bool
+        vibrate: Bool,
+        orientation: String = "portrait"
     ) {
-        guard isAuthenticated, let keys = sessionKeys else {
+        guard isAuthenticated, let _ = sessionKeys else {
             connectDirectly()
             return
         }
@@ -209,11 +210,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             return
         }
 
-        // 1. Ensure companion app status CONNECTED (20/7)
         let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
         sendEncryptedCommand(statusCmd)
 
-        // 2. Send compact vector JSON (~250B, 1 packet, zero base64/reboot!)
         let obj: [String: Any] = [
             "type": "vec",
             "speed": speedKmh,
@@ -221,11 +220,20 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             "street": street,
             "maneuver": maneuver,
             "vibrate": vibrate,
+            "orientation": orientation,
             "pts": points
         ]
         guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
         sendEncryptedCommand(msgCmd)
+    }
+
+    func sendNavIdle(packageName: String = "com.bandnav.band") {
+        guard isAuthenticated, let fp = appFingerprints[packageName] else { return }
+        guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
+        let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
+        sendEncryptedCommand(msgCmd)
+        appendLog("Band disetel ke tampilan standby.")
     }
 
     // MARK: - Transport Helpers (BLE V2 005E/005F)

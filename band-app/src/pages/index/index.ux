@@ -1,7 +1,20 @@
 <template>
   <stack class="root">
+    <!-- Default Standby screen when navigation is not active -->
+    <div if="{{isIdle}}" class="idle-wrap">
+      <div class="idle-logo-wrap">
+        <image class="idle-logo" src="/common/icon.png"></image>
+      </div>
+      <text class="idle-clock">{{clock}}</text>
+      <text class="idle-title">Navil</text>
+      <text class="idle-sub">Ready to navigate</text>
+      <div class="idle-pill">
+        <text class="idle-status">{{status}}</text>
+      </div>
+    </div>
+
     <!-- Portrait 2-segment layout -->
-    <div if="{{isPortrait}}" class="portrait-wrap">
+    <div if="{{showPortrait}}" class="portrait-wrap">
       <div class="top-segment">
         <div class="clock-pill">
           <text class="clock">{{clock}}</text>
@@ -13,7 +26,8 @@
 
         <div class="speed-pill">
           <text class="speed">{{speed}}</text>
-          <text class="unit"> km/h</text>
+          <div class="unit-gap"></div>
+          <text class="unit">km/h</text>
         </div>
       </div>
 
@@ -24,7 +38,7 @@
     </div>
 
     <!-- True Landscape layout using pre-rotated 90deg CW PNG sprites (zero CSS transform) -->
-    <div if="{{isLandscape}}" class="landscape-wrap">
+    <div if="{{showLandscape}}" class="landscape-wrap">
       <div class="land-top">
         <image class="land-arrow" src="{{landArrowSrc}}"></image>
       </div>
@@ -32,14 +46,14 @@
       <div class="land-card">
         <!-- Columns ordered right-to-left so tilted 90deg CW reads top-to-bottom: Distance / Speed / Clock -->
         <div class="spr-col">
-          <image for="{{clockSprites}}" class="spr-img-c" src="{{$item}}"></image>
+          <image for="{{clockSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
         <div class="spr-col">
-          <image for="{{speedSprites}}" class="spr-img-s" src="{{$item}}"></image>
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
           <image class="spr-kmh" src="/common/sprites/s_kmh.png"></image>
         </div>
         <div class="spr-col">
-          <image for="{{distSprites}}" class="spr-img-d" src="{{$item}}"></image>
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
     </div>
@@ -71,7 +85,11 @@ const LAND_ARROWS = {
   ARRIVE: '/common/arrows_land/arrive.png'
 }
 
-function toSprites(text, prefix, allowed) {
+const D_H = { '0': 26, '1': 26, '2': 26, '3': 26, '4': 26, '5': 26, '6': 26, '7': 26, '8': 26, '9': 26, colon: 16, dash: 16, dot: 14, k: 26, m: 39 }
+const S_H = { '0': 20, '1': 20, '2': 20, '3': 20, '4': 20, '5': 20, '6': 20, '7': 20, '8': 20, '9': 20, dash: 14 }
+const C_H = { '0': 16, '1': 16, '2': 16, '3': 16, '4': 16, '5': 16, '6': 16, '7': 16, '8': 16, '9': 16, colon: 10, dash: 10 }
+
+function toSprites(text, prefix, w, hMap) {
   const out = []
   const s = String(text || '').toLowerCase()
   for (let i = 0; i < s.length; i++) {
@@ -84,31 +102,29 @@ function toSprites(text, prefix, allowed) {
     else if (ch === '-') key = 'dash'
     else if (ch === 'm') key = 'm'
     else if (ch === 'k') key = 'k'
-    if (key && allowed.indexOf(key) >= 0) {
-      out.push(`/common/sprites/${prefix}_${key}.png`)
+    if (key && hMap[key]) {
+      out.push({ src: `/common/sprites/${prefix}_${key}.png`, w: w, h: hMap[key] })
     }
   }
   return out
 }
-
-const D_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','dot','dash','m','k']
-const S_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','dash']
-const C_ALLOWED = ['0','1','2','3','4','5','6','7','8','9','colon','dash']
 
 export default {
   private: {
     clock: '--:--',
     speed: '0',
     distance: '-- m',
-    street: 'Menunggu HP...',
     arrowSrc: ARROWS.STRAIGHT,
     landArrowSrc: LAND_ARROWS.STRAIGHT,
-    status: 'Ready',
+    status: 'Standby',
+    isIdle: true,
     isPortrait: true,
     isLandscape: false,
-    distSprites: ['/common/sprites/d_dash.png', '/common/sprites/d_m.png'],
-    speedSprites: ['/common/sprites/s_0.png'],
-    clockSprites: ['/common/sprites/c_dash.png', '/common/sprites/c_colon.png', '/common/sprites/c_dash.png']
+    showPortrait: false,
+    showLandscape: false,
+    distSprites: toSprites('--m', 'd', 42, D_H),
+    speedSprites: toSprites('0', 's', 32, S_H),
+    clockSprites: toSprites('--:--', 'c', 22, C_H)
   },
   onInit() {
     this.updateClock()
@@ -125,22 +141,36 @@ export default {
       }
       if (!msg) return
 
+      if (msg.type === 'idle') {
+        this.isIdle = true
+        this.showPortrait = false
+        this.showLandscape = false
+        this.status = 'Standby'
+        return
+      }
+
       if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
         const land = (msg.orientation === 'landscape')
         this.isLandscape = land
         this.isPortrait = !land
+        if (!this.isIdle) {
+          this.showLandscape = land
+          this.showPortrait = !land
+        }
       }
 
       if (msg.type === 'nav' || msg.type === 'vec') {
+        this.isIdle = false
+        this.showLandscape = this.isLandscape
+        this.showPortrait = !this.isLandscape
         if (msg.speed !== undefined) {
           this.speed = String(msg.speed)
-          this.speedSprites = toSprites(this.speed, 's', S_ALLOWED)
+          this.speedSprites = toSprites(this.speed, 's', 32, S_H)
         }
         if (msg.distance) {
           this.distance = msg.distance
-          this.distSprites = toSprites(this.distance, 'd', D_ALLOWED)
+          this.distSprites = toSprites(this.distance, 'd', 42, D_H)
         }
-        if (msg.street) this.street = msg.street
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
@@ -152,7 +182,9 @@ export default {
       }
     }
     conn.onopen = () => {
-      this.status = 'Connected'
+      if (this.status !== 'Live') {
+        this.status = 'Connected'
+      }
     }
     conn.onclose = () => {
       if (this.status !== 'Live') {
@@ -179,7 +211,7 @@ export default {
     const hh = String(d.getHours()).padStart(2, '0')
     const mm = String(d.getMinutes()).padStart(2, '0')
     this.clock = `${hh}:${mm}`
-    this.clockSprites = toSprites(this.clock, 'c', C_ALLOWED)
+    this.clockSprites = toSprites(this.clock, 'c', 22, C_H)
   }
 }
 </script>
@@ -189,6 +221,62 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #09090b;
+}
+.idle-wrap {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.idle-logo-wrap {
+  width: 84px;
+  height: 84px;
+  border-radius: 42px;
+  background-color: #18181b;
+  align-items: center;
+  justify-content: center;
+}
+.idle-logo {
+  width: 60px;
+  height: 60px;
+}
+.idle-clock {
+  color: #ffffff;
+  font-size: 46px;
+  font-weight: bold;
+  text-align: center;
+  margin-top: 26px;
+}
+.idle-title {
+  color: #e4e4e7;
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+  margin-top: 10px;
+}
+.idle-sub {
+  color: #a1a1aa;
+  font-size: 14px;
+  text-align: center;
+  margin-top: 4px;
+}
+.idle-pill {
+  height: 30px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 15px;
+  background-color: #18181b;
+  align-items: center;
+  justify-content: center;
+  margin-top: 28px;
+}
+.idle-status {
+  color: #5eead4;
+  font-size: 12px;
+  text-align: center;
 }
 .portrait-wrap {
   width: 192px;
@@ -231,9 +319,9 @@ export default {
   height: 112px;
 }
 .speed-pill {
-  width: 152px;
-  height: 64px;
-  border-radius: 32px;
+  width: 176px;
+  height: 68px;
+  border-radius: 34px;
   background-color: #0f766e;
   flex-direction: row;
   align-items: center;
@@ -244,9 +332,15 @@ export default {
   font-size: 38px;
   font-weight: bold;
 }
+.unit-gap {
+  width: 10px;
+  height: 1px;
+}
 .unit {
   color: #ccfbf1;
-  font-size: 14px;
+  font-size: 20px;
+  font-weight: bold;
+  margin-top: 6px;
 }
 .bottom-card {
   width: 192px;
@@ -278,29 +372,28 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  padding-bottom: 8px;
 }
 .land-top {
-  width: 176px;
-  height: 176px;
+  width: 192px;
+  height: 196px;
+  padding-top: 18px;
   align-items: center;
   justify-content: center;
 }
 .land-arrow {
-  width: 136px;
-  height: 136px;
+  width: 120px;
+  height: 120px;
 }
 .land-card {
-  width: 176px;
-  height: 290px;
-  border-radius: 28px;
+  width: 192px;
+  height: 294px;
+  border-radius: 30px;
   background-color: #18181b;
   flex-direction: row;
   align-items: center;
   justify-content: space-around;
-  padding-left: 8px;
-  padding-right: 8px;
+  padding-left: 12px;
+  padding-right: 16px;
 }
 .spr-col {
   flex-direction: column;
@@ -308,20 +401,20 @@ export default {
   justify-content: center;
 }
 .spr-img-d {
-  width: 48px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
 }
 .spr-img-s {
-  width: 32px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
 }
 .spr-kmh {
-  width: 22px;
-  height: 46px;
-  margin-top: 4px;
+  width: 24px;
+  height: 54px;
+  margin-top: 6px;
 }
 .spr-img-c {
   width: 20px;
-  height: 16px;
+  height: 20px;
 }
 </style>

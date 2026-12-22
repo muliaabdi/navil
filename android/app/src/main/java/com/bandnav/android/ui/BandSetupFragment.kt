@@ -64,7 +64,7 @@ class BandSetupFragment : Fragment() {
                 savedKey?.let { add("Key ${it.take(4)}••••${it.takeLast(4)}") }
             }
             binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
-            binding.keyStatusText.text = "Tersimpan: ${parts.joinToString(" · ")}"
+            binding.keyStatusText.text = "Saved: ${parts.joinToString(" · ")}"
         }
     }
 
@@ -83,12 +83,12 @@ class BandSetupFragment : Fragment() {
                     val macPart = macDisplay?.let { " · MAC $it" }.orEmpty()
                     binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
                     binding.keyStatusText.text =
-                        "Tersimpan: ${info.deviceName} · Key ${info.preview}$macPart"
+                        "Saved: ${info.deviceName} · Key ${info.preview}$macPart"
                 }
                 .onFailure { err ->
                     validatedKeyHex = null
                     binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                    binding.keyStatusText.text = err.message ?: "Key tidak valid."
+                    binding.keyStatusText.text = err.message ?: "Invalid key."
                 }
         }
 
@@ -98,12 +98,12 @@ class BandSetupFragment : Fragment() {
             val mac = parsed?.macAddress ?: validatedMac ?: app.bleManager.lastConnectedAddress ?: app.preferences.macAddress
             if (keyHex == null) {
                 binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                binding.keyStatusText.text = "Paste authKey 32-hex dulu."
+                binding.keyStatusText.text = "Paste your 32-hex authKey first."
                 return@setOnClickListener
             }
             if (mac == null) {
                 binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                binding.keyStatusText.text = "MAC belum ada. Scan & pilih Mi Band 9 dulu (atau sertakan MAC)."
+                binding.keyStatusText.text = "No MAC address yet. Scan and select your Mi Band 9 first."
                 return@setOnClickListener
             }
             // Persist locally so subsequent rebuilds/restarts can Auth in 1 tap.
@@ -121,7 +121,7 @@ class BandSetupFragment : Fragment() {
             ble.disconnect()
             binding.authSppButton.isEnabled = false
             binding.keyStatusText.setTextColor(Color.rgb(26, 84, 235))
-            binding.keyStatusText.text = "Menjalankan Auth SPP ke $mac..."
+            binding.keyStatusText.text = "Authenticating SPP with $mac..."
 
             viewLifecycleOwner.lifecycleScope.launch {
                 val report = spp.connectAndAuth(
@@ -142,14 +142,11 @@ class BandSetupFragment : Fragment() {
             }
         }
 
-        binding.installRpkButton.setOnClickListener {
-            val prefs = app.preferences
-            if (!app.sppClient.isAuthenticated && (prefs.macAddress == null || prefs.authKeyHex == null)) {
-                binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-                binding.keyStatusText.text = "Jalankan Auth SPP dulu sebelum install RPK."
-                return@setOnClickListener
-            }
-            rpkPicker.launch(arrayOf("*/*"))
+        binding.installRpkButton.setOnClickListener { openRpkPicker() }
+        binding.summaryInstallRpkButton.setOnClickListener { openRpkPicker() }
+        binding.summaryDisconnectButton.setOnClickListener {
+            app.sppClient.close()
+            app.bleManager.logExternal("SPP released from Settings.")
         }
 
         binding.scanButton.setOnClickListener {
@@ -160,21 +157,48 @@ class BandSetupFragment : Fragment() {
             }
         }
 
-        binding.filterXiaomiSwitch.setOnCheckedChangeListener { _, isChecked ->
-            app.bleManager.setFilterXiaomiOnly(isChecked)
-        }
-
         binding.disconnectButton.setOnClickListener {
             app.bleManager.disconnect()
         }
     }
 
+    private fun openRpkPicker() {
+        val prefs = app.preferences
+        if (!app.sppClient.isAuthenticated && (prefs.macAddress == null || prefs.authKeyHex == null)) {
+            binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+            binding.keyStatusText.text = "Run Auth SPP first before installing RPK."
+            return
+        }
+        rpkPicker.launch(arrayOf("*/*"))
+    }
+
     private fun observeBle() {
         app.bleManager.refreshBluetoothState()
+        app.bleManager.setFilterXiaomiOnly(true)
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.bleManager.state.collect { state -> renderBleState(state) }
+                launch {
+                    app.bleManager.state.collect { state -> renderBleState(state) }
+                }
+                launch {
+                    app.sppClient.authState.collect { connected ->
+                        renderConnectionVisibility(connected)
+                    }
+                }
             }
+        }
+    }
+
+    private fun renderConnectionVisibility(connected: Boolean) {
+        val b = _binding ?: return
+        b.connectedSummaryCard.visibility = if (connected) View.VISIBLE else View.GONE
+        b.pairingKeyCard.visibility = if (connected) View.GONE else View.VISIBLE
+        b.bleScannerCard.visibility = if (connected) View.GONE else View.VISIBLE
+        if (connected) {
+            val name = app.preferences.deviceName ?: "Xiaomi Smart Band 9"
+            val mac = app.preferences.macAddress.orEmpty()
+            b.connectedSummaryTitle.text = "Connected · $name"
+            b.connectedSummarySub.text = if (mac.isNotEmpty()) mac else "Active SPP session"
         }
     }
 
@@ -185,7 +209,7 @@ class BandSetupFragment : Fragment() {
         binding.disconnectButton.visibility =
             if (state.connectedDeviceName != null) View.VISIBLE else View.GONE
         binding.deviceCountText.text =
-            "Menampilkan ${state.discoveredDevices.size} / ${state.totalDiscoveredCount} device"
+            "Showing ${state.discoveredDevices.size} / ${state.totalDiscoveredCount} devices"
 
         binding.servicesText.text = if (state.discoveredServices.isNotEmpty()) {
             "Services: ${state.discoveredServices.joinToString(", ")}"
@@ -208,12 +232,6 @@ class BandSetupFragment : Fragment() {
             }
             binding.deviceContainer.addView(btn)
         }
-
-        binding.logText.text = if (state.logs.isEmpty()) {
-            "Belum ada log."
-        } else {
-            state.logs.joinToString("\n")
-        }
     }
 
     private fun installSelectedRpk(uri: Uri) {
@@ -222,7 +240,7 @@ class BandSetupFragment : Fragment() {
         }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
             binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-            binding.keyStatusText.text = "Gagal membaca file RPK."
+            binding.keyStatusText.text = "Failed to read RPK file."
             return
         }
         val ble = app.bleManager

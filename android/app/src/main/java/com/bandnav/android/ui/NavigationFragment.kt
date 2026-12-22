@@ -89,9 +89,18 @@ class NavigationFragment : Fragment() {
         }
         binding.stopButton.setOnClickListener {
             app.navigationRepository.stopNavigation()
-            // Release SPP so Mi Fitness automatically reconnects after the trip.
-            app.sppClient.close()
-            app.bleManager.logExternal("SPP dilepas — Mi Fitness dapat tersambung kembali.")
+            val spp = app.sppClient
+            val ble = app.bleManager
+            if (spp.isAuthenticated) {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    spp.sendNavIdle { msg -> ble.logExternal(msg) }
+                    spp.close()
+                    ble.logExternal("SPP released so Mi Fitness can reconnect.")
+                }
+            } else {
+                spp.close()
+                ble.logExternal("SPP released so Mi Fitness can reconnect.")
+            }
         }
         binding.bandPill.setOnClickListener {
             val spp = app.sppClient
@@ -99,7 +108,7 @@ class NavigationFragment : Fragment() {
             val ble = app.bleManager
             if (spp.isAuthenticated && !app.navigationRepository.state.value.isNavigating) {
                 spp.close()
-                ble.logExternal("SPP dilepas manual untuk Mi Fitness.")
+                ble.logExternal("SPP released manually for Mi Fitness.")
                 return@setOnClickListener
             }
             viewLifecycleOwner.lifecycleScope.launch {
@@ -135,7 +144,7 @@ class NavigationFragment : Fragment() {
                 }
                 launch {
                     navRepo.isSimulating.collect { active ->
-                        _binding?.simulateButton?.text = if (active) "Stop Sim" else "Simulasi"
+                        _binding?.simulateButton?.text = if (active) "Stop Sim" else "Simulate"
                     }
                 }
                 launch {
@@ -235,7 +244,7 @@ class NavigationFragment : Fragment() {
         fun renderNow() {
             val s = navRepo.state.value
             val center = s.location ?: GeoCoord(-6.2088, 106.8456)
-            sheetBinding.bandPreviewMeta.text = "Memuat peta OSM..."
+            sheetBinding.bandPreviewMeta.text = "Loading OSM map..."
             viewLifecycleOwner.lifecycleScope.launch {
                 val frame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val mapBg = MapFrameRenderer.renderMapBackgroundOnly(

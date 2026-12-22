@@ -129,6 +129,15 @@ class MiBandSppClient(context: Context) {
         streamer.sendFrame(keys, packageName, fp, jpegBytes, onLog)
     }
 
+    suspend fun sendNavIdle(
+        packageName: String = "com.bandnav.band",
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
+            ?: return@withContext AuthReport(false, "Belum auth.")
+        streamer.sendIdle(keys, packageName, fp, onLog)
+    }
+
     suspend fun fetchInstalledRpks(onLog: (String) -> Unit): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         if (!isAuthenticated) return@withContext emptyList()
         sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
@@ -161,7 +170,17 @@ class MiBandSppClient(context: Context) {
         val keys = sessionKeys ?: return@withContext AuthReport(false, "Belum auth SPP.")
         isInstallingRpk = true
         try {
-            installer.install(keys, packageId, rpkBytes, onLog)
+            installer.install(
+                keys = keys,
+                packageId = packageId,
+                rpkBytes = rpkBytes,
+                getFingerprint = { appFingerprints[packageId] },
+                onOldRemoved = {
+                    appFingerprints.remove(packageId)
+                    appDisplayNames.remove(packageId)
+                },
+                onLog = onLog
+            )
         } finally {
             isInstallingRpk = false
         }

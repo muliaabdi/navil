@@ -22,13 +22,13 @@ struct ContentView: View {
             NavigationTabView()
                 .tag(NavilTab.navigation)
                 .tabItem {
-                    Label("Navigasi", systemImage: "map.fill")
+                    Label("Navigate", systemImage: "map.fill")
                 }
 
             BandSetupTabView()
                 .tag(NavilTab.settings)
                 .tabItem {
-                    Label("Pengaturan", systemImage: "gearshape.fill")
+                    Label("Settings", systemImage: "gearshape.fill")
                 }
         }
         .tint(Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255))

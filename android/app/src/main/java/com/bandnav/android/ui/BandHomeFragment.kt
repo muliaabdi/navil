@@ -24,6 +24,7 @@ import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentBandHomeBinding
 import com.bandnav.android.model.TurnManeuver
 import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.GoogleMapsNotificationListener
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -54,6 +55,7 @@ class BandHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.hudNoRouteSwitch.isChecked = app.preferences.hudWithoutRoute
+        binding.googleMapsSwitch.isChecked = app.preferences.googleMapsBridge
         updateOrientationPills(app.preferences.bandOrientation)
         setupListeners()
         observeState()
@@ -67,11 +69,11 @@ class BandHomeFragment : Fragment() {
             val prefs = app.preferences
             if (spp.isAuthenticated) {
                 spp.close()
-                showStatus("Koneksi SPP dilepas.", isError = false)
+                showStatus("SPP connection released.", isError = false)
                 return@setOnClickListener
             }
             if (prefs.macAddress == null || prefs.authKeyHex == null) {
-                showStatus("Atur MAC & authKey di tab Pengaturan dulu.", isError = true)
+                showStatus("Set MAC & authKey in Settings first.", isError = true)
                 (activity as? MainActivity)?.openTab(R.id.menu_band)
                 return@setOnClickListener
             }
@@ -87,6 +89,22 @@ class BandHomeFragment : Fragment() {
 
         binding.hudNoRouteSwitch.setOnCheckedChangeListener { _, checked ->
             app.preferences.hudWithoutRoute = checked
+        }
+
+        binding.googleMapsSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked && !GoogleMapsNotificationListener.isEnabled(requireContext())) {
+                binding.googleMapsSwitch.isChecked = false
+                app.preferences.googleMapsBridge = false
+                showStatus("Enable Notification Access for Navil in Android Settings.", isError = true)
+                GoogleMapsNotificationListener.openSettings(requireContext())
+                return@setOnCheckedChangeListener
+            }
+            app.preferences.googleMapsBridge = checked
+            showStatus(
+                if (checked) "Google Maps Mode enabled. Start navigation in Google Maps."
+                else "Google Maps Mode disabled.",
+                isError = false
+            )
         }
 
         binding.orientPortraitPill.setOnClickListener {
@@ -111,14 +129,14 @@ class BandHomeFragment : Fragment() {
 
         binding.howToConnectRow.setOnClickListener {
             AlertDialog.Builder(requireContext())
-                .setTitle("Cara connect Mi Band 9")
+                .setTitle("How to connect Mi Band 9")
                 .setMessage(
-                    "1. Pastikan Mi Fitness tidak berjalan di background.\n" +
-                        "2. Buka tab Pengaturan, tempel authKey 32-hex lalu Validasi.\n" +
-                        "3. Ketuk Scan BLE dan pilih Xiaomi Smart Band 9.\n" +
-                        "4. Ketuk Connect di halaman ini, lalu Install / Update Navil RPK."
+                    "1. Make sure Mi Fitness is not running in the background.\n" +
+                        "2. Open Settings, paste your 32-hex authKey, and tap Validate.\n" +
+                        "3. Tap Scan Mi Band 9 and select your band.\n" +
+                        "4. Tap Connect here, then install the latest Navil RPK."
                 )
-                .setPositiveButton("Tutup", null)
+                .setPositiveButton("Close", null)
                 .show()
         }
     }
@@ -137,7 +155,7 @@ class BandHomeFragment : Fragment() {
                 spp.sendNavVector(
                     speedKmh = nav.speedKmh,
                     distance = step?.formattedDistance() ?: "-- m",
-                    street = step?.streetName ?: "Menunggu HP...",
+                    street = step?.streetName ?: "Waiting for phone...",
                     maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
                     points = emptyList(),
                     vibrate = false,
@@ -150,8 +168,8 @@ class BandHomeFragment : Fragment() {
 
     private fun updateOrientationPills(orientation: String) {
         val ctx = context ?: return
-        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
         val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
+        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
         binding.orientPortraitPill.setBackgroundResource(
             if (!isLandscape) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
         )
@@ -186,6 +204,28 @@ class BandHomeFragment : Fragment() {
                         renderBandPreview()
                     }
                 }
+                launch {
+                    app.bleManager.state.collect { bleState ->
+                        val lines = bleState.logs.take(5)
+                        _binding?.recentLogText?.text = if (lines.isEmpty()) {
+                            "No activity yet."
+                        } else {
+                            lines.joinToString("\n")
+                        }
+                    }
+                }
+                launch {
+                    app.externalNavState.collect { ext ->
+                        if (app.preferences.googleMapsBridge) {
+                            _binding?.googleMapsSubText?.text = if (ext.active) {
+                                "Active: ${ext.distance} · ${ext.maneuver.label}"
+                            } else {
+                                "Waiting for Google Maps navigation..."
+                            }
+                        }
+                        renderBandPreview()
+                    }
+                }
             }
         }
     }
@@ -194,9 +234,9 @@ class BandHomeFragment : Fragment() {
         val ctx = context ?: return
         binding.deviceNameText.text = savedName ?: "Xiaomi Smart Band 9"
         binding.deviceSubText.text = when {
-            snap.authenticated && savedMac != null -> "Terhubung · $savedMac"
-            savedMac != null -> "Tersimpan · $savedMac"
-            else -> "Perangkat belum diatur"
+            snap.authenticated && savedMac != null -> "Connected · $savedMac"
+            savedMac != null -> "Saved · $savedMac"
+            else -> "No device configured"
         }
 
         val teal = ContextCompat.getColor(ctx, R.color.navil_teal)
@@ -206,13 +246,13 @@ class BandHomeFragment : Fragment() {
         val surfaceMuted = ContextCompat.getColor(ctx, R.color.navil_surface_muted)
 
         if (snap.authenticated) {
-            binding.statusPill.text = "Terhubung"
+            binding.statusPill.text = "Connected"
             binding.statusPill.setTextColor(teal)
-            binding.connectButton.text = "Putus"
+            binding.connectButton.text = "Disconnect"
             binding.connectButton.setBackgroundColor(surfaceMuted)
             binding.connectButton.setTextColor(ink)
         } else {
-            binding.statusPill.text = if (snap.status == "Connecting...") "Menghubung..." else "Terputus"
+            binding.statusPill.text = if (snap.status == "Connecting...") "Connecting..." else "Disconnected"
             binding.statusPill.setTextColor(muted)
             binding.connectButton.text = "Connect"
             binding.connectButton.setBackgroundColor(teal)
@@ -221,20 +261,21 @@ class BandHomeFragment : Fragment() {
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
         binding.appsValueText.text = snap.apps?.toString() ?: "-"
-        binding.versionValueText.text = snap.firmware ?: "Navil 0.9.9"
+        binding.versionValueText.text = snap.firmware ?: "0.9.23"
     }
 
     private fun renderBandPreview() {
         val b = _binding ?: return
         val nav = app.navigationRepository.state.value
+        val ext = app.externalNavState.value
+        val useExt = app.preferences.googleMapsBridge && ext.active
         val step = nav.currentStep
         val connected = app.sppClient.isAuthenticated
 
-        val distanceText = step?.formattedDistance() ?: "-- m"
-        val streetText = step?.streetName ?: "Menunggu HP..."
+        val distanceText = if (useExt) ext.distance else (step?.formattedDistance() ?: "-- m")
         val speedText = "${nav.speedKmh} km/h"
-        val statusText = if (nav.isNavigating) "Live" else if (connected) "Connected" else "Ready"
-        val maneuver = step?.maneuver ?: TurnManeuver.STRAIGHT
+        val statusText = if (useExt) "GMaps" else if (nav.isNavigating) "Live" else if (connected) "Connected" else "Ready"
+        val maneuver = if (useExt) ext.maneuver else (step?.maneuver ?: TurnManeuver.STRAIGHT)
         val clockText = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
         val w = 192
@@ -283,23 +324,23 @@ class BandHomeFragment : Fragment() {
             canvas.translate(w.toFloat(), 0f)
             canvas.rotate(90f)
 
-            drawArrow(canvas, 96f, 96f, 48f, maneuver)
+            drawArrow(canvas, 108f, 96f, 44f, maneuver)
 
             fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(192f, 10f, 480f, 182f), 28f, 28f, fill)
+            canvas.drawRoundRect(RectF(202f, 10f, 480f, 182f), 28f, 28f, fill)
 
             textPaint.color = Color.WHITE
             textPaint.textSize = 44f
-            canvas.drawText(distanceText, 336f, 78f, textPaint)
+            canvas.drawText(distanceText, 341f, 78f, textPaint)
 
             textPaint.color = Color.rgb(94, 234, 212)
             textPaint.textSize = 26f
-            canvas.drawText(speedText, 336f, 124f, textPaint)
+            canvas.drawText(speedText, 341f, 124f, textPaint)
 
             textPaint.color = Color.rgb(161, 161, 170)
             textPaint.typeface = Typeface.DEFAULT
             textPaint.textSize = 18f
-            canvas.drawText(clockText, 336f, 158f, textPaint)
+            canvas.drawText(clockText, 341f, 158f, textPaint)
 
             canvas.restore()
         }
@@ -396,21 +437,21 @@ class BandHomeFragment : Fragment() {
             requireContext().contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
-            showStatus("Gagal membaca file RPK.", isError = true)
+            showStatus("Failed to read RPK file.", isError = true)
             return
         }
         val ble = app.bleManager
         val spp = app.sppClient
         val prefs = app.preferences
         binding.installRpkRow.isEnabled = false
-        binding.installRpkText.text = "Memasang RPK..."
+        binding.installRpkText.text = "Installing RPK..."
         viewLifecycleOwner.lifecycleScope.launch {
             val conn = spp.ensureConnected(prefs, forceFresh = true) { msg -> ble.logExternal(msg) }
             if (!conn.authenticated) {
                 ble.logExternal(conn.details)
                 _binding?.let { b ->
                     b.installRpkRow.isEnabled = true
-                    b.installRpkText.text = "Install / Update Navil RPK"
+                    b.installRpkText.text = "Install / Update RPK"
                 }
                 showStatus(conn.details, isError = true)
                 return@launch
@@ -423,7 +464,7 @@ class BandHomeFragment : Fragment() {
             ble.logExternal(report.details)
             _binding?.let { b ->
                 b.installRpkRow.isEnabled = true
-                b.installRpkText.text = "Install / Update Navil RPK"
+                b.installRpkText.text = "Install / Update RPK"
             }
             showStatus(report.details, isError = !report.authenticated)
         }

@@ -15,6 +15,8 @@ internal class MiBandRpkInstaller(
         keys: MiWearProtocol.SessionKeys,
         packageId: String,
         rpkBytes: ByteArray,
+        getFingerprint: () -> ByteArray? = { null },
+        onOldRemoved: (() -> Unit)? = null,
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         if (rpkBytes.isEmpty()) {
@@ -25,6 +27,17 @@ internal class MiBandRpkInstaller(
         return try {
             onLog("RPK: pre-warm list (${rpkBytes.size}B, pkg=$packageId)...")
             probe(20, 0, "RpkList", onLog)
+
+            // Mi Band 9 FW 2.3.98 ignores in-place overwrites; remove the old RPK first.
+            val oldFp = getFingerprint()
+            if (oldFp != null) {
+                stage = "remove_old"
+                onLog("RPK: menghapus versi lama ($packageId) agar tidak pakai cache...")
+                transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyRemoveApp(packageId, oldFp))
+                Thread.sleep(1_500)
+                onOldRemoved?.invoke()
+                probe(20, 0, "RpkAfterRemove", onLog)
+            }
 
             stage = "install_req"
             val (blob, md5) = MiWearProtocol.buildMassBlob(rpkBytes, dataType = 64)

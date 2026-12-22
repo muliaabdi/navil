@@ -70,7 +70,7 @@ class NavilForegroundService : Service() {
         private const val CHANNEL_ID = "navil_navigation"
         private const val NOTIFICATION_ID = 1001
         private const val EXTRA_TEXT = "extra_text"
-        private const val DEFAULT_TEXT = "Navigasi aktif ke Mi Band 9"
+        private const val DEFAULT_TEXT = "Navigation active on Mi Band 9"
 
         fun start(context: Context, text: String = DEFAULT_TEXT) {
             val intent = Intent(context, NavilForegroundService::class.java).apply {
@@ -98,10 +98,10 @@ class NavilForegroundService : Service() {
             if (nm.getNotificationChannel(CHANNEL_ID) != null) return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Navil Navigasi",
+                "Navil Navigation",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Menjaga GPS dan koneksi Mi Band 9 tetap aktif saat layar mati."
+                description = "Keeps GPS and Mi Band 9 updates active while the screen is off."
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)

@@ -45,7 +45,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         case .notDetermined:
             locationManager.requestWhenInUseAuthorization()
         case .denied, .restricted:
-            errorMessage = "Izin lokasi ditolak. Aktifkan di Pengaturan -> Navil -> Lokasi."
+            errorMessage = "Location permission denied. Enable it in Settings > Navil > Location."
         @unknown default:
             locationManager.requestWhenInUseAuthorization()
         }
@@ -55,6 +55,15 @@ final class NavigationEngine: NSObject, ObservableObject {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             searchResults = []
+            return
+        }
+
+        // Direct support for pasting a Google Maps link or raw coordinates ("lat, lng").
+        if let coord = await resolveCoordinate(from: trimmed) {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+            item.name = String(format: "%.5f, %.5f", coord.latitude, coord.longitude)
+            searchResults = []
+            await calculateRoute(to: item)
             return
         }
 
@@ -73,13 +82,54 @@ final class NavigationEngine: NSObject, ObservableObject {
             searchResults = Array(response.mapItems.prefix(8))
             errorMessage = nil
         } catch {
-            errorMessage = "Pencarian gagal: \(error.localizedDescription)"
+            errorMessage = "Search failed: \(error.localizedDescription)"
         }
+    }
+
+    private func resolveCoordinate(from input: String) async -> CLLocationCoordinate2D? {
+        if let direct = Self.extractCoordinate(from: input) {
+            return direct
+        }
+        guard input.lowercased().hasPrefix("http"), let url = URL(string: input) else {
+            return nil
+        }
+        // Follow short Google Maps links (maps.app.goo.gl / goo.gl/maps) to read final @lat,lng URL.
+        var req = URLRequest(url: url)
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 6
+        if let (_, resp) = try? await URLSession.shared.data(for: req),
+           let finalURL = resp.url?.absoluteString {
+            return Self.extractCoordinate(from: finalURL)
+        }
+        return nil
+    }
+
+    private static func extractCoordinate(from text: String) -> CLLocationCoordinate2D? {
+        let patterns = [
+            #"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)"#,
+            #"@(-?\d+\.\d+),(-?\d+\.\d+)"#,
+            #"[?&](?:q|ll|destination)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)"#,
+            #"^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let r1 = Range(match.range(at: 1), in: text),
+                  let r2 = Range(match.range(at: 2), in: text),
+                  let lat = Double(text[r1]),
+                  let lng = Double(text[r2]),
+                  (-90...90).contains(lat),
+                  (-180...180).contains(lng) else {
+                continue
+            }
+            return CLLocationCoordinate2D(latitude: lat, longitude: lng)
+        }
+        return nil
     }
 
     func calculateRoute(to destination: MKMapItem) async {
         guard let origin = (userLocation ?? locationManager.location)?.coordinate else {
-            errorMessage = "Lokasi GPS belum tersedia. Pastikan izin lokasi aktif."
+            errorMessage = "GPS location unavailable. Enable location permission."
             return
         }
 
@@ -91,7 +141,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         do {
             let response = try await MKDirections(request: request).calculate()
             guard let route = response.routes.first else {
-                errorMessage = "Rute tidak ditemukan."
+                errorMessage = "No route found."
                 return
             }
             activeRoute = route
@@ -101,7 +151,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             errorMessage = nil
             updateCurrentStep()
         } catch {
-            errorMessage = "Gagal hitung rute: \(error.localizedDescription)"
+            errorMessage = "Route calculation failed: \(error.localizedDescription)"
         }
     }
 
@@ -211,7 +261,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
                 return
             case .denied:
                 Task { @MainActor in
-                    errorMessage = "Izin lokasi ditolak. Aktifkan di Pengaturan -> Navil -> Lokasi."
+                    errorMessage = "Location permission denied. Enable it in Settings > Navil > Location."
                 }
                 return
             default:

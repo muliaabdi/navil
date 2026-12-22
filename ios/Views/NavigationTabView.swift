@@ -5,6 +5,7 @@ struct NavigationTabView: View {
     @EnvironmentObject private var navEngine: NavigationEngine
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
+    @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @State private var query: String = ""
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var bandFrameImage: UIImage?
@@ -40,7 +41,7 @@ struct NavigationTabView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Cari tujuan...", text: $query)
+                    TextField("Search or paste Google Maps link...", text: $query)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.search)
                         .onSubmit {
@@ -205,7 +206,8 @@ struct NavigationTabView: View {
             street: street,
             maneuver: maneuver,
             points: pts,
-            vibrate: vibrate
+            vibrate: vibrate,
+            orientation: bandOrientation
         )
     }
 
@@ -227,6 +229,7 @@ struct NavigationTabView: View {
         streamTask?.cancel()
         streamTask = nil
         lastVibrateStreet = nil
+        bleManager.sendNavIdle()
     }
 
     private func refreshBandFrame() async {

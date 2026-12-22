@@ -2,6 +2,7 @@ package com.bandnav.android
 
 import android.app.Application
 import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.ExternalNavState
 import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
@@ -10,12 +11,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 
 class BandNavApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var lastVibrateStreet: String? = null
+    private var lastExternalVibrateKey: String? = null
+    private val _externalNavState = MutableStateFlow(ExternalNavState())
+    val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
+
+    fun updateExternalNav(state: ExternalNavState) {
+        _externalNavState.value = state
+        if (state.active) {
+            bleManager.logExternal("GMaps: ${state.distance} · ${state.maneuver.label}")
+        }
+    }
 
     lateinit var preferences: BandPreferences
         private set
@@ -45,16 +59,23 @@ class BandNavApplication : Application() {
      */
     private fun startAppScopedBandStream() {
         var serviceRunning = false
+        var wasStreaming = false
         appScope.launch {
             while (true) {
                 val state = navigationRepository.state.value
                 val step = state.currentStep
+                val ext = _externalNavState.value
+                val useGoogleMaps = preferences.googleMapsBridge && ext.active
                 val hudNoRoute = preferences.hudWithoutRoute && state.location != null && sppClient.isAuthenticated
                 val shouldStreamNav = state.isNavigating && step != null
-                val keepAlive = shouldStreamNav || hudNoRoute
+                val keepAlive = useGoogleMaps || shouldStreamNav || hudNoRoute
 
                 if (keepAlive && !serviceRunning) {
-                    val label = step?.let { "${it.formattedDistance()} · ${it.streetName}" } ?: "Mode bebas aktif"
+                    val label = when {
+                        useGoogleMaps -> "GMaps · ${ext.distance}"
+                        step != null -> "${step.formattedDistance()} · ${step.streetName}"
+                        else -> "Free ride mode active"
+                    }
                     NavilForegroundService.start(this@BandNavApplication, label)
                     serviceRunning = true
                 } else if (!keepAlive && serviceRunning) {
@@ -67,7 +88,31 @@ class BandNavApplication : Application() {
                     continue
                 }
 
-                if (shouldStreamNav) {
+                if (useGoogleMaps) {
+                    if (!sppClient.isAuthenticated && preferences.macAddress != null && preferences.authKeyHex != null) {
+                        sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
+                    }
+                    if (sppClient.isAuthenticated) {
+                        val vibKey = "${ext.maneuver.name}_${ext.distance}"
+                        val isClose = ext.distance.endsWith(" m") && (ext.distance.substringBefore(' ').toDoubleOrNull() ?: 999.0) <= 50.0
+                        val shouldVibrate = isClose && lastExternalVibrateKey != vibKey
+                        if (shouldVibrate) lastExternalVibrateKey = vibKey
+                        sppClient.sendNavVector(
+                            speedKmh = state.speedKmh,
+                            distance = ext.distance,
+                            street = "",
+                            maneuver = ext.maneuver.name,
+                            points = emptyList(),
+                            vibrate = shouldVibrate,
+                            orientation = preferences.bandOrientation,
+                            onLog = { msg -> bleManager.logExternal(msg) }
+                        )
+                        if (serviceRunning) {
+                            NavilForegroundService.updateText(this@BandNavApplication, "GMaps · ${ext.distance}")
+                        }
+                        wasStreaming = true
+                    }
+                } else if (shouldStreamNav) {
                     if (!sppClient.isAuthenticated && preferences.macAddress != null && preferences.authKeyHex != null) {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
@@ -90,20 +135,27 @@ class BandNavApplication : Application() {
                                 "${step.formattedDistance()} · ${step.streetName}"
                             )
                         }
+                        wasStreaming = true
                     }
                 } else if (hudNoRoute) {
                     sppClient.sendNavVector(
                         speedKmh = state.speedKmh,
                         distance = "${state.speedKmh} km/h",
-                        street = "Mode bebas",
+                        street = "Free ride",
                         maneuver = "STRAIGHT",
                         points = emptyList(),
                         vibrate = false,
                         orientation = preferences.bandOrientation,
                         onLog = { msg -> bleManager.logExternal(msg) }
                     )
+                    wasStreaming = true
                 } else {
+                    if (wasStreaming && sppClient.isAuthenticated) {
+                        sppClient.sendNavIdle { msg -> bleManager.logExternal(msg) }
+                    }
+                    wasStreaming = false
                     lastVibrateStreet = null
+                    lastExternalVibrateKey = null
                 }
 
                 delay(1_500L)

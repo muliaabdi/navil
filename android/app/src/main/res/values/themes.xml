@@ -16,6 +16,10 @@
 
     <style name="ShapeAppearance.Navil.BandScreen" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">39dp</item>
+        <item name="cornerSize">46dp</item>
+    </style>
+
+    <style name="Widget.Navil.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/navil_teal_soft</item>
     </style>
 </resources>

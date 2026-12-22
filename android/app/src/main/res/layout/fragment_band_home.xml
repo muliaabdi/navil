@@ -10,7 +10,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingHorizontal="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="10dp">
 
         <!-- Header -->
         <LinearLayout
@@ -32,7 +34,7 @@
                 android:layout_weight="1"
                 android:text="Navil"
                 android:textColor="@color/navil_ink"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -41,10 +43,10 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_home_tile"
                 android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp"
-                android:text="Terputus"
+                android:paddingVertical="5dp"
+                android:text="Disconnected"
                 android:textColor="@color/navil_muted"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -52,7 +54,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -68,141 +70,193 @@
                     android:layout_height="wrap_content"
                     android:text="Xiaomi Smart Band 9"
                     android:textColor="@color/navil_ink"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/deviceSubText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Perangkat belum diatur"
+                    android:text="No device configured"
                     android:textColor="@color/navil_muted"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/connectButton"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="38dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:paddingHorizontal="20dp"
+                android:paddingHorizontal="18dp"
                 android:text="Connect"
                 android:textAllCaps="false"
                 android:textColor="@color/navil_surface"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold"
                 app:backgroundTint="@color/navil_teal"
-                app:cornerRadius="22dp"
+                app:cornerRadius="19dp"
                 app:elevation="0dp" />
         </LinearLayout>
 
-        <!-- HUD without route toggle -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_home_tile"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="HUD tanpa rute"
-                    android:textColor="@color/navil_ink"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Tampilkan kecepatan dan peta saat berkendara"
-                    android:textColor="@color/navil_muted"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/hudNoRouteSwitch"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:thumbTint="@color/navil_surface"
-                app:trackTint="@color/navil_teal" />
-        </LinearLayout>
-
-        <!-- Band orientation toggle -->
+        <!-- Compact control toggles card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_home_tile"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="10dp">
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="4dp">
 
-            <TextView
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Orientasi band"
-                android:textColor="@color/navil_ink"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
 
-            <TextView
-                android:id="@+id/orientPortraitPill"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="@drawable/bg_pill_teal"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="Potret"
-                android:textColor="@android:color/white"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/orientLandscapePill"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_pill_outline"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="Lanskap"
-                android:textColor="@color/navil_ink"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="HUD without route"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Speed &amp; heading without active route"
+                        android:textColor="@color/navil_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/hudNoRouteSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    app:thumbTint="@color/navil_surface"
+                    app:trackTint="@color/navil_teal" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/navil_border" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Google Maps Mode"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/googleMapsSubText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Read distance &amp; turns from GMaps notifications"
+                        android:textColor="@color/navil_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/googleMapsSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    app:thumbTint="@color/navil_surface"
+                    app:trackTint="@color/navil_teal" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/navil_border" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Band orientation"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/orientPortraitPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_pill_teal"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="64dp"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:text="Portrait"
+                    android:textColor="@android:color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/orientLandscapePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_outline"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="70dp"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:text="Landscape"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Split: live pill preview (left) + 2x2 real-data tiles (right) -->
+        <!-- Split: live pill preview + 2x2 real-data tiles -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="10dp"
             android:baselineAligned="false"
             android:orientation="horizontal">
 
-            <!-- Pill-shaped Mi Band 9 mockup -->
             <FrameLayout
                 android:id="@+id/bandPreviewContainer"
-                android:layout_width="116dp"
-                android:layout_height="268dp"
+                android:layout_width="136dp"
+                android:layout_height="324dp"
                 android:background="@drawable/bg_band_bezel"
                 android:padding="5dp">
 
@@ -215,15 +269,13 @@
                     app:shapeAppearanceOverlay="@style/ShapeAppearance.Navil.BandScreen" />
             </FrameLayout>
 
-            <!-- 2x2 info tiles -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="268dp"
-                android:layout_marginStart="12dp"
+                android:layout_height="324dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <!-- Row 1 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
@@ -237,7 +289,7 @@
                         android:layout_weight="1"
                         android:background="@drawable/bg_home_tile"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:padding="13dp">
 
                         <ImageView
                             android:layout_width="34dp"
@@ -256,7 +308,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Baterai"
+                            android:text="Battery"
                             android:textColor="@color/navil_muted"
                             android:textSize="12sp" />
 
@@ -267,7 +319,7 @@
                             android:layout_marginTop="2dp"
                             android:text="-"
                             android:textColor="@color/navil_ink"
-                            android:textSize="18sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -275,11 +327,11 @@
                         android:id="@+id/tilePreview"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_home_tile"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:padding="13dp">
 
                         <ImageView
                             android:layout_width="34dp"
@@ -298,7 +350,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Layar"
+                            android:text="Display"
                             android:textColor="@color/navil_muted"
                             android:textSize="12sp" />
 
@@ -308,16 +360,15 @@
                             android:layout_marginTop="2dp"
                             android:text="192x490"
                             android:textColor="@color/navil_ink"
-                            android:textSize="15sp"
+                            android:textSize="18sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Row 2 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:layout_weight="1"
                     android:baselineAligned="false"
                     android:orientation="horizontal">
@@ -328,7 +379,7 @@
                         android:layout_weight="1"
                         android:background="@drawable/bg_home_tile"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:padding="13dp">
 
                         <ImageView
                             android:layout_width="34dp"
@@ -347,7 +398,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Aplikasi"
+                            android:text="Apps"
                             android:textColor="@color/navil_muted"
                             android:textSize="12sp" />
 
@@ -358,24 +409,24 @@
                             android:layout_marginTop="2dp"
                             android:text="-"
                             android:textColor="@color/navil_ink"
-                            android:textSize="18sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_home_tile"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:padding="13dp">
 
                         <ImageView
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:background="@drawable/bg_icon_circle_muted"
-                            android:contentDescription="Versi"
+                            android:contentDescription="Firmware"
                             android:padding="8dp"
                             android:src="@android:drawable/ic_menu_info_details"
                             app:tint="@color/navil_ink" />
@@ -388,7 +439,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Versi"
+                            android:text="Firmware"
                             android:textColor="@color/navil_muted"
                             android:textSize="12sp" />
 
@@ -397,93 +448,122 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Navil 0.8.2"
+                            android:text="0.9.23"
                             android:textColor="@color/navil_ink"
-                            android:textSize="14sp"
+                            android:textSize="18sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Action rows -->
+        <!-- Side-by-side compact action rows -->
         <LinearLayout
-            android:id="@+id/installRpkRow"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_home_action"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="Install RPK"
-                android:src="@android:drawable/stat_sys_upload"
-                app:tint="@color/navil_teal" />
-
-            <TextView
-                android:id="@+id/installRpkText"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:text="Install / Update Navil RPK"
-                android:textColor="@color/navil_teal"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/howToConnectRow"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_home_action"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="Cara connect"
-                android:src="@android:drawable/ic_menu_help"
-                app:tint="@color/navil_ink" />
-
-            <TextView
+            <LinearLayout
+                android:id="@+id/installRpkRow"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
-                android:text="Cara connect Mi Band 9"
-                android:textColor="@color/navil_ink"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:background="@drawable/bg_home_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Install RPK"
+                    android:src="@android:drawable/stat_sys_upload"
+                    app:tint="@color/navil_teal" />
+
+                <TextView
+                    android:id="@+id/installRpkText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:singleLine="true"
+                    android:text="Install / Update RPK"
+                    android:textColor="@color/navil_teal"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/howToConnectRow"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_home_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Cara connect"
+                    android:src="@android:drawable/ic_menu_help"
+                    app:tint="@color/navil_ink" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:singleLine="true"
+                    android:text="How to connect"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/actionStatusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="6dp"
             android:textColor="@color/navil_muted"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:visibility="gone" />
 
-        <TextView
+        <!-- Live activity summary card -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:lineSpacingExtra="2dp"
-            android:text="Mi Band 9 hanya menerima 1 sesi SPP aktif. Pastikan Mi Fitness tidak berjalan di background saat install RPK atau navigasi."
-            android:textColor="@color/navil_muted"
-            android:textSize="12sp" />
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_home_tile"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Recent activity"
+                android:textColor="@color/navil_ink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/recentLogText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:text="No activity yet."
+                android:textColor="@color/navil_muted"
+                android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

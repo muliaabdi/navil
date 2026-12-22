@@ -23,6 +23,7 @@
         android:layout_height="wrap_content"
         android:background="@color/navil_surface"
         app:elevation="0dp"
+        app:itemActiveIndicatorStyle="@style/Widget.Navil.BottomNav.ActiveIndicator"
         app:itemIconTint="@color/navil_ink"
         app:itemTextColor="@color/navil_ink"
         app:menu="@menu/bottom_nav_menu" />

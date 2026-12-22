@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Navil</string>
-    <string name="app_subtitle">Rute &amp; Band</string>
+    <string name="app_subtitle">Route &amp; Band</string>
     <string name="nav_home">Band</string>
-    <string name="nav_map">Navigasi</string>
-    <string name="nav_settings">Pengaturan</string>
-    <string name="mode_motor">Motor</string>
-    <string name="mode_car">Mobil</string>
-    <string name="origin_default">Lokasi saat ini</string>
-    <string name="search_hint">Lokasi tujuan...</string>
-    <string name="preview_band">Preview Band</string>
+    <string name="nav_map">Navigate</string>
+    <string name="nav_settings">Settings</string>
+    <string name="mode_motor">Bike</string>
+    <string name="mode_car">Car</string>
+    <string name="origin_default">Current location</string>
+    <string name="search_hint">Destination...</string>
+    <string name="preview_band">Band Preview</string>
     <string name="stop_nav">Stop</string>
     <string name="refresh_frame">Refresh Frame</string>
-    <string name="send_test">Kirim (Test)</string>
+    <string name="send_test">Send Test</string>
 </resources>

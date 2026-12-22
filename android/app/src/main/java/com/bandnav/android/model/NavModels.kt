@@ -8,13 +8,13 @@ data class GeoCoord(
 )
 
 enum class TurnManeuver(val label: String) {
-    STRAIGHT("Lurus"),
-    TURN_LEFT("Belok kiri"),
-    TURN_RIGHT("Belok kanan"),
-    SLIGHT_LEFT("Agak kiri"),
-    SLIGHT_RIGHT("Agak kanan"),
-    U_TURN("Putar balik"),
-    ARRIVE("Tiba");
+    STRAIGHT("Straight"),
+    TURN_LEFT("Turn left"),
+    TURN_RIGHT("Turn right"),
+    SLIGHT_LEFT("Slight left"),
+    SLIGHT_RIGHT("Slight right"),
+    U_TURN("U-turn"),
+    ARRIVE("Arrive");
 
     companion object {
         fun fromOsrm(type: String, modifier: String?): TurnManeuver {
