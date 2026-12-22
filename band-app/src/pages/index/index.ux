@@ -61,6 +61,7 @@
 <script>
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
 
 const ARROWS = {
   STRAIGHT: '/common/arrows/straight.png',
@@ -117,6 +118,7 @@ export default {
     routeDots: []
   },
   onInit() {
+    this.setScreenKeepOn(true)
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
     this.routeDots = buildRouteDots(null)
@@ -153,6 +155,22 @@ export default {
     }
     conn.onclose = () => {
       this.status = 'Disconnected'
+    }
+  },
+  onShow() {
+    this.setScreenKeepOn(true)
+  },
+  onHide() {
+    this.setScreenKeepOn(false)
+  },
+  onDestroy() {
+    this.setScreenKeepOn(false)
+  },
+  setScreenKeepOn(keepOn) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: keepOn })
+    } catch (e) {
+      // Ignore if firmware does not allow overriding screen timeout.
     }
   },
   updateClock() {
