@@ -1,26 +1,40 @@
 <template>
   <div class="root">
-    <!-- Segment 1: Top navigation arrow -->
-    <div class="top-segment">
-      <div class="clock-pill">
-        <text class="clock">{{clock}}</text>
+    <!-- Portrait 2-segment layout -->
+    <div if="{{!isLandscape}}" class="portrait-wrap">
+      <div class="top-segment">
+        <div class="clock-pill">
+          <text class="clock">{{clock}}</text>
+        </div>
+
+        <div class="arrow-stage">
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
+        </div>
+
+        <div class="speed-pill">
+          <text class="speed">{{speed}}</text>
+          <text class="unit"> km/h</text>
+        </div>
       </div>
 
-      <div class="arrow-stage">
-        <image class="arrow-img" src="{{arrowSrc}}"></image>
-      </div>
-
-      <div class="speed-pill">
-        <text class="speed">{{speed}}</text>
-        <text class="unit"> km/h</text>
+      <div class="bottom-card">
+        <text class="distance">{{distance}}</text>
+        <text class="street">{{street}}</text>
+        <text class="status">{{status}}</text>
       </div>
     </div>
 
-    <!-- Segment 2: Bottom instruction card -->
-    <div class="bottom-card">
-      <text class="distance">{{distance}}</text>
-      <text class="street">{{street}}</text>
-      <text class="status">{{status}}</text>
+    <!-- Landscape 2-segment layout (rotated 90deg for horizontal band viewing) -->
+    <div else class="landscape-wrap">
+      <div class="land-top">
+        <image class="land-arrow" src="{{landArrowSrc}}"></image>
+      </div>
+
+      <div class="land-card">
+        <text class="land-distance">{{distance}}</text>
+        <text class="land-street">{{street}}</text>
+        <text class="land-meta">{{clock}} · {{speed}} km/h</text>
+      </div>
     </div>
   </div>
 </template>
@@ -40,6 +54,16 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
+const LAND_ARROWS = {
+  STRAIGHT: '/common/arrows_land/straight.png',
+  TURN_LEFT: '/common/arrows_land/left.png',
+  TURN_RIGHT: '/common/arrows_land/right.png',
+  SLIGHT_LEFT: '/common/arrows_land/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
+  U_TURN: '/common/arrows_land/uturn.png',
+  ARRIVE: '/common/arrows_land/arrive.png'
+}
+
 export default {
   private: {
     clock: '--:--',
@@ -47,7 +71,9 @@ export default {
     distance: '-- m',
     street: 'Menunggu HP...',
     arrowSrc: ARROWS.STRAIGHT,
-    status: 'Ready'
+    landArrowSrc: LAND_ARROWS.STRAIGHT,
+    status: 'Ready',
+    isLandscape: false
   },
   onInit() {
     this.updateClock()
@@ -64,12 +90,17 @@ export default {
       }
       if (!msg) return
 
+      if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
+        this.isLandscape = (msg.orientation === 'landscape')
+      }
+
       if (msg.type === 'nav' || msg.type === 'vec') {
         if (msg.speed !== undefined) this.speed = String(msg.speed)
         if (msg.distance) this.distance = msg.distance
         if (msg.street) this.street = msg.street
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
+          this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
         this.status = 'Live'
         if (msg.vibrate) {
@@ -114,6 +145,10 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #09090b;
+}
+.portrait-wrap {
+  width: 192px;
+  height: 490px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
@@ -198,5 +233,57 @@ export default {
   color: #5eead4;
   font-size: 12px;
   text-align: center;
+}
+.landscape-wrap {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.land-top {
+  width: 172px;
+  height: 190px;
+  align-items: center;
+  justify-content: center;
+}
+.land-arrow {
+  width: 132px;
+  height: 132px;
+}
+.land-card {
+  width: 172px;
+  height: 268px;
+  border-radius: 28px;
+  background-color: #18181b;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.land-distance {
+  width: 240px;
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: bold;
+  text-align: center;
+  transform: rotate(90deg);
+}
+.land-street {
+  width: 220px;
+  color: #e4e4e7;
+  font-size: 15px;
+  text-align: center;
+  margin-top: 18px;
+  transform: rotate(90deg);
+}
+.land-meta {
+  width: 220px;
+  color: #5eead4;
+  font-size: 13px;
+  text-align: center;
+  margin-top: 12px;
+  transform: rotate(90deg);
 }
 </style>

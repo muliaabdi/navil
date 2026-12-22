@@ -51,6 +51,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         points: List<Pair<Int, Int>>,
         roads: List<List<Pair<Int, Int>>>,
         vibrate: Boolean,
+        orientation: String = "portrait",
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         return try {
@@ -75,6 +76,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 .put("street", street)
                 .put("maneuver", maneuver)
                 .put("vibrate", vibrate)
+                .put("orientation", orientation)
                 .put("pts", ptsArr)
                 .put("roads", roadsArr)
                 .toString()
