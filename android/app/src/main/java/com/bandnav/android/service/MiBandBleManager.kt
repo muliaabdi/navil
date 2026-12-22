@@ -31,39 +31,67 @@ class MiBandBleManager(context: Context) {
     private val deviceMap = LinkedHashMap<String, BluetoothDevice>()
     private val discoveredMap = LinkedHashMap<String, BandDevice>()
     private var activeGatt: BluetoothGatt? = null
+    var lastConnectedAddress: String? = null
+        private set
 
     private val xiaomiUuidPrefixes = listOf("0000fe95", "0000fee0", "0000fee1")
+    private val xiaomiManufacturerIds = setOf(0x038F, 0x0157) // Xiaomi Inc., Huami
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
             val address = device.address ?: return
-            val name = result.scanRecord?.deviceName ?: device.name ?: "Unknown Device"
-            val uuids = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid.toString().lowercase() }
-            val hasXiaomiUuid = uuids.any { uuid -> xiaomiUuidPrefixes.any { uuid.startsWith(it) } }
+            val record = result.scanRecord
+            val name = record?.deviceName ?: device.name ?: "Unknown Device"
+            val uuids = record?.serviceUuids.orEmpty().map { it.uuid.toString().lowercase() }
+            val serviceDataUuids = record?.serviceData?.keys.orEmpty().map { it.uuid.toString().lowercase() }
+            val hasXiaomiUuid = (uuids + serviceDataUuids).any { uuid ->
+                xiaomiUuidPrefixes.any { uuid.startsWith(it) }
+            }
+            val mfgData = record?.manufacturerSpecificData
+            val hasXiaomiMfg = mfgData != null && xiaomiManufacturerIds.any { mfgData.get(it) != null }
             val nameMatch = name.contains("xiaomi", true) ||
                 name.contains("mi band", true) ||
-                name.contains("smart band", true)
+                name.contains("smart band", true) ||
+                name.contains("band 9", true) ||
+                name.contains("redmi", true)
 
             deviceMap[address] = device
             discoveredMap[address] = BandDevice(
                 address = address,
                 name = name,
                 rssi = result.rssi,
-                isLikelyXiaomi = hasXiaomiUuid || nameMatch
+                isLikelyXiaomi = hasXiaomiUuid || hasXiaomiMfg || nameMatch
             )
 
-            val sorted = discoveredMap.values.sortedWith(
-                compareByDescending<BandDevice> { it.isLikelyXiaomi }
-                    .thenByDescending { it.rssi }
-            )
-            _state.update { it.copy(discoveredDevices = sorted) }
+            publishDevices()
         }
 
         override fun onScanFailed(errorCode: Int) {
             _state.update { it.copy(isScanning = false, status = "Scan gagal ($errorCode)") }
             appendLog("Scan BLE gagal, kode=$errorCode")
+        }
+    }
+
+    fun setFilterXiaomiOnly(enabled: Boolean) {
+        _state.update { it.copy(filterXiaomiOnly = enabled) }
+        publishDevices()
+    }
+
+    private fun publishDevices() {
+        val onlyXiaomi = _state.value.filterXiaomiOnly
+        val filtered = discoveredMap.values
+            .filter { !onlyXiaomi || it.isLikelyXiaomi }
+            .sortedWith(
+                compareByDescending<BandDevice> { it.isLikelyXiaomi }
+                    .thenByDescending { it.rssi }
+            )
+        _state.update {
+            it.copy(
+                totalDiscoveredCount = discoveredMap.size,
+                discoveredDevices = filtered
+            )
         }
     }
 
@@ -122,6 +150,7 @@ class MiBandBleManager(context: Context) {
             it.copy(
                 bluetoothEnabled = true,
                 isScanning = true,
+                totalDiscoveredCount = 0,
                 status = "Scanning...",
                 discoveredDevices = emptyList()
             )
@@ -147,6 +176,7 @@ class MiBandBleManager(context: Context) {
         val device = deviceMap[address] ?: return
         stopScan()
         activeGatt?.close()
+        lastConnectedAddress = address
         _state.update { it.copy(status = "Connecting...") }
         appendLog("Menghubungkan ke ${device.name ?: address}...")
         activeGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
@@ -170,6 +200,10 @@ class MiBandBleManager(context: Context) {
             return
         }
         appendLog("Frame siap (${jpegBytes.size} bytes). Kirim ke Mi Band 9 via Protobuf/Interconnect (Phase 2).")
+    }
+
+    fun logExternal(message: String) {
+        appendLog(message)
     }
 
     private fun appendLog(message: String) {

@@ -1,0 +1,275 @@
+package com.bandnav.android.service
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.os.Build
+import com.bandnav.android.protocol.MiWearProtocol
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.SecureRandom
+import java.util.UUID
+
+/**
+ * Direct Classic Bluetooth SPP (RFCOMM channel 5) client for Xiaomi Smart Band 9 (vela-v5).
+ * Runs SessionConfig + 3-step MiWear auth handshake + encrypted system commands.
+ */
+class MiBandSppClient(context: Context) {
+    private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    private val adapter: BluetoothAdapter? get() = btManager?.adapter
+    private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+
+    private var socket: BluetoothSocket? = null
+    private var input: InputStream? = null
+    private var output: OutputStream? = null
+    private var sessionKeys: MiWearProtocol.SessionKeys? = null
+    private var txSeq: Int = 1
+    private var rxBuffer: ByteArray = ByteArray(0)
+
+    data class AuthReport(
+        val authenticated: Boolean,
+        val details: String
+    )
+
+    @SuppressLint("MissingPermission")
+    suspend fun connectAndAuth(
+        macAddress: String,
+        authKeyHex: String,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        close()
+        val bt = adapter ?: return@withContext AuthReport(false, "Bluetooth adapter tidak tersedia.")
+        if (!bt.isEnabled) return@withContext AuthReport(false, "Bluetooth nonaktif.")
+
+        val authKey = runCatching { MiWearProtocol.hexToBytes(authKeyHex) }.getOrNull()
+        if (authKey == null || authKey.size != 16) {
+            return@withContext AuthReport(false, "authKey harus 16 byte (32 hex).")
+        }
+
+        val device = runCatching { bt.getRemoteDevice(macAddress.uppercase()) }.getOrNull()
+            ?: return@withContext AuthReport(false, "MAC tidak valid: $macAddress")
+
+        onLog("SPP: menghubungkan ke $macAddress (ch 5)...")
+        val sock = openRfcommSocket(device)
+        try {
+            bt.cancelDiscovery()
+            sock.connect()
+        } catch (e: Exception) {
+            runCatching { sock.close() }
+            return@withContext AuthReport(false, "SPP connect gagal: ${e.message}")
+        }
+
+        socket = sock
+        input = sock.inputStream
+        output = sock.outputStream
+        txSeq = 2
+        startReaderLoop(sock.inputStream, onLog)
+
+        try {
+            // 1. Send SessionConfig (NEVER send legacy BA DC FE hello)
+            onLog("SPP: kirim SessionConfig...")
+            writeRaw(MiWearProtocol.SESSION_CONFIG_FRAME)
+            val cfgResp = readNextFrame(timeoutMs = 5_000, onLog = onLog)
+                ?: return@withContext AuthReport(false, "Tidak ada balasan SessionConfig dari band.")
+            onLog("SPP: SessionConfig OK (type=${cfgResp.type}, seq=${cfgResp.seq}, len=${cfgResp.body.size}, hex=${MiWearProtocol.bytesToHex(cfgResp.body)})")
+
+            // 2. Auth Step 1 (PhoneNonce) — MUST use seq = 0 per vela-v5 SPP sequence!
+            val phoneNonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val step1Payload = MiWearProtocol.buildAuthStep1(phoneNonce)
+            val step1Frame = MiWearProtocol.encodeDataFrame(
+                seq = 0,
+                channel = MiWearProtocol.CH_PB,
+                opcode = MiWearProtocol.OP_PLAIN,
+                payload = step1Payload
+            )
+            onLog("SPP: kirim Auth Step 1 (seq=0, ${step1Frame.size}B)...")
+            writeRaw(step1Frame)
+
+            val watchResp = readNextDataFrame(timeoutMs = 10_000, onLog = onLog)
+                ?: return@withContext AuthReport(false, "Tidak ada balasan WatchNonce.")
+            val cmd1 = MiWearProtocol.parsePb(watchResp.payload)
+            val auth1 = cmd1.firstBytes(3)?.let { MiWearProtocol.parsePb(it) }
+            val watchNonceMsg = auth1?.firstBytes(31)?.let { MiWearProtocol.parsePb(it) }
+            val watchNonce = watchNonceMsg?.firstBytes(1)
+            val watchHmac = watchNonceMsg?.firstBytes(2)
+
+            if (watchNonce == null || watchHmac == null) {
+                return@withContext AuthReport(
+                    false,
+                    "WatchNonce kosong (hex=${MiWearProtocol.bytesToHex(watchResp.payload.take(32).toByteArray())})"
+                )
+            }
+
+            // 3. Derive keys & verify watch HMAC
+            val keys = MiWearProtocol.deriveSessionKeys(authKey, phoneNonce, watchNonce)
+            if (!MiWearProtocol.verifyWatchHmac(keys.decKey, watchNonce, phoneNonce, watchHmac)) {
+                return@withContext AuthReport(false, "HMAC watch tidak cocok — cek kembali encryptKey/authKey.")
+            }
+            onLog("SPP: Watch HMAC VALID! Mengirim Auth Step 2 (seq=1)...")
+
+            // 4. Auth Step 2 (HMAC + AES-CCM encrypted DeviceInfo) — seq = 1
+            val step2Payload = MiWearProtocol.buildAuthStep2(
+                keys = keys,
+                phoneNonce = phoneNonce,
+                watchNonce = watchNonce,
+                phoneModel = Build.MODEL ?: "Android",
+                region = "ID"
+            )
+            val step2Frame = MiWearProtocol.encodeDataFrame(
+                seq = 1,
+                channel = MiWearProtocol.CH_PB,
+                opcode = MiWearProtocol.OP_PLAIN,
+                payload = step2Payload
+            )
+            writeRaw(step2Frame)
+
+            val confirmResp = readNextDataFrame(timeoutMs = 10_000, onLog = onLog)
+                ?: return@withContext AuthReport(false, "Tidak ada balasan Auth Confirm.")
+
+            sessionKeys = keys
+            onLog("SPP: AUTH SUKSES! (resp len=${confirmResp.payload.size})")
+
+            // 5. Probe battery (type=2, subtype=1) + device info (type=2, subtype=2)
+            val batSummary = sendEncryptedProbe(type = 2, subtype = 1, label = "Battery", onLog = onLog)
+            val infoSummary = sendEncryptedProbe(type = 2, subtype = 2, label = "DeviceInfo", onLog = onLog)
+            val rpkSummary = sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+
+            AuthReport(true, "AUTH OK | $batSummary | $infoSummary | $rpkSummary")
+        } catch (e: Exception) {
+            AuthReport(false, "Auth error: ${e.message}")
+        }
+    }
+
+    private fun sendEncryptedProbe(
+        type: Int,
+        subtype: Int,
+        label: String,
+        onLog: (String) -> Unit
+    ): String {
+        val keys = sessionKeys ?: return "$label=no-keys"
+        val plain = MiWearProtocol.buildCommand(type = type, subtype = subtype)
+        val encrypted = MiWearProtocol.aes128Ctr(keys.encKey, plain)
+        val frame = MiWearProtocol.encodeDataFrame(
+            seq = nextSeq(),
+            channel = MiWearProtocol.CH_PB,
+            opcode = MiWearProtocol.OP_ENCRYPTED,
+            payload = encrypted
+        )
+        writeRaw(frame)
+        val resp = readNextDataFrame(timeoutMs = 3_000, onLog = onLog) ?: return "$label=timeout"
+        val decoded = if (resp.opcode == MiWearProtocol.OP_ENCRYPTED) {
+            MiWearProtocol.aes128Ctr(keys.decKey, resp.payload)
+        } else {
+            resp.payload
+        }
+        onLog("SPP $label (${decoded.size}B): ${MiWearProtocol.bytesToHex(decoded.take(24).toByteArray())}")
+        return "$label=${decoded.size}B"
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openRfcommSocket(device: android.bluetooth.BluetoothDevice): BluetoothSocket {
+        // Prefer direct insecure RFCOMM channel 5 (matches Mi Band 9 vela-v5), fallback to standard UUID.
+        return runCatching {
+            val method = device.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType)
+            method.invoke(device, 5) as BluetoothSocket
+        }.getOrElse {
+            device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+        }
+    }
+
+    private fun nextSeq(): Int {
+        val s = txSeq and 0xFF
+        txSeq = (txSeq + 1) and 0xFF
+        return s
+    }
+
+    private fun writeRaw(bytes: ByteArray) {
+        output?.write(bytes)
+        output?.flush()
+    }
+
+    private val frameQueue = java.util.concurrent.LinkedBlockingQueue<MiWearProtocol.Frame>()
+    private var readerThread: Thread? = null
+
+    private fun startReaderLoop(inp: InputStream, onLog: (String) -> Unit) {
+        readerThread?.interrupt()
+        frameQueue.clear()
+        rxBuffer = ByteArray(0)
+        readerThread = Thread {
+            val tmp = ByteArray(2048)
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    val n = inp.read(tmp)
+                    if (n < 0) {
+                        onLog("SPP RX: remote closed (EOF)")
+                        break
+                    }
+                    if (n > 0) {
+                        val chunk = tmp.copyOf(n)
+                        val merged = ByteArrayOutputStream()
+                        merged.write(rxBuffer)
+                        merged.write(chunk)
+                        val (frames, tail) = MiWearProtocol.parseFrames(merged.toByteArray())
+                        rxBuffer = tail
+                        if (frames.isEmpty()) {
+                            onLog("SPP RX raw (${n}B): ${MiWearProtocol.bytesToHex(chunk.take(24).toByteArray())}")
+                        }
+                        for (f in frames) {
+                            onLog("SPP RX frame: type=${f.type} seq=${f.seq} len=${f.body.size}")
+                            frameQueue.offer(f)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!Thread.currentThread().isInterrupted) {
+                    onLog("SPP RX stopped: ${e.message}")
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun readNextFrame(timeoutMs: Long, onLog: (String) -> Unit): MiWearProtocol.Frame? {
+        return frameQueue.poll(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    private fun readNextDataFrame(timeoutMs: Long, onLog: (String) -> Unit): MiWearProtocol.DataPayload? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+            val frame = readNextFrame(remaining, onLog) ?: return null
+            if (frame.type == MiWearProtocol.PKT_ACK) {
+                continue
+            }
+            if (frame.type == MiWearProtocol.PKT_DATA) {
+                // MUST ACK every received Data frame with matching seq
+                writeRaw(MiWearProtocol.encodeAck(frame.seq))
+                val data = MiWearProtocol.unpackData(frame.body)
+                if (data != null) return data
+            } else {
+                onLog("SPP: skip frame type=${frame.type} seq=${frame.seq}")
+            }
+        }
+        return null
+    }
+
+    fun close() {
+        sessionKeys = null
+        readerThread?.interrupt()
+        readerThread = null
+        frameQueue.clear()
+        runCatching { input?.close() }
+        runCatching { output?.close() }
+        runCatching { socket?.close() }
+        input = null
+        output = null
+        socket = null
+    }
+}

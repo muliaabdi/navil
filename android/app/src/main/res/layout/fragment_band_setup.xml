@@ -25,12 +25,26 @@
             android:inputType="textMultiLine"
             android:minLines="2" />
 
-        <Button
-            android:id="@+id/parseKeyButton"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Validasi Key" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/parseKeyButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Validasi Key" />
+
+            <Button
+                android:id="@+id/authSppButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#1E8E3E"
+                android:text="Auth &amp; Tes (SPP)" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/keyStatusText"
@@ -81,6 +95,21 @@
                 android:text="Disconnect"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/filterXiaomiSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:checked="true"
+            android:text="Filter Xiaomi / Mi Band saja" />
+
+        <TextView
+            android:id="@+id/deviceCountText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/servicesText"

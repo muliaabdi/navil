@@ -21,6 +21,8 @@ class BandSetupFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val app get() = requireActivity().application as BandNavApplication
+    private var validatedKeyHex: String? = null
+    private var validatedMac: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -42,15 +44,53 @@ class BandSetupFragment : Fragment() {
             val raw = binding.keyInput.text.toString()
             MiFitnessKeyStore.parse(raw)
                 .onSuccess { info ->
+                    validatedKeyHex = info.keyHex
+                    validatedMac = info.macAddress
                     val macPart = info.macAddress?.let { " · MAC $it" }.orEmpty()
                     binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
                     binding.keyStatusText.text =
                         "OK: ${info.deviceName} · Key ${info.preview}$macPart"
                 }
                 .onFailure { err ->
+                    validatedKeyHex = null
                     binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
                     binding.keyStatusText.text = err.message ?: "Key tidak valid."
                 }
+        }
+
+        binding.authSppButton.setOnClickListener {
+            val parsed = MiFitnessKeyStore.parse(binding.keyInput.text.toString()).getOrNull()
+            val keyHex = parsed?.keyHex ?: validatedKeyHex
+            val mac = parsed?.macAddress ?: validatedMac ?: app.bleManager.lastConnectedAddress
+            if (keyHex == null) {
+                binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                binding.keyStatusText.text = "Paste authKey 32-hex dulu."
+                return@setOnClickListener
+            }
+            if (mac == null) {
+                binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                binding.keyStatusText.text = "MAC belum ada. Scan & pilih Mi Band 9 dulu (atau sertakan MAC)."
+                return@setOnClickListener
+            }
+            // Disconnect BLE GATT first so the band accepts SPP RFCOMM cleanly.
+            app.bleManager.disconnect()
+            binding.authSppButton.isEnabled = false
+            binding.keyStatusText.setTextColor(Color.rgb(26, 84, 235))
+            binding.keyStatusText.text = "Menjalankan Auth SPP ke $mac..."
+
+            viewLifecycleOwner.lifecycleScope.launch {
+                val report = app.sppClient.connectAndAuth(
+                    macAddress = mac,
+                    authKeyHex = keyHex,
+                    onLog = { msg -> app.bleManager.logExternal(msg) }
+                )
+                binding.authSppButton.isEnabled = true
+                binding.keyStatusText.setTextColor(
+                    if (report.authenticated) Color.rgb(22, 130, 62) else Color.rgb(198, 40, 40)
+                )
+                binding.keyStatusText.text = report.details
+                app.bleManager.logExternal(report.details)
+            }
         }
 
         binding.scanButton.setOnClickListener {
@@ -59,6 +99,10 @@ class BandSetupFragment : Fragment() {
             } else {
                 app.bleManager.startScan()
             }
+        }
+
+        binding.filterXiaomiSwitch.setOnCheckedChangeListener { _, isChecked ->
+            app.bleManager.setFilterXiaomiOnly(isChecked)
         }
 
         binding.disconnectButton.setOnClickListener {
@@ -81,6 +125,8 @@ class BandSetupFragment : Fragment() {
         binding.scanButton.text = if (state.isScanning) "Stop Scan" else "Scan Mi Band 9"
         binding.disconnectButton.visibility =
             if (state.connectedDeviceName != null) View.VISIBLE else View.GONE
+        binding.deviceCountText.text =
+            "Menampilkan ${state.discoveredDevices.size} / ${state.totalDiscoveredCount} device"
 
         binding.servicesText.text = if (state.discoveredServices.isNotEmpty()) {
             "Services: ${state.discoveredServices.joinToString(", ")}"

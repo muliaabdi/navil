@@ -88,6 +88,8 @@ data class BandPairingKey(
 data class BleUiState(
     val bluetoothEnabled: Boolean = false,
     val isScanning: Boolean = false,
+    val filterXiaomiOnly: Boolean = true,
+    val totalDiscoveredCount: Int = 0,
     val status: String = "Disconnected",
     val connectedDeviceName: String? = null,
     val discoveredDevices: List<BandDevice> = emptyList(),
