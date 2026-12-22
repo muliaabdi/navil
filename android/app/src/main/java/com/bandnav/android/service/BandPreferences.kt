@@ -22,6 +22,10 @@ class BandPreferences(context: Context) {
         get() = prefs.getString(KEY_AUTH, null)?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString(KEY_AUTH, value?.lowercase()).apply()
 
+    var hudWithoutRoute: Boolean
+        get() = prefs.getBoolean(KEY_HUD_WITHOUT_ROUTE, false)
+        set(value) = prefs.edit().putBoolean(KEY_HUD_WITHOUT_ROUTE, value).apply()
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -31,5 +35,6 @@ class BandPreferences(context: Context) {
         const val KEY_MAC = "mac_address"
         const val KEY_NAME = "device_name"
         const val KEY_AUTH = "auth_key_hex"
+        const val KEY_HUD_WITHOUT_ROUTE = "hud_without_route"
     }
 }

@@ -2,8 +2,9 @@
 <resources>
     <string name="app_name">Navil</string>
     <string name="app_subtitle">Rute &amp; Band</string>
+    <string name="nav_home">Band</string>
     <string name="nav_map">Navigasi</string>
-    <string name="nav_band">Mi Band 9</string>
+    <string name="nav_settings">Pengaturan</string>
     <string name="mode_motor">Motor</string>
     <string name="mode_car">Mobil</string>
     <string name="origin_default">Lokasi saat ini</string>

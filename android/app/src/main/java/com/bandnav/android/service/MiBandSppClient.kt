@@ -44,6 +44,15 @@ class MiBandSppClient(context: Context) {
     private val _statusText = kotlinx.coroutines.flow.MutableStateFlow("Band Disconnected")
     val statusText: kotlinx.coroutines.flow.StateFlow<String> = _statusText
 
+    private val _batteryPercent = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    val batteryPercent: kotlinx.coroutines.flow.StateFlow<Int?> = _batteryPercent
+
+    private val _installedAppCount = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    val installedAppCount: kotlinx.coroutines.flow.StateFlow<Int?> = _installedAppCount
+
+    private val _firmwareVersion = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val firmwareVersion: kotlinx.coroutines.flow.StateFlow<String?> = _firmwareVersion
+
     val isAuthenticated: Boolean
         get() = sessionKeys != null && socket?.isConnected == true
 
@@ -660,6 +669,7 @@ class MiBandSppClient(context: Context) {
             val battery = power?.firstBytes(1)?.let { MiWearProtocol.parsePb(it) }
             val level = battery?.firstVarint(1)
             if (level != null && level in 0..100) {
+                _batteryPercent.value = level.toInt()
                 return "Bat=${level}%"
             }
         }
@@ -669,6 +679,9 @@ class MiBandSppClient(context: Context) {
                 ?: sys?.firstBytes(2)?.let { MiWearProtocol.parsePb(it) }
             val serial = devInfo?.firstString(1)
             val fw = devInfo?.firstString(2) ?: devInfo?.firstString(3)
+            if (fw != null) {
+                _firmwareVersion.value = fw
+            }
             if (serial != null || fw != null) {
                 return listOfNotNull(serial, fw).joinToString(" / ")
             }
@@ -687,6 +700,7 @@ class MiBandSppClient(context: Context) {
                 }
                 displayName
             }
+            _installedAppCount.value = apps.size
             if (apps.isNotEmpty()) {
                 return "Apps(${apps.size})=${apps.take(5).joinToString(",")}"
             }
@@ -799,6 +813,9 @@ class MiBandSppClient(context: Context) {
         sessionKeys = null
         _authState.value = false
         _statusText.value = "Band Disconnected"
+        _batteryPercent.value = null
+        _installedAppCount.value = null
+        _firmwareVersion.value = null
         readerThread?.interrupt()
         readerThread = null
         frameQueue.clear()

@@ -13,4 +13,9 @@
     <style name="Theme.Navil.Splash" parent="Theme.Navil">
         <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
+
+    <style name="ShapeAppearance.Navil.BandScreen" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">39dp</item>
+    </style>
 </resources>

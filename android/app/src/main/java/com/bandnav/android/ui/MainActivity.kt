@@ -38,6 +38,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
+                R.id.menu_home -> {
+                    swapFragment(BandHomeFragment())
+                    true
+                }
                 R.id.menu_navigation -> {
                     swapFragment(NavigationFragment())
                     true
@@ -51,10 +55,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
-            swapFragment(NavigationFragment())
+            swapFragment(BandHomeFragment())
         }
 
         requestNeededPermissions()
+    }
+
+    fun openTab(menuItemId: Int) {
+        binding.bottomNav.selectedItemId = menuItemId
     }
 
     private fun swapFragment(fragment: Fragment) {
