@@ -1,8 +1,8 @@
 {
   "package": "com.bandnav.band",
   "name": "Navil",
-  "versionName": "0.5.2",
-  "versionCode": 10,
+  "versionName": "0.6.0",
+  "versionCode": 11,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [

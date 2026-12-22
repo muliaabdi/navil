@@ -126,8 +126,27 @@ object MapFrameRenderer {
     }
 
     /**
+     * Projects any polyline into heading-up screen coordinates (192x490) centered at the
+     * upward-pointing user puck (96, 314). Reused for both route and surrounding OSM roads.
+     */
+    fun projectPolyline(
+        center: GeoCoord,
+        headingDegrees: Float,
+        geometry: List<GeoCoord>,
+        maxPoints: Int = 12
+    ): List<Pair<Int, Int>> {
+        if (geometry.size < 2) return emptyList()
+        val visible = geometry.map { projectToBand(it, center, headingDegrees) }
+            .filter { (x, y) -> x in -80f..272f && y in -80f..570f }
+            .map { (x, y) -> x.toInt() to y.toInt() }
+        if (visible.size <= maxPoints) return visible
+        val step = (visible.size - 1).toDouble() / (maxPoints - 1)
+        return List(maxPoints) { idx -> visible[(idx * step).toInt().coerceIn(0, visible.lastIndex)] }
+    }
+
+    /**
      * Projects the active route polyline into compact integer screen coordinates (192x490)
-     * for lightweight vector `<canvas>` rendering on Mi Band 9 (single ~250B SPP packet).
+     * for lightweight vector rendering on Mi Band 9 (heading-up: arrow always points UP).
      */
     fun projectRoutePoints(
         center: GeoCoord,
@@ -137,15 +156,10 @@ object MapFrameRenderer {
     ): List<Pair<Int, Int>> {
         val geom = route?.geometry
         if (geom.isNullOrEmpty() || geom.size < 2) {
-            // Crisp default demo turn matching the reference screenshot when no route is active
             return listOf(96 to 330, 96 to 190, 185 to 190)
         }
-        val visible = geom.map { projectToBand(it, center, headingDegrees) }
-            .filter { (x, y) -> x in -120f..312f && y in -120f..610f }
-            .map { (x, y) -> x.toInt() to y.toInt() }
-        if (visible.size <= maxPoints) return visible
-        val step = (visible.size - 1).toDouble() / (maxPoints - 1)
-        return List(maxPoints) { idx -> visible[(idx * step).toInt().coerceIn(0, visible.lastIndex)] }
+        return projectPolyline(center, headingDegrees, geom, maxPoints)
+            .ifEmpty { listOf(96 to 330, 96 to 190, 185 to 190) }
     }
 
     private fun projectToBand(

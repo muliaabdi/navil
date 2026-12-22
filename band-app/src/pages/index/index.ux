@@ -1,39 +1,33 @@
 <template>
   <stack class="root">
-    <!-- Layer 1: Subtle dark map background + road grid -->
-    <div class="map-bg">
-      <div class="grid-v" style="left: 48px;"></div>
-      <div class="grid-v" style="left: 96px;"></div>
-      <div class="grid-v" style="left: 144px;"></div>
-      <div class="grid-h" style="top: 96px;"></div>
-      <div class="grid-h" style="top: 192px;"></div>
-      <div class="grid-h" style="top: 288px;"></div>
+    <!-- Layer 1: Dark map background -->
+    <div class="map-bg"></div>
+
+    <!-- Layer 2: Surrounding OSM roads (subtle grey, heading-up) -->
+    <div
+      for="r in roadDots"
+      class="road-dot"
+      style="margin-left: {{r.x}}px; margin-top: {{r.y}}px;"
+    ></div>
+
+    <!-- Layer 3: Active route polyline (white border + blue core, heading-up) -->
+    <div
+      for="b in routeDots"
+      class="route-border"
+      style="margin-left: {{b.bx}}px; margin-top: {{b.by}}px;"
+    ></div>
+    <div
+      for="c in routeDots"
+      class="route-core"
+      style="margin-left: {{c.cx}}px; margin-top: {{c.cy}}px;"
+    ></div>
+
+    <!-- Layer 4: Fixed upward-pointing user puck (always points UP) -->
+    <div class="puck-outer">
+      <text class="puck-arrow">▲</text>
     </div>
 
-    <!-- Layer 2: Native Vela route polyline (white border nodes, zero canvas/base64) -->
-    <div class="route-layer">
-      <div
-        for="item in routeDots"
-        class="route-border"
-        style="left: {{item.bx}}px; top: {{item.by}}px;"
-      ></div>
-      <div
-        for="item in routeDots"
-        class="route-core"
-        style="left: {{item.cx}}px; top: {{item.cy}}px;"
-      ></div>
-    </div>
-
-    <!-- Layer 3: White/blue user heading puck -->
-    <div class="puck-layer">
-      <div class="puck-outer">
-        <div class="puck-inner">
-          <text class="puck-arrow">▲</text>
-        </div>
-      </div>
-    </div>
-
-    <!-- Layer 4: HUD overlay -->
+    <!-- Layer 5: Minimal HUD overlay -->
     <div class="overlay">
       <text class="clock">{{clock}}</text>
 
@@ -73,35 +67,61 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
+function samplePolyline(pts, maxDots, stepPx) {
+  const out = []
+  if (!Array.isArray(pts) || pts.length < 2) return out
+  for (let i = 0; i < pts.length - 1; i++) {
+    const x1 = Number(pts[i][0]) || 0
+    const y1 = Number(pts[i][1]) || 0
+    const x2 = Number(pts[i + 1][0]) || 0
+    const y2 = Number(pts[i + 1][1]) || 0
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const dist = Math.sqrt(dx * dx + dy * dy)
+    const steps = Math.max(1, Math.min(16, Math.round(dist / stepPx)))
+    for (let s = 0; s <= steps; s++) {
+      if (out.length >= maxDots) return out
+      const t = s / steps
+      const x = Math.round(x1 + dx * t)
+      const y = Math.round(y1 + dy * t)
+      if (x >= -6 && x <= 198 && y >= -6 && y <= 460) {
+        out.push({ x, y })
+      }
+    }
+  }
+  return out
+}
+
 function buildRouteDots(pts) {
   const source = (Array.isArray(pts) && pts.length >= 2)
     ? pts
     : [[96, 330], [96, 190], [185, 190]]
+  return samplePolyline(source, 42, 8).map(p => ({
+    bx: Math.max(0, p.x - 7),
+    by: Math.max(0, p.y - 7),
+    cx: Math.max(0, p.x - 4),
+    cy: Math.max(0, p.y - 4)
+  }))
+}
 
+function buildRoadDots(roads) {
+  if (!Array.isArray(roads) || roads.length === 0) {
+    // Clean subtle reference cross-street when no Overpass roads are loaded yet
+    const def = [
+      [[30, 190], [188, 190]],
+      [[142, 120], [142, 360]]
+    ]
+    return buildRoadDots(def)
+  }
   const dots = []
-  const maxDots = 46
-  for (let i = 0; i < source.length - 1; i++) {
-    const x1 = Number(source[i][0]) || 0
-    const y1 = Number(source[i][1]) || 0
-    const x2 = Number(source[i + 1][0]) || 0
-    const y2 = Number(source[i + 1][1]) || 0
-    const dx = x2 - x1
-    const dy = y2 - y1
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const steps = Math.max(1, Math.min(18, Math.round(dist / 7)))
-    for (let s = 0; s <= steps; s++) {
-      if (dots.length >= maxDots) break
-      const t = s / steps
-      const x = Math.round(x1 + dx * t)
-      const y = Math.round(y1 + dy * t)
-      if (x >= -10 && x <= 202 && y >= -10 && y <= 490) {
-        dots.push({
-          bx: x - 8,
-          by: y - 8,
-          cx: x - 5,
-          cy: y - 5
-        })
-      }
+  for (let i = 0; i < roads.length; i++) {
+    const seg = samplePolyline(roads[i], 14, 14)
+    for (let j = 0; j < seg.length; j++) {
+      if (dots.length >= 44) return dots
+      dots.push({
+        x: Math.max(0, seg[j].x - 3),
+        y: Math.max(0, seg[j].y - 3)
+      })
     }
   }
   return dots
@@ -115,13 +135,15 @@ export default {
     street: 'Menunggu HP...',
     arrowSrc: '/common/arrows/straight.png',
     status: 'Ready',
-    routeDots: []
+    routeDots: [],
+    roadDots: []
   },
   onInit() {
     this.setScreenKeepOn(true)
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
     this.routeDots = buildRouteDots(null)
+    this.roadDots = buildRoadDots(null)
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
@@ -141,10 +163,13 @@ export default {
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
         }
+        if (Array.isArray(msg.roads) && msg.roads.length > 0) {
+          this.roadDots = buildRoadDots(msg.roads)
+        }
         if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
           this.routeDots = buildRouteDots(msg.pts)
         }
-        this.status = msg.type === 'vec' ? ('Live ' + this.routeDots.length + 'd') : 'Connected'
+        this.status = msg.type === 'vec' ? ('Live ' + this.routeDots.length + 'pt') : 'Connected'
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
         }
@@ -169,9 +194,7 @@ export default {
   setScreenKeepOn(keepOn) {
     try {
       brightness.setKeepScreenOn({ keepScreenOn: keepOn })
-    } catch (e) {
-      // Ignore if firmware does not allow overriding screen timeout.
-    }
+    } catch (e) {}
   },
   updateClock() {
     const d = new Date()
@@ -186,64 +209,38 @@ export default {
 .root {
   width: 192px;
   height: 490px;
-  background-color: #12221c;
+  background-color: #132821;
 }
 .map-bg {
   width: 192px;
   height: 490px;
-  background-color: #142720;
+  background-color: #173027;
 }
-.grid-v {
-  position: absolute;
-  top: 0px;
-  width: 2px;
-  height: 490px;
-  background-color: #243e34;
-}
-.grid-h {
-  position: absolute;
-  left: 0px;
-  width: 192px;
-  height: 2px;
-  background-color: #243e34;
-}
-.route-layer {
-  width: 192px;
-  height: 490px;
+.road-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #4f665d;
 }
 .route-border {
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  border-radius: 8px;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
   background-color: #ffffff;
 }
 .route-core {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
   background-color: #145cf5;
 }
-.puck-layer {
-  width: 192px;
-  height: 490px;
-}
 .puck-outer {
-  position: absolute;
-  left: 80px;
-  top: 298px;
+  margin-left: 80px;
+  margin-top: 298px;
   width: 32px;
   height: 32px;
   border-radius: 16px;
   background-color: #ffffff;
-  align-items: center;
-  justify-content: center;
-}
-.puck-inner {
-  width: 24px;
-  height: 24px;
-  border-radius: 12px;
   align-items: center;
   justify-content: center;
 }

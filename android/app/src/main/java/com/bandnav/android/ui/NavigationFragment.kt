@@ -31,6 +31,7 @@ class NavigationFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val app get() = requireActivity().application as BandNavApplication
+    private val nearbyRoadsService = com.bandnav.android.data.NearbyRoadsService()
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var routeOverlay: Polyline? = null
     private var centeredOnce = false
@@ -167,12 +168,16 @@ class NavigationFragment : Fragment() {
                         val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
                         if (shouldVibrate) lastVibrateStreet = step.streetName
                         val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
+                        val roadPolys = nearbyRoadsService.getNearbyRoads(center)
+                            .map { poly -> MapFrameRenderer.projectPolyline(center, s.headingDegrees, poly, maxPoints = 6) }
+                            .filter { it.size >= 2 }
                         spp.sendNavVector(
                             speedKmh = s.speedKmh,
                             distance = step.formattedDistance(),
                             street = step.streetName,
                             maneuver = step.maneuver.name,
                             points = pts,
+                            roads = roadPolys,
                             vibrate = shouldVibrate,
                             onLog = { msg -> ble.logExternal(msg) }
                         )
@@ -317,12 +322,16 @@ class NavigationFragment : Fragment() {
             viewLifecycleOwner.lifecycleScope.launch {
                 val conn = spp.ensureConnected(prefs = prefs) { msg -> ble.logExternal(msg) }
                 if (conn.authenticated) {
+                    val roadPolys = nearbyRoadsService.getNearbyRoads(center)
+                        .map { poly -> MapFrameRenderer.projectPolyline(center, s.headingDegrees, poly, maxPoints = 6) }
+                        .filter { it.size >= 2 }
                     val report = spp.sendNavVector(
                         speedKmh = speed,
                         distance = dist,
                         street = street,
                         maneuver = maneuver,
                         points = pts,
+                        roads = roadPolys,
                         vibrate = true,
                         onLog = { msg -> ble.logExternal(msg) }
                     )

@@ -262,6 +262,7 @@ class MiBandSppClient(context: Context) {
         street: String,
         maneuver: String,
         points: List<Pair<Int, Int>>,
+        roads: List<List<Pair<Int, Int>>> = emptyList(),
         vibrate: Boolean = false,
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
@@ -292,8 +293,16 @@ class MiBandSppClient(context: Context) {
 
             // 2. Send compact vector map JSON
             val ptsArr = org.json.JSONArray()
-            points.take(18).forEach { (x, y) ->
+            points.take(14).forEach { (x, y) ->
                 ptsArr.put(org.json.JSONArray().put(x).put(y))
+            }
+            val roadsArr = org.json.JSONArray()
+            roads.take(6).forEach { poly ->
+                val line = org.json.JSONArray()
+                poly.take(6).forEach { (x, y) ->
+                    line.put(org.json.JSONArray().put(x).put(y))
+                }
+                if (line.length() >= 2) roadsArr.put(line)
             }
             val payload = org.json.JSONObject()
                 .put("type", "vec")
@@ -303,6 +312,7 @@ class MiBandSppClient(context: Context) {
                 .put("maneuver", maneuver)
                 .put("vibrate", vibrate)
                 .put("pts", ptsArr)
+                .put("roads", roadsArr)
                 .toString()
                 .toByteArray(Charsets.UTF_8)
 
