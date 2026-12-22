@@ -82,9 +82,11 @@ export default {
     targetUri: 'internal://files/nav_a.jpg'
   },
   onInit() {
-    this.setScreenKeepOn(true)
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
+    // Clear any partial map files left from interrupted transfers before rendering.
+    try { file.delete({ uri: 'internal://files/nav_a.jpg' }) } catch (e) {}
+    try { file.delete({ uri: 'internal://files/nav_b.jpg' }) } catch (e) {}
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
