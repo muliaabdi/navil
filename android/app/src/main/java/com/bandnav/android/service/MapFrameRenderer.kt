@@ -1,6 +1,7 @@
 package com.bandnav.android.service
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,11 +16,15 @@ import com.bandnav.android.model.NavStep
 import com.bandnav.android.model.RouteData
 import com.bandnav.android.model.TurnManeuver
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sin
@@ -41,6 +46,102 @@ object MapFrameRenderer {
     private const val TILE_ZOOM = 17.0
     private const val USER_ANCHOR_X = BAND_WIDTH * 0.5f
     private const val USER_ANCHOR_Y = BAND_HEIGHT * 0.64f
+    private val tileCache = ConcurrentHashMap<String, Bitmap>()
+
+    /**
+     * Renders a pure heading-up background map image (OSM tiles + blue-white route polyline)
+     * without HUD text overlays — used by `navil-v0.7.0.rpk` (`internal://files/nav.jpg`).
+     */
+    fun renderMapBackgroundOnly(
+        center: GeoCoord,
+        headingDegrees: Float,
+        route: RouteData?,
+        jpegQuality: Int = 48
+    ): RenderedFrame {
+        val bitmap = Bitmap.createBitmap(BAND_WIDTH, BAND_HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(20, 38, 30))
+
+        drawOsmTilesRotated(canvas, center, headingDegrees)
+
+        // Subtle dark tint so white-bordered route & white HUD stay crisp on AMOLED
+        canvas.drawColor(Color.argb(45, 10, 22, 18))
+
+        val routeGeom = route?.geometry?.takeIf { it.size >= 2 }
+        if (routeGeom != null) {
+            drawRoute(canvas, center, headingDegrees, routeGeom)
+        } else {
+            // Clean default turn preview when no route is active
+            val p = Path().apply {
+                moveTo(96f, 330f)
+                lineTo(96f, 190f)
+                lineTo(185f, 190f)
+            }
+            canvas.drawPath(p, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 14f
+                strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+            })
+            canvas.drawPath(p, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; color = Color.rgb(20, 92, 245); strokeWidth = 9f
+                strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+            })
+        }
+
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(25, 85), out)
+        return RenderedFrame(bitmap = bitmap, jpegBytes = out.toByteArray())
+    }
+
+    private fun drawOsmTilesRotated(canvas: Canvas, center: GeoCoord, headingDegrees: Float) {
+        val zoom = TILE_ZOOM.toInt()
+        val n = 1 shl zoom
+        val scale = 256.0 * n
+        val centerPxX = (center.longitude + 180.0) / 360.0 * scale
+        val centerPxY = mercatorY(center.latitude) * scale
+        val centerTileX = floor(centerPxX / 256.0).toInt()
+        val centerTileY = floor(centerPxY / 256.0).toInt()
+
+        canvas.save()
+        canvas.translate(USER_ANCHOR_X, USER_ANCHOR_Y)
+        canvas.rotate(-headingDegrees)
+
+        val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (dx in -1..1) {
+            for (dy in -2..1) {
+                val tx = centerTileX + dx
+                val ty = centerTileY + dy
+                if (ty < 0 || ty >= n) continue
+                val wrappedX = ((tx % n) + n) % n
+                val tile = fetchTile(zoom, wrappedX, ty) ?: continue
+                val left = (tx * 256.0 - centerPxX).toFloat()
+                val top = (ty * 256.0 - centerPxY).toFloat()
+                canvas.drawBitmap(tile, left, top, tilePaint)
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun fetchTile(z: Int, x: Int, y: Int): Bitmap? {
+        val key = "$z/$x/$y"
+        tileCache[key]?.let { return it }
+        return runCatching {
+            val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                setRequestProperty("User-Agent", "Navil-Android/0.7.0")
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val bmp = BitmapFactory.decodeStream(conn.inputStream) ?: return@runCatching null
+                if (tileCache.size > 48) tileCache.clear()
+                tileCache[key] = bmp
+                bmp
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
 
     fun render(
         center: GeoCoord,

@@ -317,28 +317,32 @@ class NavigationFragment : Fragment() {
             val dist = s.currentStep?.formattedDistance() ?: "50 m"
             val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
             val maneuver = s.currentStep?.maneuver?.name ?: "TURN_RIGHT"
-            val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
 
             viewLifecycleOwner.lifecycleScope.launch {
                 val conn = spp.ensureConnected(prefs = prefs) { msg -> ble.logExternal(msg) }
-                if (conn.authenticated) {
-                    val roadPolys = nearbyRoadsService.getNearbyRoads(center)
-                        .map { poly -> MapFrameRenderer.projectPolyline(center, s.headingDegrees, poly, maxPoints = 6) }
-                        .filter { it.size >= 2 }
-                    val report = spp.sendNavVector(
-                        speedKmh = speed,
-                        distance = dist,
-                        street = street,
-                        maneuver = maneuver,
-                        points = pts,
-                        roads = roadPolys,
-                        vibrate = true,
-                        onLog = { msg -> ble.logExternal(msg) }
-                    )
-                    ble.logExternal(report.details)
-                } else {
+                if (!conn.authenticated) {
                     ble.logExternal(conn.details)
+                    return@launch
                 }
+                // 1. Update native HUD (arrow PNG, distance, street, speed, vibrate)
+                spp.sendNavVector(
+                    speedKmh = speed,
+                    distance = dist,
+                    street = street,
+                    maneuver = maneuver,
+                    points = emptyList(),
+                    vibrate = true,
+                    onLog = { msg -> ble.logExternal(msg) }
+                )
+                // 2. Render & push heading-up OSM raster map to internal://files/nav.jpg
+                val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 48)
+                }
+                val report = spp.sendNavFrame(
+                    jpegBytes = mapFrame.jpegBytes,
+                    onLog = { msg -> ble.logExternal(msg) }
+                )
+                ble.logExternal(report.details)
             }
             dialog.dismiss()
         }

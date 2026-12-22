@@ -373,8 +373,8 @@ class MiBandSppClient(context: Context) {
                 )
             }
 
-            // Begin frame
-            sendJson(org.json.JSONObject().put("type", "fb").put("id", id).put("n", total))
+            // Begin frame (`jb` / `jc` writes directly to internal://files/nav.jpg on Mi Band 9)
+            sendJson(org.json.JSONObject().put("type", "jb").put("id", id).put("n", total))
             Thread.sleep(90)
 
             for (i in 0 until total) {
@@ -383,7 +383,7 @@ class MiBandSppClient(context: Context) {
                 val part = b64.substring(start, end)
                 sendJson(
                     org.json.JSONObject()
-                        .put("type", "fc")
+                        .put("type", "jc")
                         .put("id", id)
                         .put("i", i)
                         .put("d", part)

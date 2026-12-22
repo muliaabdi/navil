@@ -1,33 +1,15 @@
 <template>
   <stack class="root">
-    <!-- Layer 1: Dark map background -->
-    <div class="map-bg"></div>
+    <!-- Layer 1: Real raster map loaded from flash file (zero base64 data URI in RAM!) -->
+    <image if="{{mapSrc}}" class="map-img" src="{{mapSrc}}"></image>
+    <div else class="map-bg"></div>
 
-    <!-- Layer 2: Surrounding OSM roads (subtle grey, heading-up) -->
-    <div
-      for="r in roadDots"
-      class="road-dot"
-      style="margin-left: {{r.x}}px; margin-top: {{r.y}}px;"
-    ></div>
-
-    <!-- Layer 3: Active route polyline (white border + blue core, heading-up) -->
-    <div
-      for="b in routeDots"
-      class="route-border"
-      style="margin-left: {{b.bx}}px; margin-top: {{b.by}}px;"
-    ></div>
-    <div
-      for="c in routeDots"
-      class="route-core"
-      style="margin-left: {{c.cx}}px; margin-top: {{c.cy}}px;"
-    ></div>
-
-    <!-- Layer 4: Fixed upward-pointing user puck (always points UP) -->
+    <!-- Layer 2: Fixed upward-pointing user puck (always points UP) -->
     <div class="puck-outer">
       <text class="puck-arrow">▲</text>
     </div>
 
-    <!-- Layer 5: Minimal HUD overlay -->
+    <!-- Layer 3: Crisp native HUD overlay -->
     <div class="overlay">
       <text class="clock">{{clock}}</text>
 
@@ -56,6 +38,7 @@
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
+import file from '@system.file'
 
 const ARROWS = {
   STRAIGHT: '/common/arrows/straight.png',
@@ -67,64 +50,24 @@ const ARROWS = {
   ARRIVE: '/common/arrows/arrive.png'
 }
 
-function samplePolyline(pts, maxDots, stepPx) {
-  const out = []
-  if (!Array.isArray(pts) || pts.length < 2) return out
-  for (let i = 0; i < pts.length - 1; i++) {
-    const x1 = Number(pts[i][0]) || 0
-    const y1 = Number(pts[i][1]) || 0
-    const x2 = Number(pts[i + 1][0]) || 0
-    const y2 = Number(pts[i + 1][1]) || 0
-    const dx = x2 - x1
-    const dy = y2 - y1
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const steps = Math.max(1, Math.min(16, Math.round(dist / stepPx)))
-    for (let s = 0; s <= steps; s++) {
-      if (out.length >= maxDots) return out
-      const t = s / steps
-      const x = Math.round(x1 + dx * t)
-      const y = Math.round(y1 + dy * t)
-      if (x >= -6 && x <= 198 && y >= -6 && y <= 460) {
-        out.push({ x, y })
-      }
-    }
-  }
-  return out
-}
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-function buildRouteDots(pts) {
-  const source = (Array.isArray(pts) && pts.length >= 2)
-    ? pts
-    : [[96, 330], [96, 190], [185, 190]]
-  return samplePolyline(source, 42, 8).map(p => ({
-    bx: Math.max(0, p.x - 7),
-    by: Math.max(0, p.y - 7),
-    cx: Math.max(0, p.x - 4),
-    cy: Math.max(0, p.y - 4)
-  }))
-}
-
-function buildRoadDots(roads) {
-  if (!Array.isArray(roads) || roads.length === 0) {
-    // Clean subtle reference cross-street when no Overpass roads are loaded yet
-    const def = [
-      [[30, 190], [188, 190]],
-      [[142, 120], [142, 360]]
-    ]
-    return buildRoadDots(def)
+function decodeBase64ToUint8(b64) {
+  const clean = b64.replace(/=+$/, '')
+  const outLen = Math.floor((clean.length * 3) / 4)
+  const out = new Uint8Array(outLen)
+  let p = 0
+  for (let i = 0; i < clean.length; i += 4) {
+    const c1 = B64_CHARS.indexOf(clean[i])
+    const c2 = B64_CHARS.indexOf(clean[i + 1])
+    const c3 = i + 2 < clean.length ? B64_CHARS.indexOf(clean[i + 2]) : -1
+    const c4 = i + 3 < clean.length ? B64_CHARS.indexOf(clean[i + 3]) : -1
+    if (c1 < 0 || c2 < 0) continue
+    out[p++] = (c1 << 2) | (c2 >> 4)
+    if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
+    if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
   }
-  const dots = []
-  for (let i = 0; i < roads.length; i++) {
-    const seg = samplePolyline(roads[i], 14, 14)
-    for (let j = 0; j < seg.length; j++) {
-      if (dots.length >= 44) return dots
-      dots.push({
-        x: Math.max(0, seg[j].x - 3),
-        y: Math.max(0, seg[j].y - 3)
-      })
-    }
-  }
-  return dots
+  return out.subarray(0, p)
 }
 
 export default {
@@ -135,15 +78,16 @@ export default {
     street: 'Menunggu HP...',
     arrowSrc: '/common/arrows/straight.png',
     status: 'Ready',
-    routeDots: [],
-    roadDots: []
+    mapSrc: '',
+    rxId: -1,
+    rxTotal: 0,
+    rxGot: 0,
+    rxParts: []
   },
   onInit() {
     this.setScreenKeepOn(true)
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
-    this.routeDots = buildRouteDots(null)
-    this.roadDots = buildRoadDots(null)
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
@@ -163,15 +107,23 @@ export default {
         if (msg.maneuver && ARROWS[msg.maneuver]) {
           this.arrowSrc = ARROWS[msg.maneuver]
         }
-        if (Array.isArray(msg.roads) && msg.roads.length > 0) {
-          this.roadDots = buildRoadDots(msg.roads)
-        }
-        if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
-          this.routeDots = buildRouteDots(msg.pts)
-        }
-        this.status = msg.type === 'vec' ? ('Live ' + this.routeDots.length + 'pt') : 'Connected'
         if (msg.vibrate) {
           vibrator.vibrate({ mode: 'short' })
+        }
+      } else if (msg.type === 'jb') {
+        this.rxId = msg.id
+        this.rxTotal = msg.n || 0
+        this.rxGot = 0
+        this.rxParts = new Array(this.rxTotal)
+        this.status = 'Map 0/' + this.rxTotal
+      } else if (msg.type === 'jc' && msg.id === this.rxId) {
+        if (msg.i >= 0 && msg.i < this.rxTotal && !this.rxParts[msg.i]) {
+          this.rxParts[msg.i] = msg.d || ''
+          this.rxGot++
+          this.status = 'Map ' + this.rxGot + '/' + this.rxTotal
+          if (this.rxGot === this.rxTotal) {
+            this.flushMapFile(msg.id)
+          }
         }
       }
     }
@@ -180,6 +132,27 @@ export default {
     }
     conn.onclose = () => {
       this.status = 'Disconnected'
+    }
+  },
+  flushMapFile(frameId) {
+    try {
+      const fullB64 = this.rxParts.join('')
+      this.rxParts = []
+      const bytes = decodeBase64ToUint8(fullB64)
+      const targetUri = 'internal://files/nav.jpg'
+      file.writeArrayBuffer({
+        uri: targetUri,
+        buffer: bytes,
+        success: () => {
+          this.mapSrc = targetUri + '?t=' + frameId
+          this.status = 'Live #' + frameId
+        },
+        fail: (data, code) => {
+          this.status = 'FileErr:' + code
+        }
+      })
+    } catch (e) {
+      this.status = 'DecErr:' + String(e && e.message ? e.message : e).slice(0, 10)
     }
   },
   onShow() {
@@ -216,23 +189,9 @@ export default {
   height: 490px;
   background-color: #173027;
 }
-.road-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: #4f665d;
-}
-.route-border {
-  width: 14px;
-  height: 14px;
-  border-radius: 7px;
-  background-color: #ffffff;
-}
-.route-core {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  background-color: #145cf5;
+.map-img {
+  width: 192px;
+  height: 490px;
 }
 .puck-outer {
   margin-left: 80px;
