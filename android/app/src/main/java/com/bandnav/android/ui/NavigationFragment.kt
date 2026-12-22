@@ -79,6 +79,14 @@ class NavigationFragment : Fragment() {
         binding.modeMotorPill.setOnClickListener { updateVehicleMode(isMotor = true) }
         binding.modeCarPill.setOnClickListener { updateVehicleMode(isMotor = false) }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
+        binding.simulateButton.setOnClickListener {
+            val navRepo = app.navigationRepository
+            if (navRepo.isSimulating.value) {
+                navRepo.stopSimulation()
+            } else {
+                navRepo.startSimulation(app.appScope)
+            }
+        }
         binding.stopButton.setOnClickListener {
             app.navigationRepository.stopNavigation()
             // Release SPP so Mi Fitness automatically reconnects after the trip.
@@ -126,7 +134,12 @@ class NavigationFragment : Fragment() {
                     navRepo.state.collect { state -> renderState(state) }
                 }
                 launch {
-                    spp.statusText.collect { text ->
+                    navRepo.isSimulating.collect { active ->
+                        _binding?.simulateButton?.text = if (active) "Stop Sim" else "Simulasi"
+                    }
+                }
+                launch {
+                    spp.statusText.collect { _ ->
                         _binding?.let { b ->
                             val connected = spp.isAuthenticated
                             b.bandPill.text = if (connected) "● Band" else "○ Band"

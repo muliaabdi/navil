@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 
 class BandNavApplication : Application() {
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var lastVibrateStreet: String? = null
 
     lateinit var preferences: BandPreferences
