@@ -1,6 +1,7 @@
 package com.bandnav.android.service
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 
 class BandPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -29,6 +30,16 @@ class BandPreferences(context: Context) {
         get() = prefs.getString(KEY_BAND_ORIENTATION, ORIENTATION_PORTRAIT) ?: ORIENTATION_PORTRAIT
         set(value) = prefs.edit().putString(KEY_BAND_ORIENTATION, value).apply()
 
+    var darkMode: Boolean
+        get() = prefs.getBoolean(KEY_DARK_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_DARK_MODE, value).apply()
+
+    fun applyAppTheme() {
+        AppCompatDelegate.setDefaultNightMode(
+            if (darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        )
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -44,5 +55,6 @@ class BandPreferences(context: Context) {
         private const val KEY_HUD_WITHOUT_ROUTE = "hud_without_route"
         private const val KEY_GOOGLE_MAPS_BRIDGE = "google_maps_bridge"
         private const val KEY_BAND_ORIENTATION = "band_orientation"
+        private const val KEY_DARK_MODE = "dark_mode"
     }
 }

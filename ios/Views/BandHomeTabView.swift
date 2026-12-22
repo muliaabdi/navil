@@ -5,16 +5,56 @@ struct BandHomeTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
     let onOpenTab: (NavilTab) -> Void
 
+    @AppStorage("app_dark_mode") private var appDarkMode: Bool = false
     @AppStorage("hud_without_route") private var hudWithoutRoute: Bool = false
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @State private var showHowToConnect: Bool = false
 
-    private let ink = Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
-    private let muted = Color(red: 0x71 / 255, green: 0x71 / 255, blue: 0x7A / 255)
-    private let surfaceMuted = Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF5 / 255)
-    private let border = Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE7 / 255)
-    private let teal = Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255)
-    private let tealSoft = Color(red: 0xE6 / 255, green: 0xF4 / 255, blue: 0xF2 / 255)
+    private var pageBg: Color {
+        appDarkMode
+            ? Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
+            : Color.white
+    }
+    private var surface: Color {
+        appDarkMode
+            ? Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x15 / 255)
+            : Color.white
+    }
+    private var ink: Color {
+        appDarkMode
+            ? Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF5 / 255)
+            : Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
+    }
+    private var onInk: Color {
+        appDarkMode
+            ? Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
+            : Color.white
+    }
+    private var muted: Color {
+        appDarkMode
+            ? Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xAA / 255)
+            : Color(red: 0x71 / 255, green: 0x71 / 255, blue: 0x7A / 255)
+    }
+    private var surfaceMuted: Color {
+        appDarkMode
+            ? Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
+            : Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF5 / 255)
+    }
+    private var border: Color {
+        appDarkMode
+            ? Color(red: 0x27 / 255, green: 0x27 / 255, blue: 0x2A / 255)
+            : Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE7 / 255)
+    }
+    private var teal: Color {
+        appDarkMode
+            ? Color(red: 0x14 / 255, green: 0xB8 / 255, blue: 0xA6 / 255)
+            : Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255)
+    }
+    private var tealSoft: Color {
+        appDarkMode
+            ? Color(red: 0x11 / 255, green: 0x2E / 255, blue: 0x2B / 255)
+            : Color(red: 0xE6 / 255, green: 0xF4 / 255, blue: 0xF2 / 255)
+    }
     private let bandBg = Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
     private let bandCard = Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
     private let bandMint = Color(red: 0x5E / 255, green: 0xEA / 255, blue: 0xD4 / 255)
@@ -27,7 +67,7 @@ struct BandHomeTabView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(onInk)
                         .frame(width: 28, height: 28)
                         .background(ink, in: RoundedRectangle(cornerRadius: 8))
 
@@ -230,7 +270,7 @@ struct BandHomeTabView: View {
                 .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
-        .background(Color.white)
+        .background(pageBg)
         .alert("How to use on iOS", isPresented: $showHowToConnect) {
             Button("Close", role: .cancel) {}
         } message: {
@@ -373,7 +413,7 @@ struct BandHomeTabView: View {
                 .foregroundStyle(active ? .white : ink)
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(active ? teal : Color.white, in: Capsule())
+                .background(active ? teal : surface, in: Capsule())
                 .overlay(
                     Capsule()
                         .stroke(active ? Color.clear : border, lineWidth: 1)

@@ -6,6 +6,7 @@
     <color name="navil_surface_muted">#F4F4F5</color>
     <color name="navil_border">#E4E4E7</color>
     <color name="navil_ink">#18181B</color>
+    <color name="navil_on_ink">#FFFFFF</color>
     <color name="navil_muted">#71717A</color>
     <color name="navil_teal">#0F766E</color>
     <color name="navil_teal_soft">#E6F4F2</color>

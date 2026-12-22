@@ -56,6 +56,7 @@ class BandNavApplication : Application() {
         super.onCreate()
         Configuration.getInstance().userAgentValue = "$packageName/0.1.0"
         preferences = BandPreferences(this)
+        preferences.applyAppTheme()
         navigationRepository = NavigationRepository(this)
         bleManager = MiBandBleManager(this)
         sppClient = MiBandSppClient(this)

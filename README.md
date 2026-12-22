@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" height="96" alt="Ikon Navil" />
+  <img src="ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" height="96" alt="Navil Icon" />
 
   <h1>Navil</h1>
 
   <p>
-    Navigasi turn-by-turn dengan peta heading-up <code>192x490</code> untuk <strong>Xiaomi Smart Band 9</strong>.
+    Navigasi turn-by-turn untuk <strong>Xiaomi Smart Band 9</strong> dengan dark map heading-up di layar <code>192x490</code>.
   </p>
 
   <p>
@@ -16,9 +16,10 @@
 
   <p>
     <a href="#tampilan">Tampilan</a> ·
-    <a href="#ringkasan-platform">Platform</a> ·
-    <a href="#cara-connect-dan-pakai-di-android">Android</a> ·
-    <a href="#troubleshooting-android">Troubleshooting</a> ·
+    <a href="#arsitektur">Arsitektur</a> ·
+    <a href="#fitur">Fitur</a> ·
+    <a href="#cara-pakai-di-android">Cara Pakai</a> ·
+    <a href="#troubleshooting">Troubleshooting</a> ·
     <a href="#struktur-proyek">Struktur</a> ·
     <a href="#keamanan">Keamanan</a>
   </p>
@@ -34,19 +35,15 @@
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/miband-standby.png" width="140" alt="Mi Band 9 Standby" /> | <img src="docs/screenshots/miband-portrait.png" width="140" alt="Mi Band 9 Portrait Navigation" /> | <img src="docs/screenshots/miband-landscape.png" width="320" alt="Mi Band 9 Landscape Navigation" /> |
 
-> Pratinjau band dirender langsung dari aset `band-app/src/common/` (`arrows/`, `arrows_land/`, `sprites/`) dan tata letak `index.ux` (`v0.9.30`).
+### Aplikasi Pendamping
 
-### Aplikasi Companion
-
-| Android — Band Dashboard | Android — Navigate |
+| Android (Band) | Android (Navigate) |
 | :---: | :---: |
 | <img src="docs/screenshots/android-band.png" width="280" alt="Android Band Dashboard" /> | <img src="docs/screenshots/android-navigate.png" width="280" alt="Android Navigate" /> |
 
-> **iOS 18 (SwiftUI):** Menggunakan tata letak 3 tab yang sama (`Band`, `Navigate`, `Settings`) dengan **MapKit** dan dukungan tempel tautan/koordinat Google Maps. Screenshot langsung iPhone belum ditambahkan karena build dibuat tanpa perangkat macOS/iOS lokal.
+## Arsitektur
 
-## Ringkasan Platform
-
-Navil memadukan Quick App Xiaomi Vela di gelang dengan aplikasi companion di ponsel. Semua routing dan peta memakai layanan publik tanpa API key (Nominatim, OSRM, OpenStreetMap, dan fallback ArcGIS World Street Map).
+Navil terdiri dari Quick App Xiaomi Vela di Mi Band 9 dan aplikasi pendamping di HP (Android & iOS). Cari lokasi, hitung rute, dan render peta semuanya pakai layanan publik gratis tanpa API key (Nominatim, OSRM, OpenStreetMap, plus fallback ArcGIS).
 
 ```mermaid
 flowchart LR
@@ -58,21 +55,20 @@ flowchart LR
 
 | Komponen | Direktori | Transport | Versi / Build |
 | :--- | :--- | :--- | :--- |
-| Android companion | `android/` | Classic BT SPP (channel 5) | `gradle assembleDebug` |
-| iOS 18 companion | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.9.30-unsigned.ipa` (GitHub Actions) |
-| Vela Quick App | `band-app/` | `system.interconnect` | `v0.9.30` (`aiot build`, bundled di Android & iOS) |
+| Android app | `android/` | Classic BT SPP (channel 5) | `gradle assembleDebug` |
+| iOS 18 app | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.9.30-unsigned.ipa` (GitHub Actions) |
+| Vela Quick App | `band-app/` | `system.interconnect` | `v0.9.30` (`aiot build`, sudah dibundle di app) |
 
-## Kemampuan Saat Ini
+## Fitur
 
-- HUD 2 segmen di Mi Band 9 dalam mode **Portrait** dan **Landscape** (sprite PNG pra-rotasi `-90°` CW) dengan **zoomed dark-mode map** heading-up di belakang panah navigasi besar, plus layar **Standby** bawaan saat navigasi tidak aktif.
-- **One-tap Install / Update RPK:** file `navil.rpk` terbaru sudah ter-bundle langsung di dalam aplikasi Android (`assets/navil.rpk`) dan iOS (`Resources/navil.rpk`) tanpa perlu pilih file manual.
-- Getaran 2 tahap per belokan: `short` saat jarak `<= 50 m`, `long` saat jarak `<= 25 m`.
-- **Google Maps Mode** di Android (membaca notifikasi Google Maps secara langsung lewat `NotificationListenerService`), serta tempel tautan/koordinat Google Maps via **MapKit** di iOS.
-- Mode **Simulate** bawaan untuk menguji semua panah belokan dan getaran tanpa bergerak keluar, serta foreground service di Android agar navigasi tetap aktif saat layar mati.
-- Layar band tetap menyala saat Navil aktif (`system.brightness`). Pembaruan HUD otomatis setiap `1,5` detik.
-- Pilihan rute **Bike** dan **Car** menggunakan Nominatim dan OSRM tanpa API key.
+- **HUD 2 segmen (Portrait & Landscape):** panah belokan besar dengan background dark map heading-up yang sudah di-zoom, kecepatan (`km/h`), jarak, jam, dan tampilan **Standby** waktu belum ada rute aktif. Mode Landscape pakai sprite PNG pra-rotasi `-90°` supaya angka dan teks tetap tajam.
+- **Install / Update RPK sekali tap:** file `navil.rpk` terbaru sudah langsung dibundle di dalam app Android (`assets/navil.rpk`) dan iOS (`Resources/navil.rpk`), jadi tidak perlu pilih file manual lagi.
+- **Getar 2 tahap sebelum belok:** band getar pendek waktu jarak `<= 50 m`, lalu getar panjang waktu `<= 25 m` (sekali di tiap belokan).
+- **Google Maps Mode:** di Android, Navil bisa langsung ambil arah belokan dan jarak dari notifikasi Google Maps yang sedang aktif. Di iOS, tinggal paste link atau koordinat Google Maps untuk dihitung lewat MapKit.
+- **Simulasi rute & jalan di background:** ada tombol **Simulate** buat tes semua arah panah, peta, dan getaran tanpa harus jalan keluar, plus foreground service di Android supaya update tetap jalan waktu layar HP mati.
+- **Rute Bike & Car tanpa API key:** cari tempat lewat Nominatim dan hitung rute lewat OSRM, dengan layar band otomatis tetap menyala selama Navil dibuka.
 
-## Cara Connect dan Pakai di Android
+## Cara Pakai di Android
 
 ### 1. Build dan install APK
 
@@ -82,79 +78,78 @@ gradle assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 2. Siapkan `authKey` (32-hex) Mi Band 9
+### 2. Ambil `authKey` (32-hex) Mi Band 9
 
-`authKey` (juga disebut `encryptKey`) dipakai sekali untuk autentikasi protokol Xiaomi vela-v5 (`HKDF-SHA256` dan `AES-128-CCM`). Ambil nilainya lewat salah satu cara berikut:
+`authKey` (atau `encryptKey`) cukup diambil sekali buat autentikasi protokol Xiaomi vela-v5:
 
-- Jalankan tool ekstraksi token Xiaomi secara lokal (misalnya `Xiaomi-cloud-tokens-extractor`), lalu salin nilai `key` 32 karakter hex milik Xiaomi Smart Band 9.
-- Atau salin `encryptKey` dari folder `Files > On My iPhone > Mi Fitness` jika band pernah di-pair di iPhone.
+- Jalankan tool ekstraksi token Xiaomi di lokal (misalnya `Xiaomi-cloud-tokens-extractor`), lalu copy nilai `key` 32 karakter hex punya Mi Band 9.
+- Atau ambil `encryptKey` dari folder `Files > On My iPhone > Mi Fitness` kalau band pernah dipair ke iPhone.
 
-> **Satu sesi SPP:** Mi Band 9 hanya menerima satu sesi Bluetooth SPP aktif dalam satu waktu. Sebelum memasang `.rpk` atau memulai navigasi, pastikan Mi Fitness tidak berjalan di latar belakang (force-stop, nonaktifkan sementara, atau uninstall di perangkat Android yang dipakai untuk Navil).
+> **Catatan koneksi SPP:** Mi Band 9 cuma bisa pegang satu sesi Bluetooth SPP aktif di satu waktu. Sebelum install `.rpk` atau mulai navigasi, pastikan Mi Fitness tidak jalan di background (force-stop atau nonaktifkan dulu di HP Android yang dipakai).
 
-### 3. Pairing dan autentikasi di aplikasi Navil
+### 3. Konek ke Mi Band 9
 
-1. Buka **Navil**, lalu izinkan akses Lokasi dan Bluetooth (Perangkat di sekitar).
-2. Buka tab **Band**:
-   - Tempel `authKey` 32-hex, lalu ketuk **Validasi**.
-   - Ketuk **Scan BLE** (filter layanan Xiaomi `FE95`, `FEE0`, `FEE1` aktif otomatis), lalu pilih **Xiaomi Smart Band 9**. Alamat MAC disimpan lokal di `SharedPreferences` (`MODE_PRIVATE`).
-   - Ketuk **Auth SPP** dan tunggu sampai status terhubung muncul bersama info baterai, versi firmware, dan daftar `.rpk`.
+1. Buka **Navil**, lalu izinkan akses Lokasi, Bluetooth, dan Notifikasi.
+2. Masuk ke tab **Settings**:
+   - Paste `authKey` 32-hex, lalu tap **Validate**.
+   - Tap **Scan Mi Band 9**, lalu pilih band kamu dari daftar.
+   - Tap **Auth SPP** (atau kembali ke tab **Band** lalu tap **Connect**) sampai status berubah jadi **Connected** lengkap dengan info baterai dan firmware.
 
-Langkah ini cukup dilakukan sekali. Saat aplikasi dibuka kembali, Navil mencoba terhubung otomatis memakai MAC dan `authKey` yang tersimpan.
+Setup ini cukup sekali. Waktu app dibuka lagi, Navil otomatis konek ulang pakai MAC dan `authKey` yang tersimpan.
 
-### 4. Install Quick App (`.rpk`) sekali ketuk
+### 4. Install Quick App (`.rpk`) ke band
 
-File `navil.rpk` (`v0.9.30`) sudah disertakan langsung di dalam aplikasi. Cukup ketuk **Install / Update RPK** di tab **Band** (atau **Settings**) tanpa perlu memilih file manual.
+File `navil.rpk` (`v0.9.30`) sudah langsung ikut di dalam aplikasi. Di tab **Band**, cukup tap **Install / Update RPK** dan tunggu proses upload chunk selesai.
 
-Jika ingin membangun ulang `.rpk` dari source:
+Kalau mau build ulang `.rpk` sendiri dari source:
 
 ```bash
 cd band-app
 ./node_modules/.bin/aiot build
 ```
 
-Hasil build tersimpan di `band-app/dist/com.bandnav.band.debug.0.9.30.rpk` (salin ke `android/app/src/main/assets/navil.rpk` dan `ios/Resources/navil.rpk` sebelum build aplikasi).
+Hasilnya ada di `band-app/dist/com.bandnav.band.debug.0.9.30.rpk`. Copy ke `android/app/src/main/assets/navil.rpk` dan `ios/Resources/navil.rpk` sebelum build ulang app.
 
 ### 5. Mulai navigasi
 
-1. Buka aplikasi **Navil** di Mi Band 9 (layar otomatis tetap menyala selama app aktif).
-2. Di tab **Navigasi** pada Android, pilih **Motor** atau **Mobil**, isi titik **A** dan tujuan **B**, lalu mulai navigasi.
-3. HUD dan peta heading-up dikirim otomatis ke band. Ketuk **Preview Band** untuk melihat atau mengirim ulang frame secara manual.
-4. Ketuk **Stop** saat selesai agar koneksi SPP otomatis dilepas.
+1. Buka app **Navil** di Mi Band 9 (layar band otomatis tetap nyala selama dibuka).
+2. Kalau mau pakai rute langsung dari Google Maps, aktifkan toggle **Google Maps Mode** di tab **Band** (izinkan Notification Access sekali), lalu mulai navigasi seperti biasa di Google Maps.
+3. Kalau mau pakai peta bawaan Navil, buka tab **Navigate**, pilih **Bike** atau **Car**, cari tujuan di kolom **B**, lalu mulai jalan (atau tap **Simulate** buat tes).
+4. Tap **Stop** kalau sudah selesai supaya tampilan band balik ke layar **Standby**.
 
-## Troubleshooting Android
+## Troubleshooting
 
-| Gejala | Penanganan |
+| Masalah | Solusi |
 | :--- | :--- |
-| `RPK error: Broken pipe` | Tutup paksa Mi Fitness di Android dan pastikan tidak ada perangkat lain yang memegang koneksi aktif ke band, lalu ulangi **Install RPK**. |
-| `SPP connect gagal` | Matikan Bluetooth sementara di ponsel lain (misalnya iPhone) yang terpasang ke band, restart Mi Band 9, lalu ketuk **Auth SPP** lagi. |
-| Ikon launcher masih ikon lama setelah update `.rpk` | Mi Band 9 menyimpan cache ikon berdasarkan package ID (`com.bandnav.band`). Restart Mi Band 9 sekali untuk memuat ikon baru. |
+| `RPK error: Broken pipe` atau timeout | Force-stop Mi Fitness di Android dan pastikan tidak ada HP lain yang lagi konek ke band, lalu tap **Install / Update RPK** lagi. |
+| `SPP connect gagal` | Matikan dulu Bluetooth di HP lain yang pernah pair ke band, restart Mi Band 9, lalu tap **Connect** ulang. |
+| Ikon di band belum berubah habis update `.rpk` | Mi Band 9 menyimpan cache ikon per package ID (`com.bandnav.band`). Restart band sekali supaya ikon ter-refresh. |
 
 ## Struktur Proyek
 
-| Path | Peran |
+| Path | Isi |
 | :--- | :--- |
-| `android/protocol/MiWearProtocol.kt` | Framing Xiaomi vela-v5 (`A5A5`, CRC-16/ARC), Protobuf minimal, `HKDF-SHA256`, `AES-128-CTR/CCM`, `RpkInstallRequest`, `DataUploadRequest`, `Mass` blob |
-| `android/service/MiBandSppClient.kt` | Koneksi RFCOMM channel 5, autentikasi 3 langkah, installer `.rpk`, streaming HUD dan frame peta |
-| `android/service/MiBandBleManager.kt` | Pemindai BLE berfilter Xiaomi dan ring-buffer log aktivitas |
-| `android/service/MapFrameRenderer.kt` | Renderer peta raster `192x490` heading-up |
-| `android/service/BandPreferences.kt` | Penyimpanan lokal MAC, nama perangkat, dan `authKey` |
-| `android/data/` | Klien Nominatim dan OSRM tanpa API key |
-| `android/ui/` | Antarmuka Android (`NavigationFragment`, `BandSetupFragment`, `MainActivity`) |
-| `band-app/` | Xiaomi Vela Quick App (`v0.9.30`, package `com.bandnav.band`, nama tampilan `Navil`, ikon panah & sprite landscape di `src/common/`) |
-| `ios/` dan `project.yml` | Aplikasi companion iOS 18 (SwiftUI, XcodeGen, BLE V2 `005E` / `005F`) |
-| `.github/workflows/build-ios.yml` | Workflow GitHub Actions untuk build unsigned `.ipa` (manual atau tag `v*`) |
+| `android/.../protocol/MiWearProtocol.kt` | Framing Xiaomi vela-v5 (`A5A5`, CRC-16/ARC), Protobuf ringan, `HKDF-SHA256`, `AES-128-CTR/CCM`, `RpkInstallRequest`, `DataUploadRequest`, `Mass` blob |
+| `android/.../service/MiBandSppClient.kt` | Koneksi RFCOMM channel 5, handshake auth 3 tahap, plus delegasi installer `.rpk` dan streamer HUD/peta |
+| `android/.../service/GoogleMapsNotificationListener.kt` | Pembaca arah belokan & jarak langsung dari notifikasi navigasi Google Maps |
+| `android/.../service/MapFrameRenderer.kt` | Renderer dark map heading-up untuk segmen atas Mi Band 9 |
+| `android/.../data/` | Klien pencarian tempat (Nominatim) dan routing (OSRM) tanpa API key |
+| `android/.../ui/` | UI Android (`BandHomeFragment`, `NavigationFragment`, `BandSetupFragment`, `MainActivity`) |
+| `band-app/` | Xiaomi Vela Quick App (`v0.9.30`, package `com.bandnav.band`, panah & sprite landscape di `src/common/`) |
+| `ios/` dan `project.yml` | Aplikasi iOS 18 (SwiftUI, XcodeGen, BLE V2 `005E` / `005F`, installer RPK via Mass channel) |
+| `.github/workflows/build-ios.yml` | Workflow GitHub Actions buat build unsigned `.ipa` (manual atau via tag `v*`) |
 
-> Jangan ubah nilai `package` (`com.bandnav.band`) di `band-app/src/manifest.json` karena akan memutus pembaruan in-place pada band.
+> Jangan ganti nilai `package` (`com.bandnav.band`) di `band-app/src/manifest.json` supaya update RPK tetap menimpa app yang sama di band.
 
 ## Keamanan
 
-- `authKey` dan `encryptKey` hanya disimpan lokal di perangkat (`SharedPreferences` `MODE_PRIVATE` di Android, security-scoped bookmark di iOS) dan tidak dikirim ke server lain.
-- Jangan commit `authKey`, `local.properties`, file `.apk`, atau folder `tools/` ke repositori.
+- `authKey` / `encryptKey` cuma disimpan lokal di HP (`SharedPreferences` `MODE_PRIVATE` di Android, security-scoped bookmark / UserDefaults lokal di iOS) dan tidak pernah dikirim ke server mana pun.
+- Jangan pernah commit `authKey`, `local.properties`, file `.apk`, atau folder `tools/` ke repo.
 
 ---
 
 <div align="center">
-  <img src="band-app/src/common/icon.png" width="28" height="28" alt="Ikon Band Navil" />
+  <img src="band-app/src/common/icon.png" width="28" height="28" alt="Navil Band Icon" />
   <br />
   <sub>Navil · Lisensi <a href="LICENSE">MIT</a></sub>
 </div>

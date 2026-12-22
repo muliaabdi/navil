@@ -7,6 +7,7 @@ enum NavilTab: Hashable {
 }
 
 struct ContentView: View {
+    @AppStorage("app_dark_mode") private var appDarkMode: Bool = false
     @State private var selectedTab: NavilTab = .home
 
     var body: some View {
@@ -32,5 +33,6 @@ struct ContentView: View {
                 }
         }
         .tint(Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255))
+        .preferredColorScheme(appDarkMode ? .dark : .light)
     }
 }

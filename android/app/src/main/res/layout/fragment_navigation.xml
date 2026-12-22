@@ -140,7 +140,7 @@
                 android:background="@drawable/bg_dot_ink"
                 android:gravity="center"
                 android:text="B"
-                android:textColor="@android:color/white"
+                android:textColor="@color/navil_on_ink"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -277,7 +277,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="@color/navil_ink"
                     android:text="@string/preview_band"
-                    android:textColor="@android:color/white"
+                    android:textColor="@color/navil_on_ink"
                     android:textStyle="bold" />
 
                 <Button

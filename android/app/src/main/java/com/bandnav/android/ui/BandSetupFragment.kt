@@ -35,6 +35,7 @@ class BandSetupFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.darkModeSwitch.isChecked = app.preferences.darkMode
         restoreSavedPairing()
         setupListeners()
         observeBle()
@@ -61,6 +62,13 @@ class BandSetupFragment : Fragment() {
     }
 
     private fun setupListeners() {
+        binding.darkModeSwitch.setOnCheckedChangeListener { _, checked ->
+            if (app.preferences.darkMode != checked) {
+                app.preferences.darkMode = checked
+                app.preferences.applyAppTheme()
+            }
+        }
+
         binding.parseKeyButton.setOnClickListener {
             val raw = binding.keyInput.text.toString()
             MiFitnessKeyStore.parse(raw)

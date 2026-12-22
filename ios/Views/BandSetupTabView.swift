@@ -3,6 +3,7 @@ import SwiftUI
 struct BandSetupTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
+    @AppStorage("app_dark_mode") private var appDarkMode: Bool = false
     @State private var showFolderPicker: Bool = false
     @State private var keyError: String?
     @State private var manualKeyInput: String = ""
@@ -10,6 +11,10 @@ struct BandSetupTabView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Appearance") {
+                    Toggle("Dark Mode", isOn: $appDarkMode)
+                }
+
                 if bleManager.isAuthenticated {
                     Section("Connection") {
                         LabeledContent("Device", value: bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 9")

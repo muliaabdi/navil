@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
 import java.util.Locale
 
 class NavigationFragment : Fragment() {
@@ -54,6 +56,9 @@ class NavigationFragment : Fragment() {
     private fun setupMap() {
         binding.mapView.setTileSource(TileSourceFactory.MAPNIK)
         binding.mapView.setMultiTouchControls(true)
+        binding.mapView.overlayManager.tilesOverlay.setColorFilter(
+            if (app.preferences.darkMode) TilesOverlay.INVERT_COLORS else null
+        )
         binding.mapView.controller.setZoom(16.0)
         // Default center (Indonesia) until GPS fix arrives
         binding.mapView.controller.setCenter(GeoPoint(-6.2088, 106.8456))
@@ -121,10 +126,11 @@ class NavigationFragment : Fragment() {
     private fun updateVehicleMode(isMotor: Boolean) {
         val activeBg = com.bandnav.android.R.drawable.bg_pill_teal
         val inactiveBg = com.bandnav.android.R.drawable.bg_pill_outline
+        val ink = ContextCompat.getColor(requireContext(), com.bandnav.android.R.color.navil_ink)
         binding.modeMotorPill.setBackgroundResource(if (isMotor) activeBg else inactiveBg)
-        binding.modeMotorPill.setTextColor(if (isMotor) Color.WHITE else Color.rgb(24, 24, 27))
+        binding.modeMotorPill.setTextColor(if (isMotor) Color.WHITE else ink)
         binding.modeCarPill.setBackgroundResource(if (!isMotor) activeBg else inactiveBg)
-        binding.modeCarPill.setTextColor(if (!isMotor) Color.WHITE else Color.rgb(24, 24, 27))
+        binding.modeCarPill.setTextColor(if (!isMotor) Color.WHITE else ink)
     }
 
     private fun runSearch() {
@@ -156,8 +162,9 @@ class NavigationFragment : Fragment() {
                                 if (connected) com.bandnav.android.R.drawable.bg_pill_teal
                                 else com.bandnav.android.R.drawable.bg_pill_outline
                             )
+                            val ink = ContextCompat.getColor(requireContext(), com.bandnav.android.R.color.navil_ink)
                             b.bandPill.setTextColor(
-                                if (connected) Color.WHITE else Color.rgb(24, 24, 27)
+                                if (connected) Color.WHITE else ink
                             )
                         }
                     }
