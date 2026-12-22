@@ -1,0 +1,113 @@
+package com.bandnav.android.ui
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.bandnav.android.BandNavApplication
+import com.bandnav.android.databinding.FragmentBandSetupBinding
+import com.bandnav.android.model.BleUiState
+import com.bandnav.android.service.MiFitnessKeyStore
+import kotlinx.coroutines.launch
+
+class BandSetupFragment : Fragment() {
+    private var _binding: FragmentBandSetupBinding? = null
+    private val binding get() = _binding!!
+
+    private val app get() = requireActivity().application as BandNavApplication
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentBandSetupBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        setupListeners()
+        observeBle()
+    }
+
+    private fun setupListeners() {
+        binding.parseKeyButton.setOnClickListener {
+            val raw = binding.keyInput.text.toString()
+            MiFitnessKeyStore.parse(raw)
+                .onSuccess { info ->
+                    val macPart = info.macAddress?.let { " · MAC $it" }.orEmpty()
+                    binding.keyStatusText.setTextColor(Color.rgb(22, 130, 62))
+                    binding.keyStatusText.text =
+                        "OK: ${info.deviceName} · Key ${info.preview}$macPart"
+                }
+                .onFailure { err ->
+                    binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
+                    binding.keyStatusText.text = err.message ?: "Key tidak valid."
+                }
+        }
+
+        binding.scanButton.setOnClickListener {
+            if (app.bleManager.state.value.isScanning) {
+                app.bleManager.stopScan()
+            } else {
+                app.bleManager.startScan()
+            }
+        }
+
+        binding.disconnectButton.setOnClickListener {
+            app.bleManager.disconnect()
+        }
+    }
+
+    private fun observeBle() {
+        app.bleManager.refreshBluetoothState()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.bleManager.state.collect { state -> renderBleState(state) }
+            }
+        }
+    }
+
+    private fun renderBleState(state: BleUiState) {
+        val btLabel = if (state.bluetoothEnabled) "ON" else "OFF"
+        binding.bleStatusText.text = "BT: $btLabel · Status: ${state.status}"
+        binding.scanButton.text = if (state.isScanning) "Stop Scan" else "Scan Mi Band 9"
+        binding.disconnectButton.visibility =
+            if (state.connectedDeviceName != null) View.VISIBLE else View.GONE
+
+        binding.servicesText.text = if (state.discoveredServices.isNotEmpty()) {
+            "Services: ${state.discoveredServices.joinToString(", ")}"
+        } else {
+            ""
+        }
+
+        binding.deviceContainer.removeAllViews()
+        state.discoveredDevices.forEach { device ->
+            val tag = if (device.isLikelyXiaomi) "[Xiaomi] " else ""
+            val btn = Button(requireContext()).apply {
+                isAllCaps = false
+                text = "$tag${device.name} (${device.rssi} dBm)\n${device.address}"
+                setOnClickListener { app.bleManager.connect(device.address) }
+            }
+            binding.deviceContainer.addView(btn)
+        }
+
+        binding.logText.text = if (state.logs.isEmpty()) {
+            "Belum ada log."
+        } else {
+            state.logs.joinToString("\n")
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+}

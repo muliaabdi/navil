@@ -1,0 +1,165 @@
+package com.bandnav.android.service
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import com.bandnav.android.data.GeocodingService
+import com.bandnav.android.data.RoutingService
+import com.bandnav.android.model.GeoCoord
+import com.bandnav.android.model.NavStep
+import com.bandnav.android.model.NavUiState
+import com.bandnav.android.model.PlaceResult
+import com.bandnav.android.model.RouteData
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlin.math.roundToInt
+
+class NavigationRepository(
+    context: Context,
+    private val geocodingService: GeocodingService = GeocodingService(),
+    private val routingService: RoutingService = RoutingService()
+) {
+    private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val _state = MutableStateFlow(NavUiState())
+    val state: StateFlow<NavUiState> = _state.asStateFlow()
+
+    private var stepIndex = 0
+    private var listening = false
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            onNewLocation(location)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startLocationUpdates() {
+        if (listening) return
+        listening = true
+        runCatching {
+            val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            (lastGps ?: lastNet)?.let { onNewLocation(it) }
+
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    1_500L,
+                    2f,
+                    locationListener
+                )
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER,
+                    3_000L,
+                    5f,
+                    locationListener
+                )
+            }
+        }.onFailure { err ->
+            _state.update { it.copy(errorMessage = "GPS error: ${err.message}") }
+        }
+    }
+
+    fun stopLocationUpdates() {
+        if (!listening) return
+        listening = false
+        runCatching { locationManager.removeUpdates(locationListener) }
+    }
+
+    suspend fun searchPlaces(query: String) {
+        _state.update { it.copy(isSearching = true, errorMessage = null) }
+        runCatching {
+            geocodingService.search(query, _state.value.location)
+        }.onSuccess { results ->
+            _state.update { it.copy(isSearching = false, searchResults = results) }
+        }.onFailure { err ->
+            _state.update { it.copy(isSearching = false, errorMessage = "Pencarian gagal: ${err.message}") }
+        }
+    }
+
+    fun clearSearchResults() {
+        _state.update { it.copy(searchResults = emptyList()) }
+    }
+
+    suspend fun startRouteTo(place: PlaceResult) {
+        val origin = _state.value.location
+        if (origin == null) {
+            _state.update { it.copy(errorMessage = "Lokasi GPS belum tersedia. Pastikan izin lokasi aktif.") }
+            return
+        }
+        _state.update { it.copy(searchResults = emptyList(), errorMessage = null) }
+        runCatching {
+            routingService.calculateRoute(origin, place.coord, place.name)
+        }.onSuccess { route ->
+            stepIndex = if (route.steps.size > 1) 1 else 0
+            _state.update {
+                it.copy(
+                    activeRoute = route,
+                    isNavigating = true,
+                    currentStep = resolveCurrentStep(route, origin)
+                )
+            }
+        }.onFailure { err ->
+            _state.update { it.copy(errorMessage = "Gagal hitung rute: ${err.message}") }
+        }
+    }
+
+    fun stopNavigation() {
+        stepIndex = 0
+        _state.update {
+            it.copy(activeRoute = null, currentStep = null, isNavigating = false)
+        }
+    }
+
+    fun clearError() {
+        _state.update { it.copy(errorMessage = null) }
+    }
+
+    private fun onNewLocation(location: Location) {
+        val coord = GeoCoord(location.latitude, location.longitude)
+        val speedKmh = (location.speed.coerceAtLeast(0f) * 3.6f).roundToInt()
+        val heading = if (location.hasBearing()) location.bearing else _state.value.headingDegrees
+        val route = _state.value.activeRoute
+        val step = if (route != null && _state.value.isNavigating) {
+            resolveCurrentStep(route, coord)
+        } else {
+            null
+        }
+        _state.update {
+            it.copy(
+                location = coord,
+                speedKmh = speedKmh,
+                headingDegrees = heading,
+                currentStep = step
+            )
+        }
+    }
+
+    private fun resolveCurrentStep(route: RouteData, user: GeoCoord): NavStep? {
+        if (route.steps.isEmpty()) return null
+        if (stepIndex < route.steps.lastIndex) {
+            val d = distanceMeters(user, route.steps[stepIndex].endCoord)
+            if (d < 20.0) stepIndex++
+        }
+        val active = route.steps[stepIndex.coerceIn(0, route.steps.lastIndex)]
+        return active.copy(distanceMeters = distanceMeters(user, active.endCoord))
+    }
+
+    private fun distanceMeters(a: GeoCoord, b: GeoCoord): Double {
+        val out = FloatArray(1)
+        Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, out)
+        return out[0].toDouble()
+    }
+}

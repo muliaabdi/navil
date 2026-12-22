@@ -16,6 +16,13 @@ band-app/node_modules/
 band-app/dist/
 band-app/build/
 
+# Android
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+*.apk
+
 # Secrets / local Mi Fitness dumps
 *.key
 mi_fitness_dump/

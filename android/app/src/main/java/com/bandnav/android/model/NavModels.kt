@@ -1,0 +1,104 @@
+package com.bandnav.android.model
+
+import kotlin.math.roundToInt
+
+data class GeoCoord(
+    val latitude: Double,
+    val longitude: Double
+)
+
+enum class TurnManeuver(val label: String) {
+    STRAIGHT("Lurus"),
+    TURN_LEFT("Belok kiri"),
+    TURN_RIGHT("Belok kanan"),
+    SLIGHT_LEFT("Agak kiri"),
+    SLIGHT_RIGHT("Agak kanan"),
+    U_TURN("Putar balik"),
+    ARRIVE("Tiba");
+
+    companion object {
+        fun fromOsrm(type: String, modifier: String?): TurnManeuver {
+            val t = type.lowercase()
+            val m = modifier.orEmpty().lowercase()
+            return when {
+                t == "arrive" -> ARRIVE
+                m.contains("uturn") -> U_TURN
+                m.contains("slight left") -> SLIGHT_LEFT
+                m.contains("slight right") -> SLIGHT_RIGHT
+                m.contains("left") -> TURN_LEFT
+                m.contains("right") -> TURN_RIGHT
+                else -> STRAIGHT
+            }
+        }
+    }
+}
+
+data class PlaceResult(
+    val name: String,
+    val subtitle: String,
+    val coord: GeoCoord
+)
+
+data class NavStep(
+    val maneuver: TurnManeuver,
+    val distanceMeters: Double,
+    val streetName: String,
+    val endCoord: GeoCoord
+) {
+    fun formattedDistance(): String = formatDistanceMeters(distanceMeters)
+}
+
+data class RouteData(
+    val destinationName: String,
+    val geometry: List<GeoCoord>,
+    val steps: List<NavStep>,
+    val totalDistanceMeters: Double,
+    val totalDurationSeconds: Double
+)
+
+data class NavUiState(
+    val location: GeoCoord? = null,
+    val speedKmh: Int = 0,
+    val headingDegrees: Float = 0f,
+    val isSearching: Boolean = false,
+    val searchResults: List<PlaceResult> = emptyList(),
+    val activeRoute: RouteData? = null,
+    val currentStep: NavStep? = null,
+    val isNavigating: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class BandDevice(
+    val address: String,
+    val name: String,
+    val rssi: Int,
+    val isLikelyXiaomi: Boolean
+)
+
+data class BandPairingKey(
+    val keyHex: String,
+    val macAddress: String?,
+    val deviceName: String,
+    val sourceLabel: String
+) {
+    val preview: String
+        get() = "${keyHex.take(4)}••••${keyHex.takeLast(4)}"
+}
+
+data class BleUiState(
+    val bluetoothEnabled: Boolean = false,
+    val isScanning: Boolean = false,
+    val status: String = "Disconnected",
+    val connectedDeviceName: String? = null,
+    val discoveredDevices: List<BandDevice> = emptyList(),
+    val discoveredServices: List<String> = emptyList(),
+    val logs: List<String> = emptyList()
+)
+
+fun formatDistanceMeters(meters: Double): String {
+    if (meters >= 1000.0) {
+        return String.format(java.util.Locale.US, "%.1f km", meters / 1000.0)
+    }
+    val rounded = ((meters / 5.0).roundToInt() * 5).coerceAtLeast(0)
+    return "$rounded m"
+}

@@ -1,0 +1,21 @@
+package com.bandnav.android
+
+import android.app.Application
+import com.bandnav.android.service.MiBandBleManager
+import com.bandnav.android.service.NavigationRepository
+import org.osmdroid.config.Configuration
+
+class BandNavApplication : Application() {
+    lateinit var navigationRepository: NavigationRepository
+        private set
+
+    lateinit var bleManager: MiBandBleManager
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        Configuration.getInstance().userAgentValue = "$packageName/0.1.0"
+        navigationRepository = NavigationRepository(this)
+        bleManager = MiBandBleManager(this)
+    }
+}
