@@ -1,7 +1,7 @@
 <template>
   <stack class="root">
     <!-- Native vector map canvas (192x490) -->
-    <canvas id="mapCanvas" class="map-canvas" width="192" height="490"></canvas>
+    <canvas id="mapCanvas" class="map-canvas"></canvas>
 
     <!-- HUD overlay layer -->
     <div class="overlay">
@@ -58,26 +58,36 @@ export default {
 
     const conn = interconnect.instance()
     conn.onmessage = (event) => {
+      let msg = null
       try {
-        const msg = JSON.parse(event.data)
-        if (msg.type === 'nav' || msg.type === 'vec') {
-          if (msg.speed !== undefined) this.speed = String(msg.speed)
-          if (msg.distance) this.distance = msg.distance
-          if (msg.street) this.street = msg.street
-          if (msg.maneuver && ARROWS[msg.maneuver]) {
-            this.arrowGlyph = ARROWS[msg.maneuver]
-          }
-          if (Array.isArray(msg.pts)) {
-            this.routePts = msg.pts
-          }
-          this.status = msg.type === 'vec' ? ('Live ' + this.routePts.length + 'pt') : 'Connected'
-          this.drawMap()
-          if (msg.vibrate) {
-            vibrator.vibrate({ mode: 'short' })
-          }
-        }
+        msg = (typeof event.data === 'string') ? JSON.parse(event.data) : event.data
       } catch (e) {
-        this.status = 'Bad Pkt'
+        this.status = 'JSON:' + String(e && e.message ? e.message : e).slice(0, 14)
+        return
+      }
+      if (!msg) {
+        this.status = 'Empty'
+        return
+      }
+      if (msg.type === 'nav' || msg.type === 'vec') {
+        if (msg.speed !== undefined) this.speed = String(msg.speed)
+        if (msg.distance) this.distance = msg.distance
+        if (msg.street) this.street = msg.street
+        if (msg.maneuver && ARROWS[msg.maneuver]) {
+          this.arrowGlyph = ARROWS[msg.maneuver]
+        }
+        if (Array.isArray(msg.pts)) {
+          this.routePts = msg.pts
+        }
+        this.status = msg.type === 'vec' ? ('Live ' + this.routePts.length + 'pt') : 'Connected'
+        try {
+          this.drawMap()
+        } catch (e) {
+          this.status = 'Draw:' + String(e && e.message ? e.message : e).slice(0, 14)
+        }
+        if (msg.vibrate) {
+          vibrator.vibrate({ mode: 'short' })
+        }
       }
     }
     conn.onopen = () => {
@@ -120,8 +130,6 @@ export default {
     const pts = (this.routePts && this.routePts.length >= 2)
       ? this.routePts
       : [[96, 330], [96, 190], [185, 190]]
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
 
     ctx.strokeStyle = '#ffffff'
     ctx.lineWidth = 14
@@ -154,7 +162,7 @@ export default {
     ctx.lineTo(px + 7, py + 7)
     ctx.lineTo(px, py + 3)
     ctx.lineTo(px - 7, py + 7)
-    ctx.closePath()
+    ctx.lineTo(px, py - 9)
     ctx.fill()
   },
   updateClock() {
