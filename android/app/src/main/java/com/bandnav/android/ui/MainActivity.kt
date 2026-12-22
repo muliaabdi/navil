@@ -8,9 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.bandnav.android.BandNavApplication
 import com.bandnav.android.R
 import com.bandnav.android.databinding.ActivityMainBinding
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -74,8 +76,20 @@ class MainActivity : AppCompatActivity() {
         if (missing.isEmpty()) {
             app.navigationRepository.startLocationUpdates()
             app.bleManager.refreshBluetoothState()
+            autoConnectBandIfSaved()
         } else {
             permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun autoConnectBandIfSaved() {
+        val prefs = app.preferences
+        val spp = app.sppClient
+        val ble = app.bleManager
+        if (prefs.macAddress == null || prefs.authKeyHex == null) return
+        lifecycleScope.launch {
+            val report = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
+            ble.logExternal("Auto-connect: ${report.details}")
         }
     }
 }

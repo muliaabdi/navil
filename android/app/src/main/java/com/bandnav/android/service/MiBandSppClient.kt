@@ -34,6 +34,12 @@ class MiBandSppClient(context: Context) {
     private val appFingerprints = mutableMapOf<String, ByteArray>()
     private var frameCounter: Int = 1
 
+    private val _authState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val authState: kotlinx.coroutines.flow.StateFlow<Boolean> = _authState
+
+    private val _statusText = kotlinx.coroutines.flow.MutableStateFlow("Band Disconnected")
+    val statusText: kotlinx.coroutines.flow.StateFlow<String> = _statusText
+
     val isAuthenticated: Boolean
         get() = sessionKeys != null && socket?.isConnected == true
 
@@ -41,6 +47,29 @@ class MiBandSppClient(context: Context) {
         val authenticated: Boolean,
         val details: String
     )
+
+    /**
+     * Reuses the active SPP session or automatically reconnects + authenticates
+     * using locally saved pairing metadata (1-tap / zero-tab-switch UX).
+     */
+    suspend fun ensureConnected(
+        prefs: BandPreferences,
+        onLog: (String) -> Unit
+    ): AuthReport {
+        if (isAuthenticated) {
+            return AuthReport(true, "Already connected")
+        }
+        val mac = prefs.macAddress
+            ?: return AuthReport(false, "MAC belum tersimpan.")
+        val key = prefs.authKeyHex
+            ?: return AuthReport(false, "authKey belum tersimpan.")
+        _statusText.value = "Connecting..."
+        val report = connectAndAuth(mac, key, onLog)
+        if (!report.authenticated) {
+            _statusText.value = "Disconnected"
+        }
+        return report
+    }
 
     @SuppressLint("MissingPermission")
     suspend fun connectAndAuth(
@@ -139,6 +168,8 @@ class MiBandSppClient(context: Context) {
 
             sessionKeys = keys
             autoAckEnabled = true
+            _authState.value = true
+            _statusText.value = "Mi Band 9 Connected"
             onLog("SPP: AUTH SUKSES! (resp len=${confirmResp.payload.size})")
 
             // 5. Probe battery (type=2, subtype=1) + device info (type=2, subtype=2) + rpk list (type=20, subtype=0)
@@ -672,6 +703,8 @@ class MiBandSppClient(context: Context) {
     fun close() {
         autoAckEnabled = false
         sessionKeys = null
+        _authState.value = false
+        _statusText.value = "Band Disconnected"
         readerThread?.interrupt()
         readerThread = null
         frameQueue.clear()

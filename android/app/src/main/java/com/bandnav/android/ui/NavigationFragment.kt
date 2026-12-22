@@ -34,6 +34,8 @@ class NavigationFragment : Fragment() {
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var routeOverlay: Polyline? = null
     private var centeredOnce = false
+    private var streamJob: kotlinx.coroutines.Job? = null
+    private var lastVibrateStreet: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -77,7 +79,19 @@ class NavigationFragment : Fragment() {
             }
         }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
-        binding.stopButton.setOnClickListener { app.navigationRepository.stopNavigation() }
+        binding.stopButton.setOnClickListener {
+            stopAutoStream()
+            app.navigationRepository.stopNavigation()
+        }
+        binding.bandPill.setOnClickListener {
+            val spp = app.sppClient
+            val prefs = app.preferences
+            val ble = app.bleManager
+            viewLifecycleOwner.lifecycleScope.launch {
+                val report = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
+                ble.logExternal(report.details)
+            }
+        }
     }
 
     private fun runSearch() {
@@ -88,11 +102,71 @@ class NavigationFragment : Fragment() {
     }
 
     private fun observeState() {
+        val navRepo = app.navigationRepository
+        val spp = app.sppClient
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.navigationRepository.state.collect { state -> renderState(state) }
+                launch {
+                    navRepo.state.collect { state -> renderState(state) }
+                }
+                launch {
+                    spp.statusText.collect { text ->
+                        _binding?.let { b ->
+                            val connected = spp.isAuthenticated
+                            b.bandPill.text = if (connected) "● $text" else "○ $text (tap to connect)"
+                            b.bandPill.setBackgroundColor(
+                                if (connected) Color.rgb(220, 245, 226) else Color.rgb(232, 238, 248)
+                            )
+                            b.bandPill.setTextColor(
+                                if (connected) Color.rgb(18, 108, 46) else Color.rgb(26, 43, 73)
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private fun startAutoStreamIfNeeded() {
+        if (streamJob?.isActive == true) return
+        val spp = app.sppClient
+        val prefs = app.preferences
+        val navRepo = app.navigationRepository
+        val ble = app.bleManager
+
+        streamJob = viewLifecycleOwner.lifecycleScope.launch {
+            while (navRepo.state.value.isNavigating) {
+                val s = navRepo.state.value
+                val step = s.currentStep
+                val center = s.location
+                if (center != null && step != null) {
+                    if (!spp.isAuthenticated) {
+                        spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
+                    }
+                    if (spp.isAuthenticated) {
+                        val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
+                        if (shouldVibrate) lastVibrateStreet = step.streetName
+                        val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
+                        spp.sendNavVector(
+                            speedKmh = s.speedKmh,
+                            distance = step.formattedDistance(),
+                            street = step.streetName,
+                            maneuver = step.maneuver.name,
+                            points = pts,
+                            vibrate = shouldVibrate,
+                            onLog = { msg -> ble.logExternal(msg) }
+                        )
+                    }
+                }
+                kotlinx.coroutines.delay(2_000L)
+            }
+        }
+    }
+
+    private fun stopAutoStream() {
+        streamJob?.cancel()
+        streamJob = null
+        lastVibrateStreet = null
     }
 
     private fun renderState(state: NavUiState) {
@@ -130,9 +204,11 @@ class NavigationFragment : Fragment() {
             binding.hudDistance.text = step.formattedDistance()
             binding.hudStreet.text = "${step.maneuver.label} · ${step.streetName}"
             binding.hudSpeed.text = "${state.speedKmh} km/h"
+            startAutoStreamIfNeeded()
         } else {
             binding.hudCard.visibility = View.GONE
             binding.stopButton.visibility = View.GONE
+            stopAutoStream()
         }
 
         updateRouteOverlay(state)
@@ -185,6 +261,7 @@ class NavigationFragment : Fragment() {
         val ble = app.bleManager
         val spp = app.sppClient
         val navRepo = app.navigationRepository
+        val prefs = app.preferences
 
         sheetBinding.sendFrameButton.setOnClickListener {
             val s = navRepo.state.value
@@ -217,8 +294,9 @@ class NavigationFragment : Fragment() {
             val maneuver = s.currentStep?.maneuver?.name ?: "TURN_RIGHT"
             val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
 
-            if (spp.isAuthenticated) {
-                viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val conn = spp.ensureConnected(prefs = prefs) { msg -> ble.logExternal(msg) }
+                if (conn.authenticated) {
                     val report = spp.sendNavVector(
                         speedKmh = speed,
                         distance = dist,
@@ -229,9 +307,9 @@ class NavigationFragment : Fragment() {
                         onLog = { msg -> ble.logExternal(msg) }
                     )
                     ble.logExternal(report.details)
+                } else {
+                    ble.logExternal(conn.details)
                 }
-            } else {
-                lastFrame?.let { ble.sendFramePreview(it.jpegBytes) }
             }
             dialog.dismiss()
         }
