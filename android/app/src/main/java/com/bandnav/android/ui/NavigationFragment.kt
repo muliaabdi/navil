@@ -37,6 +37,8 @@ class NavigationFragment : Fragment() {
     private var centeredOnce = false
     private var streamJob: kotlinx.coroutines.Job? = null
     private var lastVibrateStreet: String? = null
+    private var lastMapCoord: GeoCoord? = null
+    private var lastMapSentMs: Long = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -167,20 +169,30 @@ class NavigationFragment : Fragment() {
                     if (spp.isAuthenticated) {
                         val shouldVibrate = step.distanceMeters <= 50.0 && lastVibrateStreet != step.streetName
                         if (shouldVibrate) lastVibrateStreet = step.streetName
-                        val pts = MapFrameRenderer.projectRoutePoints(center, s.headingDegrees, s.activeRoute)
-                        val roadPolys = nearbyRoadsService.getNearbyRoads(center)
-                            .map { poly -> MapFrameRenderer.projectPolyline(center, s.headingDegrees, poly, maxPoints = 6) }
-                            .filter { it.size >= 2 }
                         spp.sendNavVector(
                             speedKmh = s.speedKmh,
                             distance = step.formattedDistance(),
                             street = step.streetName,
                             maneuver = step.maneuver.name,
-                            points = pts,
-                            roads = roadPolys,
+                            points = emptyList(),
                             vibrate = shouldVibrate,
                             onLog = { msg -> ble.logExternal(msg) }
                         )
+
+                        // Auto-refresh heading-up OSM raster map on start, >25m movement, or every 12s
+                        val now = System.currentTimeMillis()
+                        val movedEnough = lastMapCoord?.let { approxMeters(it, center) >= 25.0 } ?: true
+                        if (movedEnough || now - lastMapSentMs >= 12_000L) {
+                            val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
+                            }
+                            spp.sendNavFrame(
+                                jpegBytes = mapFrame.jpegBytes,
+                                onLog = { msg -> ble.logExternal(msg) }
+                            )
+                            lastMapCoord = center
+                            lastMapSentMs = now
+                        }
                     }
                 }
                 kotlinx.coroutines.delay(2_000L)
@@ -192,6 +204,14 @@ class NavigationFragment : Fragment() {
         streamJob?.cancel()
         streamJob = null
         lastVibrateStreet = null
+        lastMapCoord = null
+        lastMapSentMs = 0L
+    }
+
+    private fun approxMeters(a: GeoCoord, b: GeoCoord): Double {
+        val dLat = (a.latitude - b.latitude) * 111_320.0
+        val dLon = (a.longitude - b.longitude) * 111_320.0 * kotlin.math.cos(Math.toRadians(a.latitude))
+        return kotlin.math.sqrt(dLat * dLat + dLon * dLon)
     }
 
     private fun renderState(state: NavUiState) {

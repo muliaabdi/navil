@@ -87,6 +87,9 @@ object MapFrameRenderer {
             })
         }
 
+        // Fixed upward-pointing user puck at (96, 314) — always points UP in heading-up mode.
+        drawUserMarker(canvas, USER_ANCHOR_X, USER_ANCHOR_Y)
+
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(25, 85), out)
         return RenderedFrame(bitmap = bitmap, jpegBytes = out.toByteArray())
