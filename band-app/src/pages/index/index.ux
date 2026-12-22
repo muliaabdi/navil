@@ -67,12 +67,11 @@ function decodeBase64ToUint8(b64) {
     if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
     if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
   }
-  const ab = new ArrayBuffer(p)
-  const view = new Uint8Array(ab)
+  const view = new Uint8Array(p)
   for (let k = 0; k < p; k++) {
     view[k] = out[k]
   }
-  return ab
+  return view
 }
 
 export default {
@@ -145,6 +144,7 @@ export default {
       file.writeArrayBuffer({
         uri: uri,
         buffer: buf,
+        position: 0,
         append: idx > 0,
         success: () => {
           this.rxGot++
