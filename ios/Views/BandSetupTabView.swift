@@ -4,13 +4,12 @@ struct BandSetupTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
     @State private var showFolderPicker: Bool = false
-    @State private var pairingInfo: BandPairingInfo?
     @State private var keyError: String?
 
     var body: some View {
         NavigationStack {
             List {
-                // Section 1: Mi Fitness Folder Reader
+                // Section 1: Mi Fitness Folder Reader (zero manual MAC/token input!)
                 Section {
                     Button {
                         showFolderPicker = true
@@ -18,7 +17,7 @@ struct BandSetupTabView: View {
                         Label("Pilih Folder Mi Fitness", systemImage: "folder.badge.gearshape")
                     }
 
-                    if let info = pairingInfo {
+                    if let info = bleManager.pairingInfo {
                         LabeledContent("Device", value: info.deviceName)
                         if let mac = info.macAddress {
                             LabeledContent("MAC", value: mac)
@@ -35,25 +34,30 @@ struct BandSetupTabView: View {
                             .foregroundStyle(.red)
                     }
                 } header: {
-                    Text("1. Pairing Key (Mi Fitness)")
+                    Text("1. Folder Mi Fitness")
                 } footer: {
-                    Text("Pilih Files → On My iPhone → Mi Fitness. Key hanya dibaca di memori, tidak disimpan atau dikirim ke server.")
+                    Text("Cukup pilih sekali: Files → On My iPhone → Mi Fitness. Bookmark folder disimpan lokal agar otomatis konek & auth tanpa input MAC atau token.")
                 }
 
-                // Section 2: BLE Scanner & GATT Inspection
+                // Section 2: Direct Auto-Connect BLE V2
                 Section {
                     LabeledContent("Bluetooth", value: bleManager.bluetoothState)
                     LabeledContent("Status", value: bleManager.connectionStatus)
 
                     HStack {
-                        Button(bleManager.isScanning ? "Stop Scan" : "Scan Mi Band 9") {
+                        Button("Auto Connect Mi Band 9") {
+                            bleManager.connectDirectly()
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button(bleManager.isScanning ? "Stop Scan" : "Scan") {
                             if bleManager.isScanning {
                                 bleManager.stopScan()
                             } else {
                                 bleManager.startScan()
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
 
                         if bleManager.connectedDeviceName != nil {
                             Button("Disconnect", role: .destructive) {
@@ -124,13 +128,8 @@ struct BandSetupTabView: View {
                 FolderPickerView { result in
                     switch result {
                     case .success(let url):
-                        do {
-                            pairingInfo = try MiFitnessKeyReader.scanFolder(url: url)
-                            keyError = nil
-                        } catch {
-                            pairingInfo = nil
-                            keyError = error.localizedDescription
-                        }
+                        keyError = nil
+                        bleManager.applyMiFitnessFolder(url: url)
                     case .failure(let error):
                         keyError = error.localizedDescription
                     }

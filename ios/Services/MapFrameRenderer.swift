@@ -53,6 +53,50 @@ enum MapFrameRenderer {
         }
     }
 
+    /// Projects active route polyline into compact integer screen coordinates (192x490)
+    /// for native Vela div rendering on Mi Band 9 (single ~250B packet).
+    static func projectRoutePoints(
+        center: CLLocationCoordinate2D,
+        headingDegrees: CLLocationDirection,
+        route: MKRoute?,
+        maxPoints: Int = 14
+    ) -> [[Int]] {
+        guard let polyline = route?.polyline, polyline.pointCount >= 2 else {
+            return [[96, 330], [96, 190], [185, 190]]
+        }
+        let scale = 256.0 * pow(2.0, 17.0)
+        func mercatorY(_ latDeg: Double) -> Double {
+            let latRad = max(-85.0511, min(85.0511, latDeg)) * .pi / 180.0
+            return (1.0 - log(tan(latRad) + 1.0 / cos(latRad)) / .pi) / 2.0
+        }
+        let cx = (center.longitude + 180.0) / 360.0 * scale
+        let cy = mercatorY(center.latitude) * scale
+        let rad = -headingDegrees * .pi / 180.0
+
+        let raw = polyline.points()
+        var visible: [[Int]] = []
+        for i in 0..<polyline.pointCount {
+            let c = raw[i].coordinate
+            let dx = (c.longitude + 180.0) / 360.0 * scale - cx
+            let dy = mercatorY(c.latitude) * scale - cy
+            let rx = dx * cos(rad) - dy * sin(rad)
+            let ry = dx * sin(rad) + dy * cos(rad)
+            let px = Int(bandSize.width * 0.5 + rx)
+            let py = Int(bandSize.height * 0.64 + ry)
+            if (-120...312).contains(px) && (-120...610).contains(py) {
+                visible.append([px, py])
+            }
+        }
+        guard !visible.isEmpty else {
+            return [[96, 330], [96, 190], [185, 190]]
+        }
+        if visible.count <= maxPoints { return visible }
+        let step = Double(visible.count - 1) / Double(maxPoints - 1)
+        return (0..<maxPoints).map { idx in
+            visible[min(Int(Double(idx) * step), visible.count - 1)]
+        }
+    }
+
     private static func captureSnapshot(
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection

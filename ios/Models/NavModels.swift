@@ -22,6 +22,19 @@ enum TurnManeuver: String, Codable {
         }
     }
 
+    /// Matches `ARROWS` keys in `band-app/src/pages/index/index.ux`.
+    var velaKey: String {
+        switch self {
+        case .straight: return "STRAIGHT"
+        case .turnLeft: return "TURN_LEFT"
+        case .turnRight: return "TURN_RIGHT"
+        case .slightLeft: return "SLIGHT_LEFT"
+        case .slightRight: return "SLIGHT_RIGHT"
+        case .uTurn: return "U_TURN"
+        case .arrive: return "ARRIVE"
+        }
+    }
+
     static func infer(from instruction: String) -> TurnManeuver {
         let lower = instruction.lowercased()
         if lower.contains("u-turn") || lower.contains("putar balik") {
@@ -66,6 +79,7 @@ struct BandPairingInfo: Equatable {
     let deviceName: String
     let macAddress: String?
     let hasEncryptKey: Bool
+    let encryptKeyHex: String?
     let encryptKeyPreview: String?
     let sourceFile: String
 }

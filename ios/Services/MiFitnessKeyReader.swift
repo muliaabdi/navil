@@ -4,9 +4,46 @@ import Foundation
 /// user-selected `Mi Fitness` folder in the iOS Files app.
 /// Read-only: never modifies files, never persists keys, never transmits keys externally.
 enum MiFitnessKeyReader {
+    private static let bookmarkDefaultsKey = "mi_fitness_folder_bookmark"
+
     struct ScanError: LocalizedError {
         let message: String
         var errorDescription: String? { message }
+    }
+
+    /// Saves a security-scoped bookmark to the user-selected `Mi Fitness` folder
+    /// (does NOT store the encryptKey itself — re-reads cleanly each connection).
+    static func saveFolderBookmark(for url: URL) {
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        if let bookmark = try? url.bookmarkData(
+            options: [],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            UserDefaults.standard.set(bookmark, forKey: bookmarkDefaultsKey)
+        }
+    }
+
+    static func resolveSavedFolderURL() -> URL? {
+        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkDefaultsKey) else { return nil }
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            return nil
+        }
+        if isStale {
+            saveFolderBookmark(for: url)
+        }
+        return url
+    }
+
+    static func clearSavedFolderBookmark() {
+        UserDefaults.standard.removeObject(forKey: bookmarkDefaultsKey)
     }
 
     static func scanFolder(url: URL) throws -> BandPairingInfo {
@@ -84,11 +121,13 @@ enum MiFitnessKeyReader {
         }
 
         if let key = foundKey {
+            saveFolderBookmark(for: url)
             let preview = "\(key.prefix(4))••••\(key.suffix(4))"
             return BandPairingInfo(
-                deviceName: foundName ?? "Xiaomi Wearable",
+                deviceName: foundName ?? "Xiaomi Smart Band 9",
                 macAddress: foundMac,
                 hasEncryptKey: true,
+                encryptKeyHex: key,
                 encryptKeyPreview: preview,
                 sourceFile: sourceFile ?? url.lastPathComponent
             )

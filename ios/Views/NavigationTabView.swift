@@ -11,10 +11,31 @@ struct NavigationTabView: View {
     @State private var bandFrameBytes: Int = 0
     @State private var showBandPreview: Bool = false
     @State private var isRenderingFrame: Bool = false
+    @State private var streamTask: Task<Void, Never>?
+    @State private var lastVibrateStreet: String?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // 1-line Band connection status pill (zero manual MAC/token input!)
+                Button {
+                    bleManager.connectDirectly()
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(bleManager.isAuthenticated ? Color.green : Color.gray)
+                            .frame(width: 8, height: 8)
+                        Text(bleManager.isAuthenticated
+                             ? bleManager.connectionStatus
+                             : "\(bleManager.connectionStatus) (tap to connect)")
+                            .font(.caption.bold())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(bleManager.isAuthenticated ? Color.green.opacity(0.16) : Color.secondary.opacity(0.14))
+                    .foregroundStyle(bleManager.isAuthenticated ? Color.green : Color.primary)
+                }
+
                 // Search bar
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -151,13 +172,59 @@ struct NavigationTabView: View {
                     isRendering: isRenderingFrame,
                     onRefresh: { Task { await refreshBandFrame() } },
                     onSend: {
-                        if let img = bandFrameImage, let jpeg = img.jpegData(compressionQuality: 0.72) {
-                            bleManager.sendNavigationFramePreview(jpeg)
-                        }
+                        sendCurrentVector(vibrate: true)
                     }
                 )
             }
+            .onChange(of: navEngine.isNavigating) { _, active in
+                if active {
+                    startAutoStream()
+                } else {
+                    stopAutoStream()
+                }
+            }
         }
+    }
+
+    private func sendCurrentVector(vibrate: Bool) {
+        let center = navEngine.userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -6.2088, longitude: 106.8456)
+        let speed = navEngine.speedKmh > 0 ? navEngine.speedKmh : 42
+        let dist = navEngine.currentStep?.formattedDistance ?? "50 m"
+        let street = navEngine.currentStep?.streetName ?? "Jl. Simpang Pahlawan 2"
+        let maneuver = navEngine.currentStep?.maneuver.velaKey ?? "TURN_RIGHT"
+        let pts = MapFrameRenderer.projectRoutePoints(
+            center: center,
+            headingDegrees: navEngine.headingDegrees,
+            route: navEngine.activeRoute
+        )
+        bleManager.sendNavVector(
+            speedKmh: speed,
+            distance: dist,
+            street: street,
+            maneuver: maneuver,
+            points: pts,
+            vibrate: vibrate
+        )
+    }
+
+    private func startAutoStream() {
+        stopAutoStream()
+        streamTask = Task {
+            while !Task.isCancelled && navEngine.isNavigating {
+                if let step = navEngine.currentStep {
+                    let shouldVibrate = step.distanceMeters <= 50 && lastVibrateStreet != step.streetName
+                    if shouldVibrate { lastVibrateStreet = step.streetName }
+                    sendCurrentVector(vibrate: shouldVibrate)
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func stopAutoStream() {
+        streamTask?.cancel()
+        streamTask = nil
+        lastVibrateStreet = nil
     }
 
     private func refreshBandFrame() async {
