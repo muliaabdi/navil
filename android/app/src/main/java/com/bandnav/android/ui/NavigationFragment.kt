@@ -261,32 +261,37 @@ class NavigationFragment : Fragment() {
         dialog.setContentView(sheetBinding.root)
 
         var lastFrame: RenderedFrame? = null
-
-        fun renderNow() {
-            val s = app.navigationRepository.state.value
-            val center = s.location ?: GeoCoord(-6.2088, 106.8456)
-            val frame = MapFrameRenderer.render(
-                center = center,
-                headingDegrees = s.headingDegrees,
-                speedKmh = s.speedKmh,
-                route = s.activeRoute,
-                step = s.currentStep
-            )
-            lastFrame = frame
-            sheetBinding.bandPreviewImage.setImageBitmap(frame.bitmap)
-            sheetBinding.bandPreviewMeta.text = String.format(
-                Locale.US,
-                "192x490 · JPEG %.1f KB",
-                frame.jpegBytes.size / 1024.0
-            )
-        }
-
-        renderNow()
-        sheetBinding.refreshFrameButton.setOnClickListener { renderNow() }
         val ble = app.bleManager
         val spp = app.sppClient
         val navRepo = app.navigationRepository
         val prefs = app.preferences
+
+        fun renderNow() {
+            val s = navRepo.state.value
+            val center = s.location ?: GeoCoord(-6.2088, 106.8456)
+            sheetBinding.bandPreviewMeta.text = "Memuat peta OSM..."
+            viewLifecycleOwner.lifecycleScope.launch {
+                val frame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val mapBg = MapFrameRenderer.renderMapBackgroundOnly(
+                        center = center,
+                        headingDegrees = s.headingDegrees,
+                        route = s.activeRoute,
+                        jpegQuality = 55
+                    )
+                    mapBg
+                }
+                lastFrame = frame
+                sheetBinding.bandPreviewImage.setImageBitmap(frame.bitmap)
+                sheetBinding.bandPreviewMeta.text = String.format(
+                    Locale.US,
+                    "192x490 · OSM JPEG %.1f KB",
+                    frame.jpegBytes.size / 1024.0
+                )
+            }
+        }
+
+        renderNow()
+        sheetBinding.refreshFrameButton.setOnClickListener { renderNow() }
 
         sheetBinding.sendFrameButton.setOnClickListener {
             val s = navRepo.state.value

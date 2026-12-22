@@ -124,23 +124,32 @@ object MapFrameRenderer {
     private fun fetchTile(z: Int, x: Int, y: Int): Bitmap? {
         val key = "$z/$x/$y"
         tileCache[key]?.let { return it }
-        return runCatching {
-            val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4_000
-                readTimeout = 4_000
-                setRequestProperty("User-Agent", "Navil-Android/0.7.0")
-            }
-            try {
-                if (conn.responseCode != 200) return@runCatching null
-                val bmp = BitmapFactory.decodeStream(conn.inputStream) ?: return@runCatching null
+        // CartoDB dark tiles look razor-sharp on AMOLED Mi Band 9 and avoid OSM 403 blocks.
+        val urls = listOf(
+            "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png",
+            "https://tile.openstreetmap.org/$z/$x/$y.png"
+        )
+        for (urlStr in urls) {
+            val bmp = runCatching {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 Navil/0.7.1")
+                }
+                try {
+                    if (conn.responseCode != 200) return@runCatching null
+                    BitmapFactory.decodeStream(conn.inputStream)
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+            if (bmp != null) {
                 if (tileCache.size > 48) tileCache.clear()
                 tileCache[key] = bmp
-                bmp
-            } finally {
-                conn.disconnect()
+                return bmp
             }
-        }.getOrNull()
+        }
+        return null
     }
 
     fun render(
