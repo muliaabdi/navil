@@ -142,20 +142,19 @@ export default {
   text-align: center;
 }
 .arrow-stage {
-  width: 144px;
-  height: 144px;
+  width: 120px;
+  height: 120px;
   align-items: center;
   justify-content: center;
 }
 .arrow-img {
-  width: 128px;
-  height: 128px;
+  width: 112px;
+  height: 112px;
 }
 .speed-pill {
-  height: 46px;
-  padding-left: 20px;
-  padding-right: 20px;
-  border-radius: 23px;
+  width: 152px;
+  height: 64px;
+  border-radius: 32px;
   background-color: #0f766e;
   flex-direction: row;
   align-items: center;
@@ -163,12 +162,12 @@ export default {
 }
 .speed {
   color: #ffffff;
-  font-size: 26px;
+  font-size: 38px;
   font-weight: bold;
 }
 .unit {
   color: #ccfbf1;
-  font-size: 13px;
+  font-size: 14px;
 }
 .bottom-card {
   width: 192px;
