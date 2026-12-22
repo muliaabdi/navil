@@ -31,6 +31,7 @@ class MiBandSppClient(context: Context) {
     private var txSeq: Int = 2
     private var rxBuffer: ByteArray = ByteArray(0)
     @Volatile private var autoAckEnabled: Boolean = false
+    private val appFingerprints = mutableMapOf<String, ByteArray>()
 
     val isAuthenticated: Boolean
         get() = sessionKeys != null && socket?.isConnected == true
@@ -147,6 +148,69 @@ class MiBandSppClient(context: Context) {
             AuthReport(true, "AUTH OK | $batSummary | $infoSummary | $rpkSummary")
         } catch (e: Exception) {
             AuthReport(false, "Auth error: ${e.message}")
+        }
+    }
+
+    /**
+     * Sends a live navigation HUD JSON packet directly to `com.bandnav.band` via
+     * ThirdpartyApp SEND_PHONE_MESSAGE (Command{type=20, subtype=8}).
+     */
+    suspend fun sendNavHud(
+        packageName: String = "com.bandnav.band",
+        speedKmh: Int,
+        distance: String,
+        street: String,
+        vibrate: Boolean = true,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val keys = sessionKeys
+            ?: return@withContext AuthReport(false, "Belum auth SPP — jalankan Auth & Tes (SPP) dulu.")
+
+        var fp = appFingerprints[packageName]
+        if (fp == null) {
+            sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
+            fp = appFingerprints[packageName]
+        }
+        if (fp == null) {
+            return@withContext AuthReport(false, "Fingerprint $packageName tidak ditemukan di RpkList.")
+        }
+
+        try {
+            // 1. Mark companion app CONNECTED (triggers conn.onopen)
+            val statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName, fp, status = 1)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, statusCmd)
+                )
+            )
+            Thread.sleep(80)
+
+            // 2. Send JSON payload (triggers conn.onmessage)
+            val json = org.json.JSONObject()
+                .put("type", "nav")
+                .put("speed", speedKmh)
+                .put("distance", distance)
+                .put("street", street)
+                .put("vibrate", vibrate)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+
+            val msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName, fp, json)
+            writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = nextSeq(),
+                    channel = MiWearProtocol.CH_PB,
+                    opcode = MiWearProtocol.OP_ENCRYPTED,
+                    payload = MiWearProtocol.aes128Ctr(keys.encKey, msgCmd)
+                )
+            )
+            onLog("HUD terkirim ke $packageName (${json.size}B): $speedKmh km/h, $distance, $street")
+            AuthReport(true, "HUD terkirim ke Mi Band 9 ($distance · $street)")
+        } catch (e: Exception) {
+            AuthReport(false, "Gagal kirim HUD: ${e.message}")
         }
     }
 
@@ -355,8 +419,13 @@ class MiBandSppClient(context: Context) {
             val rpkMsg = cmd.firstBytes(22)?.let { MiWearProtocol.parsePb(it) }
             val rpkList = rpkMsg?.firstBytes(1)?.let { MiWearProtocol.parsePb(it) }
             val apps = rpkList?.bytes?.get(1).orEmpty().mapNotNull { entry ->
-                MiWearProtocol.parsePb(entry).firstString(5)
-                    ?: MiWearProtocol.parsePb(entry).firstString(1)
+                val item = MiWearProtocol.parsePb(entry)
+                val pkg = item.firstString(1)
+                val fp = item.firstBytes(2)
+                if (pkg != null && fp != null) {
+                    appFingerprints[pkg] = fp
+                }
+                item.firstString(5) ?: pkg
             }
             if (apps.isNotEmpty()) {
                 return "Apps(${apps.size})=${apps.take(5).joinToString(",")}"

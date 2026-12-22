@@ -183,7 +183,24 @@ class NavigationFragment : Fragment() {
         renderNow()
         sheetBinding.refreshFrameButton.setOnClickListener { renderNow() }
         sheetBinding.sendFrameButton.setOnClickListener {
-            lastFrame?.let { app.bleManager.sendFramePreview(it.jpegBytes) }
+            val s = app.navigationRepository.state.value
+            val speed = if (s.speedKmh > 0) s.speedKmh else 42
+            val dist = s.currentStep?.formattedDistance() ?: "50 m"
+            val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
+            if (app.sppClient.isAuthenticated) {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val report = app.sppClient.sendNavHud(
+                        speedKmh = speed,
+                        distance = dist,
+                        street = street,
+                        vibrate = true,
+                        onLog = { msg -> app.bleManager.logExternal(msg) }
+                    )
+                    app.bleManager.logExternal(report.details)
+                }
+            } else {
+                lastFrame?.let { app.bleManager.sendFramePreview(it.jpegBytes) }
+            }
             dialog.dismiss()
         }
         dialog.show()

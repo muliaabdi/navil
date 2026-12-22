@@ -225,6 +225,37 @@ object MiWearProtocol {
     }
 
     /**
+     * Command{type=20, subtype=7, thirdparty_app(22){app_status(8){basic_info(1), status(2)=1(CONNECTED)}}}
+     */
+    fun buildThirdPartyAppStatus(packageName: String, fingerprint: ByteArray, status: Int = 1): ByteArray {
+        val basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        val appStatus = pbBytes(1, basicInfo) + pbUint(2, status.toLong())
+        val thirdParty = pbBytes(8, appStatus)
+        return buildCommand(type = 20, subtype = 7, bodyField = 22, body = thirdParty)
+    }
+
+    /**
+     * Command{type=20, subtype=8, thirdparty_app(22){message_content(9){basic_info(1), content(2)}}}
+     * Delivers bytes directly to `@system.interconnect` `conn.onmessage` on Mi Band 9!
+     */
+    fun buildThirdPartyMessage(packageName: String, fingerprint: ByteArray, content: ByteArray): ByteArray {
+        val basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        val msgContent = pbBytes(1, basicInfo) + pbBytes(2, content)
+        val thirdParty = pbBytes(9, msgContent)
+        return buildCommand(type = 20, subtype = 8, bodyField = 22, body = thirdParty)
+    }
+
+    /**
+     * Command{type=20, subtype=4, thirdparty_app(22){launch_info(6){basic_info(1), uri(2)}}}
+     */
+    fun buildThirdPartyLaunchApp(packageName: String, fingerprint: ByteArray, uri: String = "/pages/index"): ByteArray {
+        val basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        val launchInfo = pbBytes(1, basicInfo) + pbString(2, uri)
+        val thirdParty = pbBytes(6, launchInfo)
+        return buildCommand(type = 20, subtype = 4, bodyField = 22, body = thirdParty)
+    }
+
+    /**
      * Command{type=20, subtype=1, rpkMessage(22){rpkInfo(2){id(1), unknown2(2)=3, size(3)}}}
      * Note: field 2 MUST be constant 3; file size MUST be in field 3.
      */
