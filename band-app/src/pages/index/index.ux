@@ -1,7 +1,7 @@
 <template>
-  <div class="root">
-    <!-- Portrait 2-segment layout (v0.9.6) -->
-    <div show="{{isPortrait}}" class="portrait-wrap">
+  <stack class="root">
+    <!-- Portrait 2-segment layout -->
+    <div if="{{isPortrait}}" class="portrait-wrap">
       <div class="top-segment">
         <div class="clock-pill">
           <text class="clock">{{clock}}</text>
@@ -25,7 +25,7 @@
     </div>
 
     <!-- True Landscape layout using pre-rotated 90deg CW PNG sprites (zero CSS transform) -->
-    <div show="{{isLandscape}}" class="landscape-wrap">
+    <div if="{{isLandscape}}" class="landscape-wrap">
       <div class="land-top">
         <image class="land-arrow" src="{{landArrowSrc}}"></image>
       </div>
@@ -44,7 +44,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </stack>
 </template>
 
 <script>
