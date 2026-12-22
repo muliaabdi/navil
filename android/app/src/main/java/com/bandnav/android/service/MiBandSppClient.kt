@@ -28,8 +28,9 @@ class MiBandSppClient(context: Context) {
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private var sessionKeys: MiWearProtocol.SessionKeys? = null
-    private var txSeq: Int = 1
+    private var txSeq: Int = 2
     private var rxBuffer: ByteArray = ByteArray(0)
+    @Volatile private var autoAckEnabled: Boolean = false
 
     data class AuthReport(
         val authenticated: Boolean,
@@ -132,9 +133,10 @@ class MiBandSppClient(context: Context) {
                 ?: return@withContext AuthReport(false, "Tidak ada balasan Auth Confirm.")
 
             sessionKeys = keys
+            autoAckEnabled = true
             onLog("SPP: AUTH SUKSES! (resp len=${confirmResp.payload.size})")
 
-            // 5. Probe battery (type=2, subtype=1) + device info (type=2, subtype=2)
+            // 5. Probe battery (type=2, subtype=1) + device info (type=2, subtype=2) + rpk list (type=20, subtype=0)
             val batSummary = sendEncryptedProbe(type = 2, subtype = 1, label = "Battery", onLog = onLog)
             val infoSummary = sendEncryptedProbe(type = 2, subtype = 2, label = "DeviceInfo", onLog = onLog)
             val rpkSummary = sendEncryptedProbe(type = 20, subtype = 0, label = "RpkList", onLog = onLog)
@@ -161,14 +163,64 @@ class MiBandSppClient(context: Context) {
             payload = encrypted
         )
         writeRaw(frame)
-        val resp = readNextDataFrame(timeoutMs = 3_000, onLog = onLog) ?: return "$label=timeout"
-        val decoded = if (resp.opcode == MiWearProtocol.OP_ENCRYPTED) {
-            MiWearProtocol.aes128Ctr(keys.decKey, resp.payload)
-        } else {
-            resp.payload
+        // Wait for a response matching the requested Command.type (ignore async event pushes).
+        val deadline = System.currentTimeMillis() + 3_500
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+            val resp = readNextDataFrame(timeoutMs = remaining, onLog = onLog) ?: break
+            val decoded = if (resp.opcode == MiWearProtocol.OP_ENCRYPTED) {
+                MiWearProtocol.aes128Ctr(keys.decKey, resp.payload)
+            } else {
+                resp.payload
+            }
+            val cmd = MiWearProtocol.parsePb(decoded)
+            val respType = cmd.firstVarint(1)?.toInt() ?: -1
+            val respSub = cmd.firstVarint(2)?.toInt() ?: -1
+            if (respType == type && respSub == subtype) {
+                val summary = formatDecodedProbe(type, subtype, cmd, decoded)
+                onLog("SPP $label ($respType/$respSub, ${decoded.size}B): $summary")
+                return summary
+            } else {
+                onLog("SPP async ($respType/$respSub, ${decoded.size}B): ${MiWearProtocol.bytesToHex(decoded.take(16).toByteArray())}")
+            }
         }
-        onLog("SPP $label (${decoded.size}B): ${MiWearProtocol.bytesToHex(decoded.take(24).toByteArray())}")
-        return "$label=${decoded.size}B"
+        return "$label=timeout"
+    }
+
+    private fun formatDecodedProbe(type: Int, subtype: Int, cmd: MiWearProtocol.PbMessage, raw: ByteArray): String {
+        if (type == 2 && subtype == 1) {
+            val sys = cmd.firstBytes(4)?.let { MiWearProtocol.parsePb(it) }
+            // system(4) -> power(2) -> battery(1) -> level(1)
+            val power = sys?.firstBytes(2)?.let { MiWearProtocol.parsePb(it) }
+            val battery = power?.firstBytes(1)?.let { MiWearProtocol.parsePb(it) }
+            val level = battery?.firstVarint(1)
+            if (level != null && level in 0..100) {
+                return "Bat=${level}%"
+            }
+        }
+        if (type == 2 && subtype == 2) {
+            val sys = cmd.firstBytes(4)?.let { MiWearProtocol.parsePb(it) }
+            val devInfo = sys?.firstBytes(3)?.let { MiWearProtocol.parsePb(it) }
+                ?: sys?.firstBytes(2)?.let { MiWearProtocol.parsePb(it) }
+            val serial = devInfo?.firstString(1)
+            val fw = devInfo?.firstString(2) ?: devInfo?.firstString(3)
+            if (serial != null || fw != null) {
+                return listOfNotNull(serial, fw).joinToString(" / ")
+            }
+        }
+        if (type == 20) {
+            val rpkMsg = cmd.firstBytes(22)?.let { MiWearProtocol.parsePb(it) }
+            val rpkList = rpkMsg?.firstBytes(1)?.let { MiWearProtocol.parsePb(it) }
+            val apps = rpkList?.bytes?.get(1).orEmpty().mapNotNull { entry ->
+                MiWearProtocol.parsePb(entry).firstString(5)
+                    ?: MiWearProtocol.parsePb(entry).firstString(1)
+            }
+            if (apps.isNotEmpty()) {
+                return "Apps(${apps.size})=${apps.take(5).joinToString(",")}"
+            }
+            return "Apps(0)"
+        }
+        return MiWearProtocol.bytesToHex(raw.take(24).toByteArray())
     }
 
     @SuppressLint("MissingPermission")
@@ -220,7 +272,12 @@ class MiBandSppClient(context: Context) {
                             onLog("SPP RX raw (${n}B): ${MiWearProtocol.bytesToHex(chunk.take(24).toByteArray())}")
                         }
                         for (f in frames) {
-                            onLog("SPP RX frame: type=${f.type} seq=${f.seq} len=${f.body.size}")
+                            if (f.type == MiWearProtocol.PKT_DATA && autoAckEnabled) {
+                                // Always ACK incoming Data frames immediately to stop band retry floods.
+                                runCatching { writeRaw(MiWearProtocol.encodeAck(f.seq)) }
+                            } else if (f.type != MiWearProtocol.PKT_ACK) {
+                                onLog("SPP RX frame: type=${f.type} seq=${f.seq} len=${f.body.size}")
+                            }
                             frameQueue.offer(f)
                         }
                     }
@@ -249,8 +306,9 @@ class MiBandSppClient(context: Context) {
                 continue
             }
             if (frame.type == MiWearProtocol.PKT_DATA) {
-                // MUST ACK every received Data frame with matching seq
-                writeRaw(MiWearProtocol.encodeAck(frame.seq))
+                if (!autoAckEnabled) {
+                    writeRaw(MiWearProtocol.encodeAck(frame.seq))
+                }
                 val data = MiWearProtocol.unpackData(frame.body)
                 if (data != null) return data
             } else {
@@ -261,6 +319,7 @@ class MiBandSppClient(context: Context) {
     }
 
     fun close() {
+        autoAckEnabled = false
         sessionKeys = null
         readerThread?.interrupt()
         readerThread = null
