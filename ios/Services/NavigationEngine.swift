@@ -23,14 +23,32 @@ final class NavigationEngine: NSObject, ObservableObject {
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = 3
-        locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
     }
 
     func requestLocationPermission() {
-        locationManager.requestWhenInUseAuthorization()
-        locationManager.startUpdatingLocation()
-        locationManager.startUpdatingHeading()
+        startUpdatesIfAuthorized()
+    }
+
+    private func startUpdatesIfAuthorized() {
+        switch locationManager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            locationManager.allowsBackgroundLocationUpdates = true
+            locationManager.showsBackgroundLocationIndicator = true
+            locationManager.startUpdatingLocation()
+            if CLLocationManager.headingAvailable() {
+                locationManager.startUpdatingHeading()
+            }
+            if errorMessage?.hasPrefix("GPS error") == true || errorMessage?.hasPrefix("Izin lokasi") == true {
+                errorMessage = nil
+            }
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            errorMessage = "Izin lokasi ditolak. Aktifkan di Pengaturan -> Navil -> Lokasi."
+        @unknown default:
+            locationManager.requestWhenInUseAuthorization()
+        }
     }
 
     func searchPlaces(query: String) async {
@@ -60,7 +78,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     func calculateRoute(to destination: MKMapItem) async {
-        guard let origin = userLocation?.coordinate else {
+        guard let origin = (userLocation ?? locationManager.location)?.coordinate else {
             errorMessage = "Lokasi GPS belum tersedia. Pastikan izin lokasi aktif."
             return
         }
@@ -152,10 +170,21 @@ final class NavigationEngine: NSObject, ObservableObject {
 }
 
 extension NavigationEngine: CLLocationManagerDelegate {
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            startUpdatesIfAuthorized()
+        }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last else { return }
         Task { @MainActor in
             userLocation = latest
+            if errorMessage?.hasPrefix("GPS error") == true
+                || errorMessage?.hasPrefix("Izin lokasi") == true
+                || errorMessage?.hasPrefix("Lokasi GPS") == true {
+                errorMessage = nil
+            }
             let rawSpeed = max(0, latest.speed)
             speedKmh = Int((rawSpeed * 3.6).rounded())
             if latest.course >= 0 {
@@ -175,6 +204,20 @@ extension NavigationEngine: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if let clError = error as? CLError {
+            switch clError.code {
+            case .locationUnknown, .headingFailure:
+                // Transient condition while CoreLocation acquires a GPS/compass fix.
+                return
+            case .denied:
+                Task { @MainActor in
+                    errorMessage = "Izin lokasi ditolak. Aktifkan di Pengaturan -> Navil -> Lokasi."
+                }
+                return
+            default:
+                break
+            }
+        }
         Task { @MainActor in
             errorMessage = "GPS error: \(error.localizedDescription)"
         }
