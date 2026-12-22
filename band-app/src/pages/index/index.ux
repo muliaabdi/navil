@@ -67,7 +67,12 @@ function decodeBase64ToUint8(b64) {
     if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
     if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
   }
-  return out.subarray(0, p).slice().buffer
+  const ab = new ArrayBuffer(p)
+  const view = new Uint8Array(ab)
+  for (let k = 0; k < p; k++) {
+    view[k] = out[k]
+  }
+  return ab
 }
 
 export default {
@@ -154,7 +159,7 @@ export default {
         }
       })
     } catch (e) {
-      this.status = 'ChunkErr'
+      this.status = 'CE:' + String(e && e.message ? e.message : e).slice(0, 14)
     }
   },
   onShow() {
