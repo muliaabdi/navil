@@ -152,7 +152,9 @@ struct NavigationTabView: View {
 
                             if navEngine.isNavigating {
                                 Button(role: .destructive) {
+                                    stopAutoStream()
                                     navEngine.stopNavigation()
+                                    bleManager.disconnect()
                                 } label: {
                                     Text("Stop")
                                 }

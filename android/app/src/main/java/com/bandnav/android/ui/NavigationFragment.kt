@@ -82,11 +82,19 @@ class NavigationFragment : Fragment() {
         binding.stopButton.setOnClickListener {
             stopAutoStream()
             app.navigationRepository.stopNavigation()
+            // Release SPP so Mi Fitness automatically reconnects after the trip.
+            app.sppClient.close()
+            app.bleManager.logExternal("SPP dilepas — Mi Fitness dapat tersambung kembali.")
         }
         binding.bandPill.setOnClickListener {
             val spp = app.sppClient
             val prefs = app.preferences
             val ble = app.bleManager
+            if (spp.isAuthenticated && !app.navigationRepository.state.value.isNavigating) {
+                spp.close()
+                ble.logExternal("SPP dilepas manual untuk Mi Fitness.")
+                return@setOnClickListener
+            }
             viewLifecycleOwner.lifecycleScope.launch {
                 val report = spp.ensureConnected(prefs) { msg -> ble.logExternal(msg) }
                 ble.logExternal(report.details)
@@ -113,7 +121,7 @@ class NavigationFragment : Fragment() {
                     spp.statusText.collect { text ->
                         _binding?.let { b ->
                             val connected = spp.isAuthenticated
-                            b.bandPill.text = if (connected) "● $text" else "○ $text (tap to connect)"
+                            b.bandPill.text = if (connected) "● $text (tap to release)" else "○ $text (tap to connect)"
                             b.bandPill.setBackgroundColor(
                                 if (connected) Color.rgb(220, 245, 226) else Color.rgb(232, 238, 248)
                             )
