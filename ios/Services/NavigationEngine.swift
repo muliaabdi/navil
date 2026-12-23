@@ -39,7 +39,10 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var activeRoute: NavRoute?
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
-    @Published var isNavigating: Bool = false
+    @Published var isNavigating: Bool = false {
+        didSet { if isNavigating != oldValue { refreshLocationUpdates() } }
+    }
+    private var isInForeground = true
     @Published var isRerouting: Bool = false
     @Published private(set) var isSimulating: Bool = false
     @Published var errorMessage: String?
@@ -67,11 +70,31 @@ final class NavigationEngine: NSObject, ObservableObject {
         startUpdatesIfAuthorized()
     }
 
+    func setForeground(_ foreground: Bool) {
+        isInForeground = foreground
+        refreshLocationUpdates()
+    }
+
+    /// GPS stays on in the background only for a route or the HUD; otherwise it stops with the app.
+    private func refreshLocationUpdates() {
+        let status = locationManager.authorizationStatus
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
+        let needsBackground = isNavigating || UserDefaults.standard.bool(forKey: "hud_without_route")
+        if isInForeground || needsBackground {
+            startUpdatesIfAuthorized()
+        } else {
+            locationManager.stopUpdatingLocation()
+            locationManager.stopUpdatingHeading()
+            locationManager.allowsBackgroundLocationUpdates = false
+        }
+    }
+
     private func startUpdatesIfAuthorized() {
         switch locationManager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            locationManager.allowsBackgroundLocationUpdates = true
-            locationManager.showsBackgroundLocationIndicator = true
+            let needsBackground = isNavigating || UserDefaults.standard.bool(forKey: "hud_without_route")
+            locationManager.allowsBackgroundLocationUpdates = needsBackground
+            locationManager.showsBackgroundLocationIndicator = needsBackground
             locationManager.startUpdatingLocation()
             if CLLocationManager.headingAvailable() {
                 locationManager.startUpdatingHeading()
