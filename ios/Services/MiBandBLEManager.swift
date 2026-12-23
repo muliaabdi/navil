@@ -146,9 +146,34 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }) ?? connected.first {
             appendLog("Found a band paired with iOS: \(band.name ?? "Xiaomi Band")")
             connect(peripheral: band)
+        } else if let band = lastBand() {
+            // A bonded band often stops advertising, so a scan would never find it.
+            appendLog("Reconnecting to the last used band...")
+            connect(peripheral: band)
+            scanIfNotConnected(band, afterNs: 12_000_000_000)
         } else {
             appendLog("Band not in retrieveConnectedPeripherals, falling back to BLE scan...")
             startScan()
+        }
+    }
+
+    private static let lastBandKey = "last_band_peripheral_id"
+
+    private func lastBand() -> CBPeripheral? {
+        guard let saved = UserDefaults.standard.string(forKey: Self.lastBandKey),
+              let id = UUID(uuidString: saved) else { return nil }
+        return centralManager.retrievePeripherals(withIdentifiers: [id]).first
+    }
+
+    /// CoreBluetooth connect requests never time out, so fall back to scanning ourselves.
+    private func scanIfNotConnected(_ band: CBPeripheral, afterNs: UInt64) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: afterNs)
+            guard let self, self.activePeripheral === band, band.state != .connected else { return }
+            self.centralManager.cancelPeripheralConnection(band)
+            self.activePeripheral = nil
+            self.appendLog("Last used band did not answer, scanning...")
+            self.startScan()
         }
     }
 
@@ -379,6 +404,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             authStage = .authenticated
             isAuthenticated = true
             connectionStatus = "Mi Band 9 Connected"
+            if let id = activePeripheral?.identifier {
+                UserDefaults.standard.set(id.uuidString, forKey: Self.lastBandKey)
+            }
             appendLog("BLE V2: AUTH OK! Fetching RpkList...")
             sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
             sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 1))
