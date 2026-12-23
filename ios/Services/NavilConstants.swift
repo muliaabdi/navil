@@ -3,7 +3,7 @@ import Foundation
 /// Values shared across the iOS app; keep in step with Android's BandConstants.kt.
 enum NavilConstants {
     /// Must match `package` in band-app/src/manifest.json.
-    static let bandPackage = "com.bandnav.band"
+    static let bandPackage = "com.bandnav.band2"
     static let rpkResourceName = "navil"
 
     static let vibrateShortMeters = 50.0
