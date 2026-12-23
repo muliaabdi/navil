@@ -15,6 +15,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.bandnav.android.BandNavApplication
 import com.bandnav.android.databinding.FragmentNavigationBinding
 import com.bandnav.android.databinding.SheetBandPreviewBinding
+import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
@@ -83,8 +84,10 @@ class NavigationFragment : Fragment() {
                 app.navigationRepository.startRouteTo(place)
             }
         }
-        binding.modeMotorPill.setOnClickListener { updateVehicleMode(isMotor = true) }
-        binding.modeCarPill.setOnClickListener { updateVehicleMode(isMotor = false) }
+        modeButtons().forEach { (mode, button) ->
+            button.setOnClickListener { selectTravelMode(mode) }
+        }
+        renderTravelMode(app.navigationRepository.travelMode)
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.simulateButton.setOnClickListener {
             val navRepo = app.navigationRepository
@@ -125,14 +128,22 @@ class NavigationFragment : Fragment() {
         }
     }
 
-    private fun updateVehicleMode(isMotor: Boolean) {
-        val activeBg = com.bandnav.android.R.drawable.bg_pill_teal
-        val inactiveBg = com.bandnav.android.R.drawable.bg_pill_outline
-        val ink = ContextCompat.getColor(requireContext(), com.bandnav.android.R.color.navil_ink)
-        binding.modeMotorPill.setBackgroundResource(if (isMotor) activeBg else inactiveBg)
-        binding.modeMotorPill.setTextColor(if (isMotor) Color.WHITE else ink)
-        binding.modeCarPill.setBackgroundResource(if (!isMotor) activeBg else inactiveBg)
-        binding.modeCarPill.setTextColor(if (!isMotor) Color.WHITE else ink)
+    private fun modeButtons() = listOf(
+        TravelMode.MOTOR to binding.modeMotorPill,
+        TravelMode.CAR to binding.modeCarPill,
+        TravelMode.WALK to binding.modeWalkPill
+    )
+
+    private fun selectTravelMode(mode: TravelMode) {
+        renderTravelMode(mode)
+        // App scope: the recalculation must finish even if the user switches tabs.
+        app.appScope.launch { app.navigationRepository.setTravelMode(mode) }
+    }
+
+    private fun renderTravelMode(selected: TravelMode) {
+        modeButtons().forEach { (mode, button) ->
+            button.isSelected = mode == selected
+        }
     }
 
     private fun runSearch() {

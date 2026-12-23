@@ -32,6 +32,8 @@ jobs:
         run: xcodegen generate
 
       - name: Build unsigned .app via xcodebuild
+        env:
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
         run: |
           xcodebuild -project Navil.xcodeproj \
             -scheme Navil \

@@ -13,6 +13,7 @@ import com.bandnav.android.model.NavStep
 import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
 import com.bandnav.android.model.RouteData
+import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.TurnManeuver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ import kotlin.math.roundToInt
 
 class NavigationRepository(
     context: Context,
+    private val preferences: BandPreferences,
     private val geocodingService: GeocodingService = GeocodingService(),
     private val routingService: RoutingService = RoutingService(),
     private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -44,7 +46,10 @@ class NavigationRepository(
     private val offRouteTracker = OffRouteTracker()
     private var activeDestination: PlaceResult? = null
     private var rerouteJob: Job? = null
+    // Bumped on every new route request and on stop, so a slow response cannot overwrite a newer one.
+    private var routeRequestId = 0
     private var stepIndex = 0
+    private val turnPassDetector = TurnPassDetector()
     private var listening = false
     private var simulationJob: Job? = null
 
@@ -110,6 +115,18 @@ class NavigationRepository(
         _state.update { it.copy(searchResults = emptyList()) }
     }
 
+    val travelMode: TravelMode get() = preferences.travelMode
+
+    suspend fun setTravelMode(mode: TravelMode) {
+        if (mode == preferences.travelMode) return
+        preferences.travelMode = mode
+        val destination = activeDestination ?: return
+        if (!_state.value.isNavigating) return
+        stopSimulation()
+        rerouteJob?.cancel()
+        startRouteTo(destination)
+    }
+
     suspend fun startRouteTo(place: PlaceResult) {
         val origin = _state.value.location
         if (origin == null) {
@@ -117,9 +134,11 @@ class NavigationRepository(
             return
         }
         _state.update { it.copy(searchResults = emptyList(), errorMessage = null, isRerouting = false) }
+        val requestId = ++routeRequestId
         runCatching {
-            routingService.calculateRoute(origin, place.coord, place.name)
+            routingService.calculateRoute(origin, place.coord, place.name, preferences.travelMode)
         }.onSuccess { route ->
+            if (requestId != routeRequestId) return@onSuccess
             activeDestination = place
             offRouteTracker.resetAll()
             stepIndex = if (route.steps.size > 1) 1 else 0
@@ -132,11 +151,13 @@ class NavigationRepository(
                 )
             }
         }.onFailure { err ->
+            if (requestId != routeRequestId) return@onFailure
             _state.update { it.copy(errorMessage = "Route calculation failed: ${err.message}") }
         }
     }
 
     fun stopNavigation() {
+        routeRequestId++
         stopSimulation()
         rerouteJob?.cancel()
         rerouteJob = null
@@ -199,7 +220,7 @@ class NavigationRepository(
                             it.copy(
                                 location = interp,
                                 headingDegrees = segBearing,
-                                speedKmh = if (step.maneuver == TurnManeuver.ARRIVE) 0 else 36,
+                                speedKmh = if (step.maneuver == TurnManeuver.ARRIVE) 0 else SIMULATION_SPEED_KMH,
                                 isNavigating = true,
                                 currentStep = step.copy(distanceMeters = dists[j])
                             )
@@ -210,26 +231,49 @@ class NavigationRepository(
                 }
             } else {
                 val points = route.geometry
-                for (i in points.indices) {
-                    if (!isActive) break
-                    val coord = points[i]
-                    val next = points.getOrNull(i + 1)
-                    val bearing = next?.let { bearingDegrees(coord, it) } ?: _state.value.headingDegrees
-                    val speed = if (i == points.lastIndex) 0 else 36
-                    val step = resolveCurrentStep(route, coord)
-                    _state.update {
-                        it.copy(
-                            location = coord,
-                            speedKmh = speed,
-                            headingDegrees = bearing,
-                            isNavigating = true,
-                            currentStep = step
-                        )
+                val strideMeters = SIMULATION_SPEED_KMH / 3.6 * SIMULATION_TICK_MS / 1000.0
+                var segment = 0
+                var offsetMeters = 0.0
+                while (isActive && segment < points.lastIndex) {
+                    val from = points[segment]
+                    val to = points[segment + 1]
+                    val length = distanceMeters(from, to)
+                    if (offsetMeters >= length) {
+                        offsetMeters -= length
+                        segment++
+                        continue
                     }
-                    delay(1_200L)
+                    val fraction = offsetMeters / length
+                    publishSimulatedPosition(
+                        route,
+                        GeoCoord(
+                            from.latitude + (to.latitude - from.latitude) * fraction,
+                            from.longitude + (to.longitude - from.longitude) * fraction
+                        ),
+                        bearingDegrees(from, to),
+                        SIMULATION_SPEED_KMH
+                    )
+                    delay(SIMULATION_TICK_MS)
+                    offsetMeters += strideMeters
+                }
+                if (isActive) {
+                    publishSimulatedPosition(route, points.last(), _state.value.headingDegrees, 0)
                 }
                 _isSimulating.value = false
             }
+        }
+    }
+
+    private fun publishSimulatedPosition(route: RouteData, coord: GeoCoord, heading: Float, speedKmh: Int) {
+        val step = resolveCurrentStep(route, coord)
+        _state.update {
+            it.copy(
+                location = coord,
+                speedKmh = speedKmh,
+                headingDegrees = heading,
+                isNavigating = true,
+                currentStep = step
+            )
         }
     }
 
@@ -323,7 +367,7 @@ class NavigationRepository(
         onLog("Off-route detected (>45 m). Rerouting to ${destination.name}...")
         rerouteJob = repoScope.launch {
             runCatching {
-                routingService.calculateRoute(origin, destination.coord, destination.name)
+                routingService.calculateRoute(origin, destination.coord, destination.name, preferences.travelMode)
             }.onSuccess { newRoute ->
                 if (!_state.value.isNavigating || activeDestination != destination) {
                     _state.update { it.copy(isRerouting = false) }
@@ -356,7 +400,7 @@ class NavigationRepository(
         if (route.steps.isEmpty()) return null
         if (stepIndex < route.steps.lastIndex) {
             val d = distanceMeters(user, route.steps[stepIndex].endCoord)
-            if (d < 20.0) stepIndex++
+            if (turnPassDetector.isPassed(route.steps[stepIndex], d)) stepIndex++
         }
         val active = route.steps[stepIndex.coerceIn(0, route.steps.lastIndex)]
         return active.copy(distanceMeters = distanceMeters(user, active.endCoord))
@@ -366,5 +410,10 @@ class NavigationRepository(
         val out = FloatArray(1)
         Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, out)
         return out[0].toDouble()
+    }
+
+    private companion object {
+        const val SIMULATION_SPEED_KMH = 20
+        const val SIMULATION_TICK_MS = 1_200L
     }
 }

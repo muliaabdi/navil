@@ -12,6 +12,7 @@ import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
 import com.bandnav.android.service.NavilForegroundService
+import com.bandnav.android.model.TurnManeuver
 import com.bandnav.android.service.TurnVibrationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,7 @@ class BandNavApplication : Application() {
         bleManager = MiBandBleManager(this)
         navigationRepository = NavigationRepository(
             context = this,
+            preferences = preferences,
             repoScope = appScope,
             onLog = { msg -> bleManager.logExternal(msg) }
         )
@@ -118,7 +120,7 @@ class BandNavApplication : Application() {
                         val distM = if (ext.distance.endsWith(" m")) {
                             ext.distance.substringBefore(' ').toDoubleOrNull() ?: 999.0
                         } else 999.0
-                        val vibMode = vibrationPolicy.resolve(distM, "gmaps_${ext.maneuver.name}")
+                        val vibMode = vibrationPolicy.resolve(distM, "gmaps_${ext.maneuver.name}", state.speedKmh, ext.maneuver == TurnManeuver.ARRIVE)
                         sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = ext.distance,
@@ -143,7 +145,7 @@ class BandNavApplication : Application() {
                             sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
                             delay(650L)
                         }
-                        val vibMode = vibrationPolicy.resolve(step.distanceMeters, "${step.maneuver.name}_${step.streetName}")
+                        val vibMode = vibrationPolicy.resolve(step.distanceMeters, "${step.maneuver.name}_${step.streetName}", state.speedKmh, step.maneuver == TurnManeuver.ARRIVE)
                         // Send updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
                         sendDarkMapIfNeeded(
                             center = state.location,

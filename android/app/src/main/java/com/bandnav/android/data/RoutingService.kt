@@ -3,6 +3,7 @@ package com.bandnav.android.data
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavStep
 import com.bandnav.android.model.RouteData
+import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.TurnManeuver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,9 +13,15 @@ class RoutingService {
     suspend fun calculateRoute(
         origin: GeoCoord,
         destination: GeoCoord,
-        destinationName: String
+        destinationName: String,
+        mode: TravelMode
     ): RouteData = withContext(Dispatchers.IO) {
-        val url = "https://router.project-osrm.org/route/v1/driving/" +
+        if (mode == TravelMode.MOTOR) {
+            val body = HttpJsonClient.get(ValhallaRoute.url(origin, destination))
+            return@withContext ValhallaRoute.parse(body, destinationName)
+        }
+
+        val url = routeBaseUrl(mode) +
             "${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}" +
             "?overview=full&geometries=geojson&steps=true"
 
@@ -38,6 +45,14 @@ class RoutingService {
             totalDurationSeconds = route.optDouble("duration", 0.0)
         )
     }
+
+    // The OSRM demo server only has the car profile, so walking uses the FOSSGIS foot server.
+    private fun routeBaseUrl(mode: TravelMode): String =
+        if (mode == TravelMode.WALK) {
+            "https://routing.openstreetmap.de/routed-foot/route/v1/driving/"
+        } else {
+            "https://router.project-osrm.org/route/v1/driving/"
+        }
 
     private fun parseGeometry(geometryObj: JSONObject): List<GeoCoord> {
         val coords = geometryObj.optJSONArray("coordinates") ?: return emptyList()

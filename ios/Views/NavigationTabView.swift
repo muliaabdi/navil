@@ -6,6 +6,7 @@ struct NavigationTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
+    @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
     @State private var query: String = ""
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var bandFrameImage: UIImage?
@@ -33,6 +34,8 @@ struct NavigationTabView: View {
                     .background(bleManager.isAuthenticated ? Color.green.opacity(0.16) : Color.secondary.opacity(0.14))
                     .foregroundStyle(bleManager.isAuthenticated ? Color.green : Color.primary)
                 }
+
+                travelModeSelector
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -183,6 +186,32 @@ struct NavigationTabView: View {
             vibrate: true,
             orientation: bandOrientation
         )
+    }
+
+    private var travelModeSelector: some View {
+        let palette = NavilPalette(isDark: darkMode)
+        return HStack(spacing: 6) {
+            ForEach(TravelMode.allCases) { mode in
+                let isSelected = navEngine.travelMode == mode
+                Button {
+                    Task {
+                        await navEngine.setTravelMode(mode)
+                        await refreshBandFrame()
+                    }
+                } label: {
+                    Label(mode.label, systemImage: mode.symbolName)
+                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(isSelected ? palette.onInk : palette.ink)
+                        .background(isSelected ? palette.teal : palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? palette.teal : palette.muted))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
     }
 
     private func refreshBandFrame() async {

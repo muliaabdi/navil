@@ -7,7 +7,12 @@ object BandConstants {
     const val RPK_ASSET = "navil.rpk"
 
     const val VIBRATE_SHORT_METERS = 50.0
-    const val VIBRATE_LONG_METERS = 25.0
+    const val VIBRATE_LONG_METERS = 30.0
+    const val VIBRATE_REPEAT_MIN_SPEED_KMH = 3
+    const val VIBRATE_REARM_METERS = 80.0
+    const val TURN_REACHED_METERS = 10.0
+    const val TURN_NEARBY_METERS = 30.0
+    const val TURN_PASSED_MARGIN_METERS = 10.0
 
     const val MAP_REFRESH_METERS = 25f
     const val MAP_REFRESH_HEADING_DEGREES = 15f

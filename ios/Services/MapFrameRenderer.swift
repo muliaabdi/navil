@@ -11,7 +11,7 @@ enum MapFrameRenderer {
     static func renderDarkSegmentMap(
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection,
-        route: MKRoute?,
+        route: NavRoute?,
         landscape: Bool = false,
         jpegQuality: CGFloat = 0.36
     ) async -> Data? {

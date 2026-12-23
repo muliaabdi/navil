@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val tomtomApiKey: String =
+    localProperties.getProperty("tomtom.apiKey") ?: System.getenv("TOMTOM_API_KEY").orEmpty()
 
 android {
     namespace = "com.bandnav.android"
@@ -13,6 +22,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "TOMTOM_API_KEY", "\"${tomtomApiKey.trim()}\"")
     }
 
     buildTypes {
@@ -36,6 +46,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

@@ -104,12 +104,22 @@ final class BandStreamController {
         lastMapRouteId = nil
     }
 
-    /// Short buzz at 50 m, long buzz at 25 m, once per turn.
+    /// Short buzz once at 50 m, then a long buzz on every tick at 30 m until the turn is passed.
+    /// Repeating pauses while stopped. Arrival buzzes long only once, since the rider stays there.
     private func vibrateMode(for step: NavStepInfo) -> String? {
         let key = "\(step.maneuver.velaKey)_\(step.streetName)"
-        if step.distanceMeters <= NavilConstants.vibrateLongMeters && lastLongVibrateKey != key {
-            lastLongVibrateKey = key
+        if step.distanceMeters > NavilConstants.vibrateRearmMeters {
+            lastShortVibrateKey = nil
+            lastLongVibrateKey = nil
+        }
+        if step.distanceMeters <= NavilConstants.vibrateLongMeters {
             lastShortVibrateKey = key
+            if step.maneuver != .arrive {
+                // GPS drift reports 1-2 km/h while standing still.
+                return navEngine.speedKmh >= NavilConstants.vibrateRepeatMinSpeedKmh ? "long" : nil
+            }
+            if lastLongVibrateKey == key { return nil }
+            lastLongVibrateKey = key
             return "long"
         }
         if step.distanceMeters <= NavilConstants.vibrateShortMeters && lastShortVibrateKey != key {

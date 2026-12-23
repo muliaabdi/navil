@@ -17,6 +17,17 @@ enum class TurnManeuver(val label: String) {
     ARRIVE("Arrive");
 
     companion object {
+        // Valhalla DirectionsLeg.Maneuver.Type values.
+        fun fromValhalla(type: Int): TurnManeuver = when (type) {
+            4, 5, 6 -> ARRIVE
+            10, 11 -> TURN_RIGHT
+            14, 15 -> TURN_LEFT
+            12, 13 -> U_TURN
+            9, 18, 20, 23, 37 -> SLIGHT_RIGHT
+            16, 19, 21, 24, 38 -> SLIGHT_LEFT
+            else -> STRAIGHT
+        }
+
         fun fromOsrm(type: String, modifier: String?): TurnManeuver {
             val t = type.lowercase()
             val m = modifier.orEmpty().lowercase()

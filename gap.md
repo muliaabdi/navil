@@ -25,12 +25,14 @@ Daftar temuan audit Clean Code, DRY, Scalability, Resilience, dan `antislop-code
 ### Verifikasi
 
 - [ ] **Compile & test iOS.** Perlu macOS: `xcodegen generate`, lalu `xcodebuild test -scheme Navil -destination 'platform=iOS Simulator,name=<simulator>'`. Target `NavilTests` (`iosTests/MiWearProtocolTests.swift`) belum pernah dijalankan, dan CI belum menjalankan test.
-- [ ] **Uji di perangkat (Mi Band 9):** install RPK (Android & iOS), stream navigasi (termasuk dari tab lain dan layar terkunci), Free ride, preview peta, dan perilaku saat Wi-Fi tanpa internet.
+- [ ] **Uji di perangkat (Mi Band 9):** install RPK (Android & iOS), getar belokan (50 m sekali, <=30 m berulang), stream navigasi (termasuk dari tab lain dan layar terkunci), Free ride, preview peta, dan perilaku saat Wi-Fi tanpa internet.
 
 ### Prioritas Menengah
 
 - [ ] **Sumber tile Google tanpa API key.** `GoogleTileSources.kt` mengambil tile langsung dari `mt*.google.com`. Ini melanggar ketentuan Google Maps dan aksesnya bisa diblokir kapan saja. Pilihan: Google Maps Platform resmi (API key) atau provider tile berlisensi.
 - [ ] **Kebijakan tile OSM.** Fallback `tile.openstreetmap.org` punya usage policy (butuh User-Agent yang mengidentifikasi aplikasi, tidak untuk pemakaian berat). UA sekarang `Mozilla/5.0 Navil/...`.
+- [ ] **Server rute publik.** `router.project-osrm.org` (mobil) dan `routing.openstreetmap.de` (jalan kaki) adalah server demo/komunitas tanpa SLA. Motor memakai `valhalla1.openstreetmap.de` (`motor_scooter`, sama dengan MyRoutes); tidak ada fallback, supaya motor tidak diam-diam diberi rute mobil.
+- [ ] **TomTom Search.** Key dibaca dari `tomtom.apiKey` di `android/local.properties` (atau env `TOMTOM_API_KEY`; iOS: build setting `TOMTOM_API_KEY`, di CI lewat secret). Key tertanam di app, jadi jangan bagikan APK/IPA tanpa pembatasan key. Kuota dan ketentuan menampilkan hasil di peta non-TomTom belum diverifikasi.
 
 ### Prioritas Rendah
 

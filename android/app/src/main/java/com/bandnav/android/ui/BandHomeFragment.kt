@@ -261,7 +261,7 @@ class BandHomeFragment : Fragment() {
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
         binding.appsValueText.text = snap.apps?.toString() ?: "-"
-        binding.versionValueText.text = snap.firmware ?: "0.9.23"
+        binding.versionValueText.text = snap.firmware ?: "-"
     }
 
     private fun renderBandPreview() {

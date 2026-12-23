@@ -2,6 +2,7 @@ package com.bandnav.android.service
 
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
+import com.bandnav.android.model.TravelMode
 
 class BandPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -21,6 +22,10 @@ class BandPreferences(context: Context) {
     var hudWithoutRoute: Boolean
         get() = prefs.getBoolean(KEY_HUD_WITHOUT_ROUTE, false)
         set(value) = prefs.edit().putBoolean(KEY_HUD_WITHOUT_ROUTE, value).apply()
+
+    var travelMode: TravelMode
+        get() = TravelMode.entries.firstOrNull { it.name == prefs.getString(KEY_TRAVEL_MODE, null) } ?: TravelMode.MOTOR
+        set(value) = prefs.edit().putString(KEY_TRAVEL_MODE, value.name).apply()
 
     var googleMapsBridge: Boolean
         get() = prefs.getBoolean(KEY_GOOGLE_MAPS_BRIDGE, false)
@@ -53,6 +58,7 @@ class BandPreferences(context: Context) {
         private const val KEY_NAME = "device_name"
         private const val KEY_AUTH = "auth_key_hex"
         private const val KEY_HUD_WITHOUT_ROUTE = "hud_without_route"
+        private const val KEY_TRAVEL_MODE = "travel_mode"
         private const val KEY_GOOGLE_MAPS_BRIDGE = "google_maps_bridge"
         private const val KEY_BAND_ORIENTATION = "band_orientation"
         private const val KEY_DARK_MODE = "dark_mode"

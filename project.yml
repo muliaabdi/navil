@@ -41,6 +41,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSLocationWhenInUseUsageDescription: "Dibutuhkan untuk menampilkan posisi, kecepatan, dan menghitung rute navigasi ke Mi Band 9."
         NSBluetoothAlwaysUsageDescription: "Dibutuhkan untuk terhubung dan mengirim tampilan navigasi ke Xiaomi Mi Band 9."
+        TomTomApiKey: "$(TOMTOM_API_KEY)"
         UIBackgroundModes:
           - location
           - bluetooth-central

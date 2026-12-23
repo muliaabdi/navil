@@ -7,6 +7,7 @@
     <string name="nav_settings">Settings</string>
     <string name="mode_motor">Bike</string>
     <string name="mode_car">Car</string>
+    <string name="mode_walk">Walk</string>
     <string name="origin_default">Current location</string>
     <string name="search_hint">Destination...</string>
     <string name="preview_band">Band Preview</string>

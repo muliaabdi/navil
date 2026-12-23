@@ -3,24 +3,55 @@ import CoreLocation
 import MapKit
 import Combine
 
+enum TravelMode: String, CaseIterable, Identifiable {
+    case motor, car, walk
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .motor: return "Bike"
+        case .car: return "Car"
+        case .walk: return "Walk"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .motor: return "bicycle"
+        case .car: return "car"
+        case .walk: return "figure.walk"
+        }
+    }
+
+    // Only used for car and walk; motorcycle goes through `ValhallaRouter`.
+    var transportType: MKDirectionsTransportType {
+        self == .walk ? .walking : .automobile
+    }
+}
+
 @MainActor
 final class NavigationEngine: NSObject, ObservableObject {
     @Published var userLocation: CLLocation?
     @Published var speedKmh: Int = 0
     @Published var headingDegrees: CLLocationDirection = 0
     @Published var searchResults: [MKMapItem] = []
-    @Published var activeRoute: MKRoute?
+    @Published var activeRoute: NavRoute?
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false
     @Published var isRerouting: Bool = false
     @Published var errorMessage: String?
+    @Published private(set) var travelMode = TravelMode(rawValue: UserDefaults.standard.string(forKey: "travel_mode") ?? "") ?? .motor
 
     private let locationManager = CLLocationManager()
     private var activeDestination: MKMapItem?
     private var offRouteStreak: Int = 0
     private var lastRerouteDate: Date = .distantPast
     private var stepIndex: Int = 0
+    private var trackedTurn: CLLocation?
+    private var closestTurnMeters = CLLocationDistance.greatestFiniteMagnitude
+    private var routeRequestId = 0
 
     override init() {
         super.init()
@@ -68,6 +99,12 @@ final class NavigationEngine: NSObject, ObservableObject {
             item.name = String(format: "%.5f, %.5f", coord.latitude, coord.longitude)
             searchResults = []
             await calculateRoute(to: item)
+            return
+        }
+
+        if let found = await TomTomSearch.search(trimmed, near: userLocation?.coordinate), !found.isEmpty {
+            searchResults = found
+            errorMessage = nil
             return
         }
 
@@ -131,20 +168,27 @@ final class NavigationEngine: NSObject, ObservableObject {
         return nil
     }
 
+    func setTravelMode(_ mode: TravelMode) async {
+        guard mode != travelMode else { return }
+        travelMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "travel_mode")
+        if isNavigating, let destination = activeDestination {
+            await calculateRoute(to: destination)
+        }
+    }
+
     func calculateRoute(to destination: MKMapItem) async {
         guard let origin = (userLocation ?? locationManager.location)?.coordinate else {
             errorMessage = "GPS location unavailable. Enable location permission."
             return
         }
 
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        request.destination = destination
-        request.transportType = .automobile
-
+        routeRequestId += 1
+        let requestId = routeRequestId
         do {
-            let response = try await MKDirections(request: request).calculate()
-            guard let route = response.routes.first else {
+            let found = try await fetchRoute(from: origin, to: destination)
+            guard requestId == routeRequestId else { return }
+            guard let route = found else {
                 errorMessage = "No route found."
                 return
             }
@@ -159,11 +203,25 @@ final class NavigationEngine: NSObject, ObservableObject {
             errorMessage = nil
             updateCurrentStep()
         } catch {
+            guard requestId == routeRequestId else { return }
             errorMessage = "Route calculation failed: \(error.localizedDescription)"
         }
     }
 
+    private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute? {
+        if travelMode == .motor {
+            return try await ValhallaRouter.route(from: origin, to: destination.placemark.coordinate)
+        }
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = destination
+        request.transportType = travelMode.transportType
+        let response = try await MKDirections(request: request).calculate()
+        return response.routes.first.map { NavRoute($0) }
+    }
+
     func stopNavigation() {
+        routeRequestId += 1
         isNavigating = false
         isRerouting = false
         activeDestination = nil
@@ -192,7 +250,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             if count > 0 {
                 let endPoint = step.polyline.points()[count - 1].coordinate
                 let endLoc = CLLocation(latitude: endPoint.latitude, longitude: endPoint.longitude)
-                if userLoc.distance(from: endLoc) < 20 {
+                if isTurnPassed(endLoc, distance: userLoc.distance(from: endLoc)) {
                     stepIndex += 1
                 }
             }
@@ -200,16 +258,29 @@ final class NavigationEngine: NSObject, ObservableObject {
 
         let step = route.steps[min(stepIndex, route.steps.count - 1)]
         let distance = remainingDistance(to: step)
-        let street = extractStreetName(from: step.instructions)
+        let street = step.streetName ?? extractStreetName(from: step.instructions)
         currentStep = NavStepInfo(
-            maneuver: TurnManeuver.infer(from: step.instructions),
+            maneuver: step.maneuver ?? TurnManeuver.infer(from: step.instructions),
             distanceMeters: distance,
             streetName: street,
             instruction: step.instructions
         )
     }
 
-    private func remainingDistance(to step: MKRoute.Step) -> CLLocationDistance {
+    /// Reached, or approached and now receding, so a GPS track that misses the turn point
+    /// cannot leave the instruction stuck.
+    private func isTurnPassed(_ turn: CLLocation, distance: CLLocationDistance) -> Bool {
+        if trackedTurn.map({ $0.distance(from: turn) > 1 }) ?? true {
+            trackedTurn = turn
+            closestTurnMeters = .greatestFiniteMagnitude
+        }
+        closestTurnMeters = min(closestTurnMeters, distance)
+        return distance < NavilConstants.turnReachedMeters
+            || (closestTurnMeters < NavilConstants.turnNearbyMeters
+                && distance > closestTurnMeters + NavilConstants.turnPassedMarginMeters)
+    }
+
+    private func remainingDistance(to step: NavRouteStep) -> CLLocationDistance {
         guard let userLoc = userLocation, step.polyline.pointCount > 0 else {
             return step.distance
         }
@@ -259,13 +330,10 @@ final class NavigationEngine: NSObject, ObservableObject {
 
         Task { @MainActor in
             defer { isRerouting = false }
-            let request = MKDirections.Request()
-            request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-            request.destination = dest
-            request.transportType = .automobile
+            let requestId = routeRequestId
 
-            if let response = try? await MKDirections(request: request).calculate(),
-               let newRoute = response.routes.first,
+            if let newRoute = try? await fetchRoute(from: origin, to: dest),
+               requestId == routeRequestId,
                isNavigating,
                activeDestination === dest {
                 activeRoute = newRoute

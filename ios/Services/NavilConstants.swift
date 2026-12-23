@@ -7,7 +7,12 @@ enum NavilConstants {
     static let rpkResourceName = "navil"
 
     static let vibrateShortMeters = 50.0
-    static let vibrateLongMeters = 25.0
+    static let vibrateLongMeters = 30.0
+    static let vibrateRepeatMinSpeedKmh = 3
+    static let vibrateRearmMeters = 80.0
+    static let turnReachedMeters = 10.0
+    static let turnNearbyMeters = 30.0
+    static let turnPassedMarginMeters = 10.0
 
     static let mapRefreshMeters = 25.0
     static let mapRefreshHeadingDegrees = 15.0

@@ -8,28 +8,58 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 
-/** Two-stage vibration cue: short buzz at <= 50 m, long buzz at <= 25 m, once per turn. */
+/**
+ * Short buzz once at <= 50 m, then a long buzz on every stream tick at <= 30 m until the turn is
+ * passed, paused while stopped. Arrival buzzes long only once, since the rider stays there.
+ */
 class TurnVibrationPolicy {
-    private var lastShortKey: String? = null
-    private var lastLongKey: String? = null
+    private var shortKey: String? = null
+    private var arrivalKey: String? = null
 
     /** Returns "long", "short", or "" for no vibration. */
-    fun resolve(distanceMeters: Double, turnKey: String): String {
-        if (distanceMeters <= BandConstants.VIBRATE_LONG_METERS && lastLongKey != turnKey) {
-            lastLongKey = turnKey
-            lastShortKey = turnKey
+    fun resolve(distanceMeters: Double, turnKey: String, speedKmh: Int, isArrival: Boolean = false): String {
+        // Far again under the same key means a new turn with an identical name.
+        if (distanceMeters > BandConstants.VIBRATE_REARM_METERS) reset()
+        if (distanceMeters <= BandConstants.VIBRATE_LONG_METERS) {
+            shortKey = turnKey
+            if (!isArrival) {
+                // GPS drift reports 1-2 km/h while standing still.
+                return if (speedKmh >= BandConstants.VIBRATE_REPEAT_MIN_SPEED_KMH) "long" else ""
+            }
+            if (arrivalKey == turnKey) return ""
+            arrivalKey = turnKey
             return "long"
         }
-        if (distanceMeters <= BandConstants.VIBRATE_SHORT_METERS && lastShortKey != turnKey) {
-            lastShortKey = turnKey
+        if (distanceMeters <= BandConstants.VIBRATE_SHORT_METERS && shortKey != turnKey) {
+            shortKey = turnKey
             return "short"
         }
         return ""
     }
 
     fun reset() {
-        lastShortKey = null
-        lastLongKey = null
+        shortKey = null
+        arrivalKey = null
+    }
+}
+
+/**
+ * Decides when a turn is behind the rider: either reached, or approached and now receding, so a
+ * GPS track that misses the turn point cannot leave the instruction stuck.
+ */
+class TurnPassDetector {
+    private var turn: Any? = null
+    private var closestMeters = Double.MAX_VALUE
+
+    fun isPassed(turnId: Any, distanceMeters: Double): Boolean {
+        if (turn !== turnId) {
+            turn = turnId
+            closestMeters = Double.MAX_VALUE
+        }
+        closestMeters = minOf(closestMeters, distanceMeters)
+        return distanceMeters < BandConstants.TURN_REACHED_METERS ||
+            (closestMeters < BandConstants.TURN_NEARBY_METERS &&
+                distanceMeters > closestMeters + BandConstants.TURN_PASSED_MARGIN_METERS)
     }
 }
 
