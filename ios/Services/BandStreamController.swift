@@ -64,12 +64,16 @@ final class BandStreamController {
             return
         }
         await launchBandAppIfNeeded()
-        // Upload the updated dark map first so the arrow never jumps ahead of an old map.
-        await sendDarkMapIfNeeded()
-
+        guard let approaching = navEngine.currentStep else { return }
+        // A map upload takes over a second, so cues go out ahead of it, and it is skipped while the
+        // repeating buzz needs every tick. Otherwise the map goes first so the arrow never jumps
+        // ahead of an old map.
+        let mode = vibrateMode(for: approaching)
+        if mode == nil {
+            await sendDarkMapIfNeeded()
+        }
         // Navigation may have been stopped while the frame was uploading.
         guard navEngine.isNavigating, let step = navEngine.currentStep else { return }
-        let mode = vibrateMode(for: step)
         bleManager.sendNavVector(
             speedKmh: navEngine.speedKmh,
             distance: step.formattedDistance,
@@ -79,6 +83,9 @@ final class BandStreamController {
             vibrateMode: mode,
             orientation: orientation
         )
+        if mode == "short" {
+            await sendDarkMapIfNeeded()
+        }
     }
 
     private func launchBandAppIfNeeded() async {
@@ -108,11 +115,13 @@ final class BandStreamController {
     /// Repeating pauses while stopped. Arrival buzzes long only once, since the rider stays there.
     private func vibrateMode(for step: NavStepInfo) -> String? {
         let key = "\(step.maneuver.velaKey)_\(step.streetName)"
-        if step.distanceMeters > NavilConstants.vibrateRearmMeters {
+        let lead = Double(navEngine.speedKmh) / 3.6 * NavilConstants.vibrateLeadSeconds
+        let cueMeters = step.distanceMeters - lead
+        if cueMeters > NavilConstants.vibrateRearmMeters {
             lastShortVibrateKey = nil
             lastLongVibrateKey = nil
         }
-        if step.distanceMeters <= NavilConstants.vibrateLongMeters {
+        if cueMeters <= NavilConstants.vibrateLongMeters {
             lastShortVibrateKey = key
             if step.maneuver != .arrive {
                 // GPS drift reports 1-2 km/h while standing still.
@@ -122,7 +131,7 @@ final class BandStreamController {
             lastLongVibrateKey = key
             return "long"
         }
-        if step.distanceMeters <= NavilConstants.vibrateShortMeters && lastShortVibrateKey != key {
+        if cueMeters <= NavilConstants.vibrateShortMeters && lastShortVibrateKey != key {
             lastShortVibrateKey = key
             return "short"
         }

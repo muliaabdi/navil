@@ -9,6 +9,8 @@ object BandConstants {
     const val VIBRATE_SHORT_METERS = 50.0
     const val VIBRATE_LONG_METERS = 30.0
     const val VIBRATE_REPEAT_MIN_SPEED_KMH = 3
+    /** Cues fire this much travel time early to cover the delay until the band updates. */
+    const val VIBRATE_LEAD_SECONDS = 2.0
     const val VIBRATE_REARM_METERS = 80.0
     const val TURN_REACHED_METERS = 10.0
     const val TURN_NEARBY_METERS = 30.0

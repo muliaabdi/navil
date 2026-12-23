@@ -10,12 +10,17 @@ class TurnVibrationPolicyTest {
 
     @Test
     fun buzzesShortOnceThenLongRepeatedly() {
-        assertEquals("", policy.resolve(51.0, "a", 20))
-        assertEquals("short", policy.resolve(50.0, "a", 20))
-        assertEquals("", policy.resolve(40.0, "a", 20))
-        assertEquals("long", policy.resolve(30.0, "a", 20))
-        assertEquals("long", policy.resolve(22.0, "a", 20))
+        assertEquals("", policy.resolve(65.0, "a", 20))
+        assertEquals("short", policy.resolve(60.0, "a", 20))
+        assertEquals("", policy.resolve(50.0, "a", 20))
+        assertEquals("long", policy.resolve(40.0, "a", 20))
+        assertEquals("long", policy.resolve(25.0, "a", 20))
         assertEquals("long", policy.resolve(12.0, "a", 20))
+    }
+
+    @Test
+    fun fasterRidersAreCuedEarlier() {
+        assertEquals("long", policy.resolve(60.0, "a", 60))
     }
 
     @Test
@@ -34,9 +39,9 @@ class TurnVibrationPolicyTest {
 
     @Test
     fun sameNamedTurnFarAheadRearmsTheShortCue() {
-        assertEquals("short", policy.resolve(45.0, "a", 20))
+        assertEquals("short", policy.resolve(55.0, "a", 20))
         assertEquals("", policy.resolve(200.0, "a", 20))
-        assertEquals("short", policy.resolve(45.0, "a", 20))
+        assertEquals("short", policy.resolve(55.0, "a", 20))
     }
 
     @Test

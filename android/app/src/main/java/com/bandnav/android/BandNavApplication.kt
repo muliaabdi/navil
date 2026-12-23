@@ -146,15 +146,7 @@ class BandNavApplication : Application() {
                             delay(650L)
                         }
                         val vibMode = vibrationPolicy.resolve(step.distanceMeters, "${step.maneuver.name}_${step.streetName}", state.speedKmh, step.maneuver == TurnManeuver.ARRIVE)
-                        // Send updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
-                        sendDarkMapIfNeeded(
-                            center = state.location,
-                            headingDegrees = state.headingDegrees,
-                            route = state.activeRoute,
-                            maneuver = step.maneuver.name,
-                            orientation = preferences.bandOrientation
-                        )
-                        sppClient.sendNavVector(
+                        suspend fun sendVector() = sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = step.formattedDistance(),
                             street = step.streetName,
@@ -164,6 +156,23 @@ class BandNavApplication : Application() {
                             orientation = preferences.bandOrientation,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
+                        suspend fun sendMap() = sendDarkMapIfNeeded(
+                            center = state.location,
+                            headingDegrees = state.headingDegrees,
+                            route = state.activeRoute,
+                            maneuver = step.maneuver.name,
+                            orientation = preferences.bandOrientation
+                        )
+                        // A map upload takes over a second, so cues go out ahead of it, and it is
+                        // skipped while the repeating buzz needs every tick. Otherwise the map goes
+                        // first so the arrow never jumps ahead of an old map.
+                        if (vibMode.isEmpty()) {
+                            sendMap()
+                            sendVector()
+                        } else {
+                            sendVector()
+                            if (vibMode != "long") sendMap()
+                        }
                         if (serviceRunning) {
                             NavilForegroundService.updateText(
                                 this@BandNavApplication,

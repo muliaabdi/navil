@@ -18,9 +18,10 @@ class TurnVibrationPolicy {
 
     /** Returns "long", "short", or "" for no vibration. */
     fun resolve(distanceMeters: Double, turnKey: String, speedKmh: Int, isArrival: Boolean = false): String {
+        val cueMeters = distanceMeters - speedKmh / 3.6 * BandConstants.VIBRATE_LEAD_SECONDS
         // Far again under the same key means a new turn with an identical name.
-        if (distanceMeters > BandConstants.VIBRATE_REARM_METERS) reset()
-        if (distanceMeters <= BandConstants.VIBRATE_LONG_METERS) {
+        if (cueMeters > BandConstants.VIBRATE_REARM_METERS) reset()
+        if (cueMeters <= BandConstants.VIBRATE_LONG_METERS) {
             shortKey = turnKey
             if (!isArrival) {
                 // GPS drift reports 1-2 km/h while standing still.
@@ -30,7 +31,7 @@ class TurnVibrationPolicy {
             arrivalKey = turnKey
             return "long"
         }
-        if (distanceMeters <= BandConstants.VIBRATE_SHORT_METERS && shortKey != turnKey) {
+        if (cueMeters <= BandConstants.VIBRATE_SHORT_METERS && shortKey != turnKey) {
             shortKey = turnKey
             return "short"
         }
