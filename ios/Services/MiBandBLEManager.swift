@@ -30,6 +30,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private var rxBuffer = Data()
     private var writeQueue: [Data] = []
+    /// Band ACKs seen since the RPK installer last reset it.
+    var ackCount = 0
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
@@ -301,7 +303,13 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     private func handleIncomingFrame(_ frame: MiWearProtocol.Frame) {
-        if frame.type == MiWearProtocol.pktAck { return }
+        if frame.type == MiWearProtocol.pktAck {
+            ackCount += 1
+            return
+        }
+        if isInstallingRpk && frame.type != MiWearProtocol.pktData {
+            appendLog("RPK diag: frame type=\(frame.type) body=\(hex(frame.body))")
+        }
 
         if frame.type == MiWearProtocol.pktData {
             // Auto-ACK every incoming data frame
@@ -311,6 +319,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         switch authStage {
         case .waitSessionConfig:
             if frame.type == MiWearProtocol.pktSessionConfig {
+                appendLog("BLE V2: SessionConfig reply \(hex(frame.body))")
                 var rng = Data(count: 16)
                 _ = rng.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
                 phoneNonce = rng
@@ -367,6 +376,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 ? MiWearProtocol.aes128Ctr(key: keys.decKey, data: data.payload)
                 : data.payload
             let cmd = MiWearProtocol.parsePb(decoded)
+            if isInstallingRpk, cmd.firstVarint(1) != 8 {
+                appendLog("RPK diag: rx \(hex(decoded))")
+            }
             if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
                 if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {
                     if let items = rpkList.bytes[1] {
@@ -393,11 +405,15 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
     }
 
+    private func hex(_ data: Data) -> String {
+        data.prefix(48).map { String(format: "%02x", $0) }.joined()
+    }
+
     func appendLog(_ message: String) {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss"
         logs.insert("[\(df.string(from: Date()))] \(message)", at: 0)
-        if logs.count > 40 { logs.removeLast() }
+        if logs.count > 200 { logs.removeLast() }
     }
 }
 

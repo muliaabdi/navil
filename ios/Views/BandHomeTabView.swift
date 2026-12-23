@@ -209,7 +209,7 @@ struct BandHomeTabView: View {
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(muted)
                         } else {
-                            ForEach(bleManager.logs.prefix(18), id: \.self) { line in
+                            ForEach(bleManager.logs.prefix(60), id: \.self) { line in
                                 Text(line)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(muted)

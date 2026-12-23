@@ -106,6 +106,7 @@ final class MiBandRpkInstaller {
             let fragSize = 512
             let total = (blob.count + fragSize - 1) / fragSize
             link.appendLog("RPK: uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
+            link.ackCount = 0
             for i in 0..<total {
                 let start = i * fragSize
                 let end = min(start + fragSize, blob.count)
@@ -131,6 +132,7 @@ final class MiBandRpkInstaller {
             }
 
             link.appendLog("RPK: upload done. Verifying on band...")
+            defer { link.appendLog("RPK diag: band ACKs=\(link.ackCount) for \(total) chunks") }
             link.rpkStatus = "Verifying on band..."
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             link.appFingerprints.removeValue(forKey: packageId)
