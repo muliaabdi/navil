@@ -119,6 +119,10 @@ final class MiBandRpkInstaller {
                 pkt.append(part)
 
                 link.sendMassPacket(pkt)
+                while link.hasPendingWrites && link.isAuthenticated {
+                    try? await Task.sleep(nanoseconds: 10_000_000)
+                }
+                guard link.isAuthenticated else { break }
                 if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
                     link.rpkStatus = "Uploading \(i + 1)/\(total)..."
                     link.appendLog("RPK: chunk \(i + 1)/\(total)")
@@ -129,7 +133,14 @@ final class MiBandRpkInstaller {
             link.appendLog("RPK: upload done. Verifying on band...")
             link.rpkStatus = "Verifying on band..."
             try? await Task.sleep(nanoseconds: 2_500_000_000)
+            link.appFingerprints.removeValue(forKey: packageId)
             await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+            guard link.appFingerprints[packageId] != nil else {
+                let msg = "RPK failed: \(packageId) is not in the band app list after upload."
+                link.rpkStatus = msg
+                link.appendLog(msg)
+                continue
+            }
             let okMsg = "RPK OK (\(total) chunks) | Apps(\(link.appFingerprints.count))"
             link.rpkStatus = okMsg
             link.appendLog(okMsg)

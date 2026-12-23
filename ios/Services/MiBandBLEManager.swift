@@ -29,6 +29,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var charTx5F: CBCharacteristic?
 
     private var rxBuffer = Data()
+    private var writeQueue: [Data] = []
+    var hasPendingWrites: Bool { !writeQueue.isEmpty }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
     private var pendingAuthKey: Data?
@@ -180,6 +182,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         isAuthenticated = false
         sessionKeys = nil
         rxBuffer = Data()
+        writeQueue.removeAll()
         connectionStatus = "Connecting..."
         centralManager.connect(peripheral, options: nil)
         appendLog("Connecting to \(peripheral.name ?? "Mi Band 9")...")
@@ -238,15 +241,25 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     // MARK: - Transport Helpers (BLE V2 005E/005F)
 
     private func writeRaw(_ data: Data) {
-        guard let peripheral = activePeripheral, let tx = charTx5F else { return }
+        guard let peripheral = activePeripheral, charTx5F != nil else { return }
         let mtu = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
         var offset = 0
         while offset < data.count {
             let end = min(offset + mtu, data.count)
-            let slice = data.subdata(in: offset..<end)
-            let writeType: CBCharacteristicWriteType = tx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-            peripheral.writeValue(slice, for: tx, type: writeType)
+            writeQueue.append(data.subdata(in: offset..<end))
             offset = end
+        }
+        flushWriteQueue()
+    }
+
+    /// CoreBluetooth silently drops write-without-response data when its buffer is full,
+    /// so only write while it reports room; `peripheralIsReady` resumes the queue.
+    private func flushWriteQueue() {
+        guard let peripheral = activePeripheral, let tx = charTx5F else { return }
+        let writeType: CBCharacteristicWriteType = tx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        while !writeQueue.isEmpty {
+            if writeType == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
+            peripheral.writeValue(writeQueue.removeFirst(), for: tx, type: writeType)
         }
     }
 
@@ -469,6 +482,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             isAuthenticated = false
             sessionKeys = nil
             authStage = .idle
+            writeQueue.removeAll()
             connectionStatus = "Band Disconnected"
             appendLog("Band disconnected.")
         }
@@ -502,6 +516,12 @@ extension MiBandBLEManager: CBPeripheralDelegate {
             if charRx5E != nil && charTx5F != nil {
                 beginAuthHandshake()
             }
+        }
+    }
+
+    nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        Task { @MainActor in
+            flushWriteQueue()
         }
     }
 
