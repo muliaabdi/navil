@@ -39,6 +39,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var phoneNonce = Data()
     private var pendingAuthKey: Data?
     private var txSeq: UInt8 = 2
+    private var handshakeTimeout: Task<Void, Never>?
     private var authStage: AuthStage = .idle
     // Persisted: Mi Band 9 does not answer the app list (20/0) while we identify as
     // Android, so streaming in that mode relies on fingerprints learned as iOS.
@@ -125,6 +126,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             appendLog("Bluetooth is not on (\(bluetoothState))")
             return
         }
+        // The stream loop calls this every tick: do not restart an attempt that is already running.
+        if let p = activePeripheral, p.state == .connecting || p.state == .connected { return }
         if pendingAuthKey == nil, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
             if let info = try? MiFitnessKeyReader.scanFolder(url: url),
                let keyHex = info.encryptKeyHex,
@@ -225,12 +228,38 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     func disconnect() {
         guard let peripheral = activePeripheral else { return }
+        drop(peripheral)
+        connectionStatus = "Band Disconnected"
+        appendLog("Disconnected by user.")
+    }
+
+    /// Cancels without auto-reconnect: callbacks for anything but `activePeripheral` are ignored.
+    private func drop(_ peripheral: CBPeripheral) {
+        activePeripheral = nil
         centralManager.cancelPeripheralConnection(peripheral)
+        resetLink()
+    }
+
+    private func resetLink() {
+        connectedDeviceName = nil
         authStage = .idle
         isAuthenticated = false
         sessionKeys = nil
-        connectionStatus = "Band Disconnected"
-        appendLog("Disconnected by user.")
+        rxBuffer = Data()
+        writeQueue.removeAll()
+    }
+
+    /// A connected but silent band would otherwise stay in "Authenticating..." forever.
+    /// Cancelling ends in `didDisconnectPeripheral`, which connects again.
+    private func watchHandshake(_ peripheral: CBPeripheral) {
+        handshakeTimeout?.cancel()
+        handshakeTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, let self,
+                  self.activePeripheral === peripheral, !self.isAuthenticated else { return }
+            self.appendLog("Handshake timed out, reconnecting...")
+            self.centralManager.cancelPeripheralConnection(peripheral)
+        }
     }
 
     // MARK: - Band App (streaming and installation)
@@ -379,7 +408,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
             let keys = MiWearProtocol.deriveSessionKeys(authKey16: authKey, phoneNonce: phoneNonce, watchNonce: watchNonce)
             guard MiWearProtocol.verifyWatchHmac(decKey: keys.decKey, watchNonce: watchNonce, phoneNonce: phoneNonce, watchHmac: watchHmac) else {
-                authStage = .idle
+                // Retrying with the same key cannot succeed.
+                if let peripheral = activePeripheral { drop(peripheral) }
                 connectionStatus = "Auth Key Mismatch"
                 appendLog("Watch HMAC mismatch, check the Mi Fitness folder.")
                 return
@@ -545,7 +575,9 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
+            guard peripheral === activePeripheral else { return }
             stopScan()
+            watchHandshake(peripheral)
             connectedDeviceName = peripheral.name ?? "Xiaomi Band"
             connectionStatus = "Discovering GATT..."
             discoveredServices.removeAll()
@@ -557,24 +589,25 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
-            activePeripheral = nil
-            connectedDeviceName = nil
-            isAuthenticated = false
-            connectionStatus = "Connect Failed"
+            guard peripheral === activePeripheral else { return }
             appendLog("Connection failed: \(error?.localizedDescription ?? "unknown")")
+            activePeripheral = nil
+            resetLink()
+            connectionStatus = "Connect Failed"
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if activePeripheral == nil { connectDirectly() }
         }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
-            activePeripheral = nil
-            connectedDeviceName = nil
-            isAuthenticated = false
-            sessionKeys = nil
-            authStage = .idle
-            writeQueue.removeAll()
+            // Disconnects we asked for have already cleared `activePeripheral`.
+            guard peripheral === activePeripheral else { return }
+            appendLog("Band disconnected: \(error?.localizedDescription ?? "no error")")
+            resetLink()
             connectionStatus = "Band Disconnected"
-            appendLog("Band disconnected.")
+            // A pending connect never times out and also completes while the app is in the background.
+            if centralManager.state == .poweredOn { connect(peripheral: peripheral) }
         }
     }
 }
