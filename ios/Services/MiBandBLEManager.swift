@@ -406,12 +406,13 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     private func hex(_ data: Data) -> String {
-        data.prefix(48).map { String(format: "%02x", $0) }.joined()
+        data.prefix(256).map { String(format: "%02x", $0) }.joined()
     }
 
     func appendLog(_ message: String) {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss"
+        NSLog("NavilLog %@", message)
         logs.insert("[\(df.string(from: Date()))] \(message)", at: 0)
         if logs.count > 200 { logs.removeLast() }
     }
