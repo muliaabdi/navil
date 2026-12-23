@@ -123,6 +123,10 @@ class BandHomeFragment : Fragment() {
             installBundledRpk()
         }
 
+        binding.installWatchfaceRow.setOnClickListener {
+            installBundledWatchface()
+        }
+
         binding.howToConnectRow.setOnClickListener {
             AlertDialog.Builder(requireContext())
                 .setTitle("How to connect Mi Band 9")
@@ -144,7 +148,9 @@ class BandHomeFragment : Fragment() {
 
         val spp = app.sppClient
         val ble = app.bleManager
-        if (spp.isAuthenticated && !spp.isInstallingRpk) {
+        // A vector packet takes the band out of standby, so only send one while streaming.
+        val streaming = app.navigationRepository.state.value.isNavigating || app.preferences.hudWithoutRoute
+        if (streaming && spp.isAuthenticated && !spp.isInstallingRpk) {
             val nav = app.navigationRepository.state.value
             val step = nav.currentStep
             viewLifecycleOwner.lifecycleScope.launch {
@@ -292,8 +298,28 @@ class BandHomeFragment : Fragment() {
 
         val isLandscape = app.preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
         val darkMap = app.latestDarkMap.value
+        // Same rule as the band: idle screen unless something is being streamed.
+        val isStandby = !useExt && !nav.isNavigating && !(app.preferences.hudWithoutRoute && connected)
 
-        if (!isLandscape) {
+        if (isStandby) {
+            fill.color = Color.rgb(24, 24, 27)
+            canvas.drawCircle(w / 2f, 140f, 40f, fill)
+            drawArrow(canvas, w / 2f, 140f, 22f, TurnManeuver.STRAIGHT)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 52f
+            canvas.drawText(clockText, w / 2f, 250f, textPaint)
+            textPaint.textSize = 20f
+            canvas.drawText("Navil", w / 2f, 290f, textPaint)
+            textPaint.typeface = Typeface.DEFAULT
+            textPaint.color = Color.rgb(161, 161, 170)
+            textPaint.textSize = 14f
+            canvas.drawText("Ready to navigate", w / 2f, 314f, textPaint)
+            fill.color = Color.rgb(24, 24, 27)
+            canvas.drawRoundRect(RectF(52f, 340f, 140f, 368f), 14f, 14f, fill)
+            textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.textSize = 12f
+            canvas.drawText(if (connected) "Connected" else "Standby", w / 2f, 358f, textPaint)
+        } else if (!isLandscape) {
             if (darkMap != null) {
                 canvas.drawBitmap(darkMap, 0f, 0f, null)
             }
@@ -451,6 +477,22 @@ class BandHomeFragment : Fragment() {
             _binding?.let { b ->
                 b.installRpkRow.isEnabled = true
                 b.installRpkText.text = "Install / Update RPK"
+            }
+            showStatus(report.details, isError = !report.authenticated)
+        }
+    }
+
+    private fun installBundledWatchface() {
+        val ble = app.bleManager
+        val spp = app.sppClient
+        val prefs = app.preferences
+        binding.installWatchfaceRow.isEnabled = false
+        binding.installWatchfaceText.text = "Installing watchface..."
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = spp.installBundledWatchface(prefs) { msg -> ble.logExternal(msg) }
+            _binding?.let { b ->
+                b.installWatchfaceRow.isEnabled = true
+                b.installWatchfaceText.text = "Install Watchface"
             }
             showStatus(report.details, isError = !report.authenticated)
         }

@@ -274,6 +274,15 @@ object MiWearProtocol {
         return buildCommand(type = 20, subtype = 1, bodyField = 22, body = rpkMsg)
     }
 
+    fun buildWatchfaceInstallStart(id: String, size: Int): ByteArray {
+        val start = pbString(1, id) + pbUint(2, size.toLong())
+        return buildCommand(type = 4, subtype = 4, bodyField = 6, body = pbBytes(6, start))
+    }
+
+    /** Set active (subtype 1) or delete (subtype 2) a watchface by id. */
+    fun buildWatchfaceId(subtype: Int, id: String): ByteArray =
+        buildCommand(type = 4, subtype = subtype, bodyField = 6, body = pbString(2, id))
+
     /**
      * Command{type=22, subtype=0, dataUpload(24){dataUploadRequest(1){type(1)=64, md5(2), size(3)}}}
      */

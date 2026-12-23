@@ -5,6 +5,8 @@ object BandConstants {
     /** Must match `package` in band-app/src/manifest.json. */
     const val BAND_PACKAGE = "com.bandnav.band"
     const val RPK_ASSET = "navil.rpk"
+    const val WATCHFACE_ASSET = "navil.face"
+    const val WATCHFACE_ID = "920260001"
 
     const val VIBRATE_SHORT_METERS = 50.0
     const val VIBRATE_LONG_METERS = 30.0

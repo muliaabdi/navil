@@ -10,6 +10,7 @@ struct NavigationTabView: View {
     @State private var query: String = ""
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var bandFrameImage: UIImage?
+    @State private var bandFrameData: Data?
     @State private var bandFrameBytes: Int = 0
     @State private var showBandPreview: Bool = false
     @State private var isRenderingFrame: Bool = false
@@ -146,6 +147,14 @@ struct NavigationTabView: View {
                             }
                             .buttonStyle(.borderedProminent)
 
+                            if !navEngine.isSimulating {
+                                Button("Simulate") {
+                                    navEngine.startSimulation()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.gray)
+                            }
+
                             if navEngine.isNavigating {
                                 Button(role: .destructive) {
                                     navEngine.stopNavigation()
@@ -169,7 +178,8 @@ struct NavigationTabView: View {
                     onRefresh: { Task { await refreshBandFrame() } },
                     onSend: {
                         sendTestVector()
-                    }
+                    },
+                    onSendMap: { Task { await sendMapToBand() } }
                 )
             }
         }
@@ -186,6 +196,19 @@ struct NavigationTabView: View {
             vibrate: true,
             orientation: bandOrientation
         )
+    }
+
+    private func sendMapToBand() async {
+        guard bleManager.isAuthenticated else {
+            bleManager.connectDirectly()
+            return
+        }
+        await refreshBandFrame()
+        guard let jpeg = bandFrameData else { return }
+        bleManager.launchBandApp()
+        try? await Task.sleep(nanoseconds: 650_000_000)
+        await bleManager.sendNavFrame(jpegData: jpeg)
+        sendTestVector()
     }
 
     private var travelModeSelector: some View {
@@ -225,6 +248,7 @@ struct NavigationTabView: View {
             route: navEngine.activeRoute,
             landscape: bandOrientation == "landscape"
         )
+        bandFrameData = jpeg
         bandFrameImage = jpeg.flatMap { UIImage(data: $0) }
         bandFrameBytes = jpeg?.count ?? 0
     }
@@ -236,6 +260,7 @@ private struct BandPreviewSheet: View {
     let isRendering: Bool
     let onRefresh: () -> Void
     let onSend: () -> Void
+    let onSendMap: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -273,7 +298,9 @@ private struct BandPreviewSheet: View {
                 HStack(spacing: 12) {
                     Button("Refresh Frame", action: onRefresh)
                         .buttonStyle(.bordered)
-                    Button("Send (Test)", action: onSend)
+                    Button("Send HUD", action: onSend)
+                        .buttonStyle(.bordered)
+                    Button("Send Map", action: onSendMap)
                         .buttonStyle(.borderedProminent)
                 }
             }

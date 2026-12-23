@@ -21,6 +21,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     @Published var isInstallingRpk: Bool = false
     @Published var rpkStatus: String?
     @Published var latestDarkMapImage: UIImage?
+    @Published var batteryPercent: Int?
+    @Published var firmwareVersion: String?
 
     private var centralManager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -375,6 +377,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             connectionStatus = "Mi Band 9 Connected"
             appendLog("BLE V2: AUTH OK! Fetching RpkList...")
             sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
+            sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 1))
+            sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 2))
 
         case .authenticated:
             guard frame.type == MiWearProtocol.pktData,
@@ -386,6 +390,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             let cmd = MiWearProtocol.parsePb(decoded)
             if isInstallingRpk, cmd.firstVarint(1) != 8 {
                 appendLog("RPK diag: rx \(hex(decoded))")
+            }
+            if cmd.firstVarint(1) == 2 {
+                readSystemInfo(cmd)
             }
             if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
                 if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {
@@ -422,6 +429,22 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private func hex(_ data: Data) -> String {
         data.prefix(256).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Battery (system 2/1) and firmware version (system 2/2) replies.
+    private func readSystemInfo(_ cmd: MiWearProtocol.PbMessage) {
+        guard let system = cmd.firstBytes(4).map(MiWearProtocol.parsePb) else { return }
+        if cmd.firstVarint(2) == 1,
+           let power = system.firstBytes(2).map(MiWearProtocol.parsePb),
+           let battery = power.firstBytes(1).map(MiWearProtocol.parsePb),
+           let level = battery.firstVarint(1), level <= 100 {
+            batteryPercent = Int(level)
+        }
+        if cmd.firstVarint(2) == 2,
+           let info = (system.firstBytes(3) ?? system.firstBytes(2)).map(MiWearProtocol.parsePb),
+           let firmware = info.firstString(2) ?? info.firstString(3) {
+            firmwareVersion = firmware
+        }
     }
 
     func appendLog(_ message: String) {

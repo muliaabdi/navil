@@ -151,19 +151,19 @@ struct BandHomeTabView: View {
 
                         HStack(spacing: 8) {
                             tileCard(
-                                icon: "antenna.radiowaves.left.and.right",
+                                icon: "battery.75percent",
                                 iconTint: teal,
                                 iconBg: tealSoft,
-                                label: "Transport",
-                                value: "BLE V2"
+                                label: "Battery",
+                                value: bleManager.isAuthenticated ? bleManager.batteryPercent.map { "\($0)%" } ?? "-" : "-"
                             )
 
                             tileCard(
                                 icon: "info.circle",
                                 iconTint: ink,
                                 iconBg: border,
-                                label: "Version",
-                                value: "0.9.30"
+                                label: "Firmware",
+                                value: bleManager.isAuthenticated ? bleManager.firmwareVersion ?? "-" : "-"
                             )
                         }
                     }

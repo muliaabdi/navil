@@ -202,6 +202,22 @@ class MiBandSppClient(context: Context) {
         return installRpkWithRetry(prefs, BandConstants.BAND_PACKAGE, bytes, onLog = onLog)
     }
 
+    /** Installs the watchface shipped in the APK assets. */
+    suspend fun installBundledWatchface(prefs: BandPreferences, onLog: (String) -> Unit): AuthReport =
+        withContext(Dispatchers.IO) {
+            val face = runCatching { assets.open(BandConstants.WATCHFACE_ASSET).use { it.readBytes() } }.getOrNull()
+            if (face == null || face.isEmpty()) return@withContext AuthReport(false, "Bundled watchface not found.")
+            isInstallingRpk = true
+            try {
+                val conn = ensureConnected(prefs, forceFresh = true, onLog = onLog)
+                val keys = sessionKeys
+                if (!conn.authenticated || keys == null) return@withContext conn
+                installer.installWatchface(keys, BandConstants.WATCHFACE_ID, face, onLog)
+            } finally {
+                isInstallingRpk = false
+            }
+        }
+
     /**
      * Guards the entire reconnect + upload sequence under [isInstallingRpk] so the background
      * HUD/map loop cannot interrupt the socket, and retries once on transient band/SPP errors.

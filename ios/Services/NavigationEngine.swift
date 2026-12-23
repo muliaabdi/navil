@@ -41,6 +41,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false
     @Published var isRerouting: Bool = false
+    @Published private(set) var isSimulating: Bool = false
     @Published var errorMessage: String?
     @Published private(set) var travelMode = TravelMode(rawValue: UserDefaults.standard.string(forKey: "travel_mode") ?? "") ?? .motor
 
@@ -52,6 +53,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     private var trackedTurn: CLLocation?
     private var closestTurnMeters = CLLocationDistance.greatestFiniteMagnitude
     private var routeRequestId = 0
+    private var simulationTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -177,7 +179,108 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
+    /// Drives the active route, or a looping demo route, at a fixed speed. Real GPS is ignored meanwhile.
+    func startSimulation() {
+        endSimulation()
+        let isDemo = activeRoute.map { $0.polyline.pointCount < 2 } ?? true
+        let route = isDemo ? Self.demoRoute(from: userLocation?.coordinate
+            ?? CLLocationCoordinate2D(latitude: -6.9175, longitude: 107.6191)) : activeRoute!
+        let points = (0..<route.polyline.pointCount).map { route.polyline.points()[$0].coordinate }
+
+        activeRoute = route
+        if isDemo { destinationName = "Simulasi Rute (Demo)" }
+        isSimulating = true
+        isNavigating = true
+        errorMessage = nil
+
+        simulationTask = Task { [weak self] in
+            let speedKmh = 20
+            let tickSeconds = 1.2
+            let stride = Double(speedKmh) / 3.6 * tickSeconds
+            repeat {
+                self?.stepIndex = 0
+                self?.trackedTurn = nil
+                var offset = 0.0
+                for (from, to) in zip(points, points.dropFirst()) {
+                    let length = CLLocation(latitude: from.latitude, longitude: from.longitude)
+                        .distance(from: CLLocation(latitude: to.latitude, longitude: to.longitude))
+                    while offset < length {
+                        guard !Task.isCancelled, let self else { return }
+                        let fraction = offset / length
+                        self.publishSimulated(
+                            CLLocationCoordinate2D(
+                                latitude: from.latitude + (to.latitude - from.latitude) * fraction,
+                                longitude: from.longitude + (to.longitude - from.longitude) * fraction
+                            ),
+                            heading: Self.bearing(from: from, to: to),
+                            speedKmh: speedKmh
+                        )
+                        try? await Task.sleep(nanoseconds: UInt64(tickSeconds * 1_000_000_000))
+                        offset += stride
+                    }
+                    offset -= length
+                }
+            } while isDemo && !Task.isCancelled
+            guard !Task.isCancelled, let self, let last = points.last else { return }
+            self.publishSimulated(last, heading: self.headingDegrees, speedKmh: 0)
+            self.isSimulating = false
+        }
+    }
+
+    private func publishSimulated(_ coordinate: CLLocationCoordinate2D, heading: CLLocationDirection, speedKmh: Int) {
+        userLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        headingDegrees = heading
+        self.speedKmh = speedKmh
+        updateCurrentStep()
+    }
+
+    private func endSimulation() {
+        guard simulationTask != nil else { return }
+        simulationTask?.cancel()
+        simulationTask = nil
+        isSimulating = false
+        speedKmh = 0
+        userLocation = locationManager.location
+    }
+
+    private static func bearing(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> CLLocationDirection {
+        let lat1 = from.latitude * .pi / 180
+        let lat2 = to.latitude * .pi / 180
+        let dLon = (to.longitude - from.longitude) * .pi / 180
+        let y = sin(dLon) * cos(lat2)
+        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    /// Same synthetic staircase as the Android app: polyline turns match each maneuver.
+    private static func demoRoute(from origin: CLLocationCoordinate2D) -> NavRoute {
+        let legs: [(Double, Double, TurnManeuver, String)] = [
+            (0.0012, 0, .turnRight, "Jl. Asia Afrika"),
+            (0.0012, 0.0012, .turnLeft, "Jl. Braga"),
+            (0.0024, 0.0012, .straight, "Jl. Naripan"),
+            (0.0036, 0.0012, .turnLeft, "Jl. Tamblong"),
+            (0.0036, 0, .slightLeft, "Jl. Lembong"),
+            (0.0026, -0.0008, .uTurn, "Jl. Merdeka"),
+            (0.0034, -0.0002, .arrive, "Tujuan Simulasi")
+        ]
+        var points = [origin]
+        let steps = legs.map { leg -> NavRouteStep in
+            let end = CLLocationCoordinate2D(latitude: origin.latitude + leg.0, longitude: origin.longitude + leg.1)
+            let segment = [points[points.count - 1], end]
+            points.append(end)
+            return NavRouteStep(
+                instructions: leg.3,
+                distance: 133,
+                polyline: MKPolyline(coordinates: segment, count: segment.count),
+                maneuver: leg.2,
+                streetName: leg.3
+            )
+        }
+        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
+    }
+
     func calculateRoute(to destination: MKMapItem) async {
+        endSimulation()
         guard let origin = (userLocation ?? locationManager.location)?.coordinate else {
             errorMessage = "GPS location unavailable. Enable location permission."
             return
@@ -221,6 +324,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     func stopNavigation() {
+        endSimulation()
         routeRequestId += 1
         isNavigating = false
         isRerouting = false
@@ -390,6 +494,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last else { return }
         Task { @MainActor in
+            guard !isSimulating else { return }
             userLocation = latest
             if errorMessage?.hasPrefix("GPS error") == true
                 || errorMessage?.hasPrefix("Location permission") == true
@@ -411,6 +516,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         Task { @MainActor in
+            guard !isSimulating else { return }
             headingDegrees = heading
         }
     }

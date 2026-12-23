@@ -60,43 +60,123 @@ internal class MiBandRpkInstaller(
                 return MiBandSppClient.AuthReport(false, "Timeout menunggu DataUploadAck.")
             }
 
-            // Keep fragSize <= 512 to stay safely under Mi Band 9's negotiated max packet size (~609B).
-            val fragSize = 512
-            val total = (blob.size + fragSize - 1) / fragSize
-            onLog("RPK: upload $total chunk (${blob.size}B, frag=$fragSize) via ch=2 Mass...")
-            for (i in 0 until total) {
-                stage = "chunk_${i + 1}_of_$total"
-                val start = i * fragSize
-                val end = minOf(start + fragSize, blob.size)
-                val part = blob.copyOfRange(start, end)
-                val pkt = ByteBuffer.allocate(4 + part.size)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .putShort(total.toShort())
-                    .putShort((i + 1).toShort())
-                    .put(part)
-                    .array()
-                transport.writeRaw(
-                    MiWearProtocol.encodeDataFrame(
-                        seq = transport.nextSeq(),
-                        channel = MiWearProtocol.CH_MASS,
-                        opcode = MiWearProtocol.OP_PLAIN,
-                        payload = pkt
-                    )
-                )
-                if (i == 0 || (i + 1) % 10 == 0 || i == total - 1) {
-                    onLog("RPK: chunk ${i + 1}/$total")
-                }
-                Thread.sleep(90)
-            }
+            val total = upload(blob, "RPK", onLog) { stage = it }
 
             stage = "verify"
             onLog("RPK: upload done. Waiting for band verification...")
             Thread.sleep(2_500)
+            // Drop the cached entry so only the band's fresh app list can confirm the install.
+            onOldRemoved?.invoke()
             val verify = probe(20, 0, "RpkVerify", onLog)
-            MiBandSppClient.AuthReport(true, "RPK OK ($total chunks) | $verify")
+            if (getFingerprint() == null) {
+                MiBandSppClient.AuthReport(false, "RPK failed: $packageId is not in the band app list after upload.")
+            } else {
+                MiBandSppClient.AuthReport(true, "RPK OK ($total chunks) | $verify")
+            }
         } catch (e: Exception) {
             MiBandSppClient.AuthReport(false, "RPK error [$stage]: ${e.message}")
         }
+    }
+
+    fun installWatchface(
+        keys: MiWearProtocol.SessionKeys,
+        id: String,
+        face: ByteArray,
+        onLog: (String) -> Unit
+    ): MiBandSppClient.AuthReport {
+        return try {
+            // Remove an older copy so the band accepts the new one.
+            transport.sendEncrypted(keys, MiWearProtocol.buildWatchfaceId(subtype = 2, id = id))
+            Thread.sleep(1_500)
+
+            onLog("Watchface: requesting install (${face.size}B)...")
+            transport.sendEncrypted(keys, MiWearProtocol.buildWatchfaceInstallStart(id, face.size))
+            val status = waitForWatchface(keys, 10_000, onLog) { it.firstVarint(5)?.toInt() }
+                ?: return MiBandSppClient.AuthReport(false, "Watchface failed: no reply to the install request.")
+            if (status != 0) {
+                return MiBandSppClient.AuthReport(false, "Watchface failed: band status $status. Switch to another watchface and retry.")
+            }
+
+            val (blob, md5) = MiWearProtocol.buildMassBlob(face, dataType = 16)
+            transport.sendEncrypted(keys, MiWearProtocol.buildDataUploadRequest(md5, face.size, dataType = 16))
+            if (!waitForDataUploadAck(keys, timeoutMs = 8_000, onLog = onLog)) {
+                return MiBandSppClient.AuthReport(false, "Watchface failed: timeout waiting for DataUploadAck.")
+            }
+            upload(blob, "Watchface", onLog)
+
+            Thread.sleep(2_500)
+            transport.sendEncrypted(keys, MiWearProtocol.buildWatchfaceId(subtype = 1, id = id))
+            Thread.sleep(1_000)
+            transport.sendEncrypted(keys, MiWearProtocol.buildCommand(type = 4, subtype = 0))
+            val ids = waitForWatchface(keys, 5_000, onLog) { watchface ->
+                watchface.firstBytes(1)?.let { list ->
+                    MiWearProtocol.parsePb(list).bytes[1].orEmpty().mapNotNull { MiWearProtocol.parsePb(it).firstString(1) }
+                }
+            }.orEmpty()
+            if (id in ids) {
+                MiBandSppClient.AuthReport(true, "Watchface OK")
+            } else {
+                MiBandSppClient.AuthReport(false, "Watchface failed: not in the band list after upload.")
+            }
+        } catch (e: Exception) {
+            MiBandSppClient.AuthReport(false, "Watchface error: ${e.message}")
+        }
+    }
+
+    /** Sends a mass blob over ch=2. Frag size <= 512 stays under Mi Band 9's max packet (~609B). */
+    private fun upload(
+        blob: ByteArray,
+        label: String,
+        onLog: (String) -> Unit,
+        onStage: (String) -> Unit = {}
+    ): Int {
+        val fragSize = 512
+        val total = (blob.size + fragSize - 1) / fragSize
+        onLog("$label: upload $total chunk (${blob.size}B, frag=$fragSize) via ch=2 Mass...")
+        for (i in 0 until total) {
+            onStage("chunk_${i + 1}_of_$total")
+            val start = i * fragSize
+            val part = blob.copyOfRange(start, minOf(start + fragSize, blob.size))
+            val pkt = ByteBuffer.allocate(4 + part.size)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(total.toShort())
+                .putShort((i + 1).toShort())
+                .put(part)
+                .array()
+            transport.writeRaw(
+                MiWearProtocol.encodeDataFrame(
+                    seq = transport.nextSeq(),
+                    channel = MiWearProtocol.CH_MASS,
+                    opcode = MiWearProtocol.OP_PLAIN,
+                    payload = pkt
+                )
+            )
+            if (i == 0 || (i + 1) % 10 == 0 || i == total - 1) {
+                onLog("$label: chunk ${i + 1}/$total")
+            }
+            Thread.sleep(90)
+        }
+        return total
+    }
+
+    /** Reads frames until a watchface (type 4) reply for which [pick] returns a value. */
+    private fun <T : Any> waitForWatchface(
+        keys: MiWearProtocol.SessionKeys,
+        timeoutMs: Long,
+        onLog: (String) -> Unit,
+        pick: (MiWearProtocol.PbMessage) -> T?
+    ): T? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+            val resp = transport.readNextDataFrame(remaining, onLog) ?: return null
+            val cmd = MiWearProtocol.parsePb(decryptIfNeeded(keys, resp))
+            if (cmd.firstVarint(1)?.toInt() == 4) {
+                val value = cmd.firstBytes(6)?.let { pick(MiWearProtocol.parsePb(it)) }
+                if (value != null) return value
+            }
+        }
+        return null
     }
 
     fun uninstall(
