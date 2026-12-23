@@ -165,14 +165,13 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         return centralManager.retrievePeripherals(withIdentifiers: [id]).first
     }
 
-    /// CoreBluetooth connect requests never time out, so fall back to scanning ourselves.
+    /// Also scan if the band is slow to answer. The connect request stays pending, so
+    /// CoreBluetooth still connects by itself once the band is reachable again.
     private func scanIfNotConnected(_ band: CBPeripheral, afterNs: UInt64) {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: afterNs)
             guard let self, self.activePeripheral === band, band.state != .connected else { return }
-            self.centralManager.cancelPeripheralConnection(band)
-            self.activePeripheral = nil
-            self.appendLog("Last used band did not answer, scanning...")
+            self.appendLog("Last used band has not answered yet, scanning too...")
             self.startScan()
         }
     }
@@ -209,6 +208,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private func connect(peripheral: CBPeripheral) {
         stopScan()
+        if let pending = activePeripheral, pending !== peripheral {
+            centralManager.cancelPeripheralConnection(pending)
+        }
         activePeripheral = peripheral
         peripheral.delegate = self
         authStage = .idle
@@ -543,6 +545,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
+            stopScan()
             connectedDeviceName = peripheral.name ?? "Xiaomi Band"
             connectionStatus = "Discovering GATT..."
             discoveredServices.removeAll()
