@@ -60,6 +60,8 @@ final class BandStreamController {
 
     private func streamNavigation() async {
         guard bleManager.isAuthenticated else {
+            // The band may have closed Navil meanwhile, so open it again once reconnected.
+            wasStreaming = false
             bleManager.connectDirectly()
             return
         }

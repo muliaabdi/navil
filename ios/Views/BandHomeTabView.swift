@@ -113,6 +113,19 @@ struct BandHomeTabView: View {
                         orientPill(label: "Landscape", value: "landscape")
                     }
                     .padding(.vertical, 8)
+
+                    Divider()
+
+                    Button {
+                        bleManager.launchBandApp()
+                    } label: {
+                        Text("Open Navil on band")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(teal)
+                    .disabled(!bleManager.isAuthenticated)
+                    .padding(.vertical, 12)
                 }
                 .padding(.horizontal, 14)
                 .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
