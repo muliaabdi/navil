@@ -288,6 +288,17 @@ enum MiWearProtocol {
         return buildCommand(type: 20, subtype: 1, bodyField: 22, body: rpkMsg)
     }
 
+    /// Command{type=4, subtype=4, watchface(6){installStart(6){id(1), size(2)}}}
+    static func buildWatchfaceInstallStart(id: String, size: Int) -> Data {
+        let start = pbString(1, id) + pbUint(2, UInt64(size))
+        return buildCommand(type: 4, subtype: 4, bodyField: 6, body: pbBytes(6, start))
+    }
+
+    /// Set active (subtype 1) or delete (subtype 2) a watchface by id.
+    static func buildWatchfaceId(subtype: Int, id: String) -> Data {
+        buildCommand(type: 4, subtype: subtype, bodyField: 6, body: pbString(2, id))
+    }
+
     /// Command{type=22, subtype=0, dataUpload(24){dataUploadRequest(1){type(1)=64, md5(2), size(3)}}}
     static func buildDataUploadRequest(md5: Data, fileSize: Int, dataType: Int = 64) -> Data {
         let req = pbUint(1, UInt64(dataType)) + pbBytes(2, md5) + pbUint(3, UInt64(fileSize))

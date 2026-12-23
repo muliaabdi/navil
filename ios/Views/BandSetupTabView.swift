@@ -34,6 +34,10 @@ struct BandSetupTabView: View {
                             Text(bleManager.isInstallingRpk ? "Installing RPK..." : "Install / Update RPK")
                         }
                         .disabled(bleManager.isInstallingRpk)
+                        Button("Install Watchface") {
+                            Task { await bleManager.installBundledWatchface() }
+                        }
+                        .disabled(bleManager.isInstallingRpk)
                         if let rpkStatus = bleManager.rpkStatus {
                             Text(rpkStatus)
                                 .font(.caption)

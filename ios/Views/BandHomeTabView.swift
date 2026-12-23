@@ -249,6 +249,9 @@ struct BandHomeTabView: View {
         let arrowIcon = navEngine.currentStep?.maneuver.systemImageName ?? "arrow.up"
         let status = navEngine.isNavigating ? "Live" : (bleManager.isAuthenticated ? "Connected" : "Standby")
 
+        // Same rule as the band: idle screen unless a route or free ride is streaming.
+        let isStandby = !navEngine.isNavigating && !(hudWithoutRoute && bleManager.isAuthenticated)
+
         return ZStack {
             RoundedRectangle(cornerRadius: 46)
                 .fill(bandBg)
@@ -257,7 +260,30 @@ struct BandHomeTabView: View {
                         .stroke(Color(white: 0.16), lineWidth: 3)
                 )
 
-            if !isLandscape {
+            if isStandby {
+                VStack(spacing: 8) {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(bandCard, in: Circle())
+                    Text(currentClock)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Navil")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(white: 0.9))
+                    Text("Ready to navigate")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Color(white: 0.65))
+                    Text(bleManager.isAuthenticated ? "Connected" : "Standby")
+                        .font(.system(size: 9))
+                        .foregroundStyle(bandMint)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(bandCard, in: Capsule())
+                }
+            } else if !isLandscape {
                 ZStack(alignment: .top) {
                     if let mapImg = bleManager.latestDarkMapImage {
                         Image(uiImage: mapImg)
@@ -355,7 +381,8 @@ struct BandHomeTabView: View {
         let active = bandOrientation == value
         return Button {
             bandOrientation = value
-            if bleManager.isAuthenticated {
+            // A vector packet takes the band out of standby, so only send one while streaming.
+            if bleManager.isAuthenticated && (navEngine.isNavigating || hudWithoutRoute) {
                 bleManager.sendNavVector(
                     speedKmh: navEngine.speedKmh,
                     distance: navEngine.currentStep?.formattedDistance ?? "-- m",
@@ -443,7 +470,7 @@ struct BandHomeTabView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 46)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+        .background(surface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
                 .stroke(border, lineWidth: 1)

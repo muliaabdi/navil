@@ -7,6 +7,8 @@ final class MiBandRpkInstaller {
     private var rpkListContinuation: CheckedContinuation<Void, Never>?
     private var rpkApprovalContinuation: CheckedContinuation<Int?, Never>?
     private var dataUploadAckContinuation: CheckedContinuation<Bool, Never>?
+    private var watchfaceStatusContinuation: CheckedContinuation<Int?, Never>?
+    private var watchfaceListContinuation: CheckedContinuation<[String], Never>?
 
     init(link: MiBandBLEManager) {
         self.link = link
@@ -112,33 +114,7 @@ final class MiBandRpkInstaller {
                 continue
             }
 
-            let fragSize = 512
-            let total = (blob.count + fragSize - 1) / fragSize
-            link.appendLog("RPK: uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
-            link.ackCount = 0
-            for i in 0..<total {
-                let start = i * fragSize
-                let end = min(start + fragSize, blob.count)
-                let part = blob.subdata(in: start..<end)
-
-                var pkt = Data(capacity: 4 + part.count)
-                var totalLE = UInt16(total).littleEndian
-                var seqLE = UInt16(i + 1).littleEndian
-                pkt.append(Data(bytes: &totalLE, count: 2))
-                pkt.append(Data(bytes: &seqLE, count: 2))
-                pkt.append(part)
-
-                link.sendMassPacket(pkt)
-                while link.hasPendingWrites && link.isAuthenticated {
-                    try? await Task.sleep(nanoseconds: 10_000_000)
-                }
-                guard link.isAuthenticated else { break }
-                if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
-                    link.rpkStatus = "Uploading \(i + 1)/\(total)..."
-                    link.appendLog("RPK: chunk \(i + 1)/\(total)")
-                }
-                try? await Task.sleep(nanoseconds: 90_000_000)
-            }
+            let total = await upload(blob: blob, label: "RPK")
 
             link.appendLog("RPK: upload done. Verifying on band...")
             defer { link.appendLog("RPK diag: band ACKs=\(link.ackCount) for \(total) chunks") }
@@ -155,8 +131,131 @@ final class MiBandRpkInstaller {
             let okMsg = "RPK OK (\(total) chunks) | Apps(\(link.appFingerprints.count))"
             link.rpkStatus = okMsg
             link.appendLog(okMsg)
-            link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 29))
             return
+        }
+    }
+
+    /// Sends a mass blob in 512-byte chunks and returns the chunk count.
+    private func upload(blob: Data, label: String) async -> Int {
+        let fragSize = 512
+        let total = (blob.count + fragSize - 1) / fragSize
+        link.appendLog("\(label): uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
+        link.ackCount = 0
+        for i in 0..<total {
+            let start = i * fragSize
+            let end = min(start + fragSize, blob.count)
+            let part = blob.subdata(in: start..<end)
+
+            var pkt = Data(capacity: 4 + part.count)
+            var totalLE = UInt16(total).littleEndian
+            var seqLE = UInt16(i + 1).littleEndian
+            pkt.append(Data(bytes: &totalLE, count: 2))
+            pkt.append(Data(bytes: &seqLE, count: 2))
+            pkt.append(part)
+
+            link.sendMassPacket(pkt)
+            while link.hasPendingWrites && link.isAuthenticated {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            guard link.isAuthenticated else { break }
+            if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
+                link.rpkStatus = "Uploading \(i + 1)/\(total)..."
+                link.appendLog("\(label): chunk \(i + 1)/\(total)")
+            }
+            try? await Task.sleep(nanoseconds: 90_000_000)
+        }
+        return total
+    }
+
+    // MARK: - Watchface
+
+    func didReceiveWatchfaceInstallStatus(_ status: Int) {
+        guard let pending = watchfaceStatusContinuation else { return }
+        watchfaceStatusContinuation = nil
+        pending.resume(returning: status)
+    }
+
+    func didReceiveWatchfaceList(_ ids: [String]) {
+        guard let pending = watchfaceListContinuation else { return }
+        watchfaceListContinuation = nil
+        pending.resume(returning: ids)
+    }
+
+    /// Uploads the bundled navil.face and makes it the active watchface.
+    func installWatchface() async {
+        guard link.isAuthenticated, link.hasSessionKeys else {
+            report("Connect Mi Band 9 first before installing the watchface.")
+            return
+        }
+        guard !link.isInstallingRpk else { return }
+        guard let url = Bundle.main.url(forResource: "navil", withExtension: "face"),
+              let face = try? Data(contentsOf: url), !face.isEmpty else {
+            report("Bundled navil.face not found.")
+            return
+        }
+
+        link.isInstallingRpk = true
+        defer { link.isInstallingRpk = false }
+        let id = NavilConstants.watchfaceId
+
+        // Remove an older copy so the band accepts the new one.
+        link.sendEncryptedCommand(MiWearProtocol.buildWatchfaceId(subtype: 2, id: id))
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+
+        report("Watchface: requesting install (\(face.count)B)...")
+        link.sendEncryptedCommand(MiWearProtocol.buildWatchfaceInstallStart(id: id, size: face.count))
+        guard let status = await waitForWatchfaceStatus(timeoutNs: 10_000_000_000) else {
+            report("Watchface failed: no reply to the install request.")
+            return
+        }
+        guard status == 0 else {
+            report("Watchface failed: band status \(status). Switch to another watchface and retry.")
+            return
+        }
+
+        let (blob, md5) = MiWearProtocol.buildMassBlob(data: face, dataType: 16)
+        link.sendEncryptedCommand(MiWearProtocol.buildDataUploadRequest(md5: md5, fileSize: face.count, dataType: 16))
+        guard await waitForDataUploadAck(timeoutNs: 8_000_000_000) else {
+            report("Watchface failed: timeout waiting for DataUploadAck.")
+            return
+        }
+        _ = await upload(blob: blob, label: "Watchface")
+
+        link.rpkStatus = "Verifying on band..."
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        link.sendEncryptedCommand(MiWearProtocol.buildWatchfaceId(subtype: 1, id: id))
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let ids = await requestWatchfaceList(timeoutNs: 5_000_000_000)
+        report(ids.contains(id) ? "Watchface OK" : "Watchface failed: not in the band list after upload.")
+    }
+
+    private func report(_ message: String) {
+        link.rpkStatus = message
+        link.appendLog(message)
+    }
+
+    private func waitForWatchfaceStatus(timeoutNs: UInt64) async -> Int? {
+        await withCheckedContinuation { (cont: CheckedContinuation<Int?, Never>) in
+            watchfaceStatusContinuation = cont
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                guard let self, let pending = self.watchfaceStatusContinuation else { return }
+                self.watchfaceStatusContinuation = nil
+                pending.resume(returning: nil)
+            }
+        }
+    }
+
+    private func requestWatchfaceList(timeoutNs: UInt64) async -> [String] {
+        link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 4, subtype: 0))
+        return await withCheckedContinuation { (cont: CheckedContinuation<[String], Never>) in
+            watchfaceListContinuation = cont
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                guard let self, let pending = self.watchfaceListContinuation else { return }
+                self.watchfaceListContinuation = nil
+                pending.resume(returning: [])
+            }
         }
     }
 

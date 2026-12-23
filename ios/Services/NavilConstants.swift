@@ -5,6 +5,8 @@ enum NavilConstants {
     /// Must match `package` in band-app/src/manifest.json.
     static let bandPackage = "com.bandnav.band"
     static let rpkResourceName = "navil"
+    /// Must match the id the watchface was packed with (watchface/navil-json.face).
+    static let watchfaceId = "920260001"
 
     static let vibrateShortMeters = 50.0
     static let vibrateLongMeters = 30.0
