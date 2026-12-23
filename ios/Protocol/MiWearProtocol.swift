@@ -240,8 +240,9 @@ enum MiWearProtocol {
         region: String = "ID"
     ) -> Data {
         let encryptedNonces = hmacSha256(key: keys.encKey, data: phoneNonce + watchNonce)
-        // device_type = 1 (iOS) is accepted on Mi Band 9/10 BLE V2 per verified freeband findings.
-        let deviceInfo = pbUint(1, 1)
+        // device_type 0 (Android), even on iPhone: with 1 (iOS) Mi Band 9 appears to keep
+        // third-party apps installed but hides them from its app menu.
+        let deviceInfo = pbUint(1, 0)
             + pbFloat(2, 36.0)
             + pbString(3, phoneModel)
             + pbUint(4, 25171686)
