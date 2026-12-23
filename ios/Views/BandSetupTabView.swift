@@ -4,6 +4,7 @@ struct BandSetupTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
     @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false
+    @AppStorage("identify_as_android") private var identifyAsAndroid: Bool = false
     @State private var showFolderPicker: Bool = false
     @State private var keyError: String?
     @State private var manualKeyInput: String = ""
@@ -13,6 +14,14 @@ struct BandSetupTabView: View {
             List {
                 Section("Appearance") {
                     Toggle("Dark Mode", isOn: $appDarkMode)
+                }
+
+                Section {
+                    Toggle("Identify as Android", isOn: $identifyAsAndroid)
+                } header: {
+                    Text("Experimental")
+                } footer: {
+                    Text("Keep off while pairing. Turn on afterwards, then disconnect and reconnect.")
                 }
 
                 if bleManager.isAuthenticated {

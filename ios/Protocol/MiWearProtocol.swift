@@ -237,12 +237,12 @@ enum MiWearProtocol {
         phoneNonce: Data,
         watchNonce: Data,
         phoneModel: String = "iPhone",
-        region: String = "ID"
+        region: String = "ID",
+        deviceType: UInt64 = 1
     ) -> Data {
         let encryptedNonces = hmacSha256(key: keys.encKey, data: phoneNonce + watchNonce)
-        // device_type must stay 1 (iOS). With 0 (Android), Mi Band 9 FW 2.3.98 drops
-        // the link during BLE pairing right after auth.
-        let deviceInfo = pbUint(1, 1)
+        // Pair as iOS (1): with Android (0), Mi Band 9 FW 2.3.98 drops the link while pairing.
+        let deviceInfo = pbUint(1, deviceType)
             + pbFloat(2, 36.0)
             + pbString(3, phoneModel)
             + pbUint(4, 25171686)

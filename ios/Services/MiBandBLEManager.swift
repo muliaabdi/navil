@@ -32,7 +32,6 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var writeQueue: [Data] = []
     /// Band ACKs seen since the RPK installer last reset it.
     var ackCount = 0
-    private var didAddBandAppToMenu = false
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
@@ -349,12 +348,16 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 return
             }
             sessionKeys = keys
+            // Experiment: once the iOS bond exists, try identifying as Android (0).
+            let asAndroid = UserDefaults.standard.bool(forKey: "identify_as_android")
+            appendLog("BLE V2: identifying as \(asAndroid ? "Android" : "iOS")")
             let step2 = MiWearProtocol.buildAuthStep2(
                 keys: keys,
                 phoneNonce: phoneNonce,
                 watchNonce: watchNonce,
                 phoneModel: UIDevice.current.model,
-                region: "ID"
+                region: "ID",
+                deviceType: asAndroid ? 0 : 1
             )
             let pkt = MiWearProtocol.encodeDataFrame(seq: 1, channel: MiWearProtocol.chPb, opcode: MiWearProtocol.opPlain, payload: step2)
             authStage = .waitConfirm
@@ -388,7 +391,6 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                     part += 1
                 }
                 appendLog("Layout: received \(decoded.count) bytes")
-                addBandAppToMenu(cmd)
             }
             if isInstallingRpk, cmd.firstVarint(1) != 8 {
                 appendLog("RPK diag: rx \(hex(decoded))")
@@ -421,33 +423,6 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private func hex(_ data: Data) -> String {
         data.prefix(256).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// Third-party apps are absent from the band's menu layout (system 2/29).
-    /// Experiment: append ours to the More section (2/30) once per launch,
-    /// keeping every existing item byte-for-byte, then read the layout back.
-    private func addBandAppToMenu(_ reply: MiWearProtocol.PbMessage) {
-        guard let system = reply.firstBytes(4),
-              let items = MiWearProtocol.parsePb(system).firstBytes(10) else { return }
-        let listed = (MiWearProtocol.parsePb(items).bytes[1] ?? []).contains {
-            MiWearProtocol.parsePb($0).firstString(1) == NavilConstants.bandPackage
-        }
-        appendLog("Layout: \(NavilConstants.bandPackage) \(listed ? "is" : "is NOT") in band menu")
-        guard !listed, !didAddBandAppToMenu else { return }
-        didAddBandAppToMenu = true
-
-        // code(1), name(2), disabled(3), isSettings(4), unknown(5)=1, inMoreSection(6)
-        let item = MiWearProtocol.pbString(1, NavilConstants.bandPackage)
-            + MiWearProtocol.pbString(2, "Navil")
-            + MiWearProtocol.pbUint(3, 0) + MiWearProtocol.pbUint(4, 0)
-            + MiWearProtocol.pbUint(5, 1) + MiWearProtocol.pbUint(6, 1)
-        let body = MiWearProtocol.pbBytes(10, items + MiWearProtocol.pbBytes(1, item))
-        appendLog("Layout: adding Navil to More...")
-        sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 30, bodyField: 4, body: body))
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            self?.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 29))
-        }
     }
 
     func appendLog(_ message: String) {
