@@ -40,7 +40,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var pendingAuthKey: Data?
     private var txSeq: UInt8 = 2
     private var authStage: AuthStage = .idle
-    var appFingerprints: [String: Data] = [:]
+    // Persisted: Mi Band 9 does not answer the app list (20/0) while we identify as
+    // Android, so streaming in that mode relies on fingerprints learned as iOS.
+    var appFingerprints = UserDefaults.standard.dictionary(forKey: "band_app_fingerprints") as? [String: Data] ?? [:] {
+        didSet { UserDefaults.standard.set(appFingerprints, forKey: "band_app_fingerprints") }
+    }
     private lazy var installer = MiBandRpkInstaller(link: self)
     private lazy var streamer = MiBandNavStreamer(link: self)
 

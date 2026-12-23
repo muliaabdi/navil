@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class MiBandRpkInstaller {
     private unowned let link: MiBandBLEManager
-    private var rpkListContinuation: CheckedContinuation<Void, Never>?
+    private var rpkListContinuation: CheckedContinuation<Bool, Never>?
     private var rpkApprovalContinuation: CheckedContinuation<Int?, Never>?
     private var dataUploadAckContinuation: CheckedContinuation<Bool, Never>?
     private var watchfaceStatusContinuation: CheckedContinuation<Int?, Never>?
@@ -19,7 +19,7 @@ final class MiBandRpkInstaller {
     func didReceiveRpkList() {
         guard let pending = rpkListContinuation else { return }
         rpkListContinuation = nil
-        pending.resume()
+        pending.resume(returning: true)
     }
 
     func didReceiveInstallStart(code: Int) {
@@ -53,6 +53,13 @@ final class MiBandRpkInstaller {
             return
         }
 
+        guard !UserDefaults.standard.bool(forKey: "identify_as_android") else {
+            let msg = "Turn off Identify as Android and reconnect before installing."
+            link.rpkStatus = msg
+            link.appendLog(msg)
+            return
+        }
+
         link.isInstallingRpk = true
         link.rpkStatus = "Installing RPK..."
         defer { link.isInstallingRpk = false }
@@ -67,7 +74,13 @@ final class MiBandRpkInstaller {
             }
 
             link.appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
-            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+            // Never remove anything unless the band is answering app commands.
+            guard await refreshRpkListAndWait(timeoutNs: 5_000_000_000) else {
+                let msg = "RPK failed: the band did not send its app list. Nothing was removed."
+                link.rpkStatus = msg
+                link.appendLog(msg)
+                continue
+            }
 
             // Clean up the diagnostic copy installed under a second package name.
             let testPackage = "com.bandnav.band2"
@@ -194,6 +207,12 @@ final class MiBandRpkInstaller {
             return
         }
 
+        // Like the app list, watchface commands get no reply in Android mode.
+        guard !UserDefaults.standard.bool(forKey: "identify_as_android") else {
+            report("Turn off Identify as Android and reconnect before installing.")
+            return
+        }
+
         link.isInstallingRpk = true
         defer { link.isInstallingRpk = false }
         let id = NavilConstants.watchfaceId
@@ -259,15 +278,17 @@ final class MiBandRpkInstaller {
         }
     }
 
-    private func refreshRpkListAndWait(timeoutNs: UInt64) async {
+    /// True when the band answered with its app list before the timeout.
+    @discardableResult
+    private func refreshRpkListAndWait(timeoutNs: UInt64) async -> Bool {
         link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             rpkListContinuation = cont
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: timeoutNs)
                 guard let self, let pending = self.rpkListContinuation else { return }
                 self.rpkListContinuation = nil
-                pending.resume()
+                pending.resume(returning: false)
             }
         }
     }
