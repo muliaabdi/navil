@@ -146,6 +146,7 @@ final class MiBandRpkInstaller {
             let okMsg = "RPK OK (\(total) chunks) | Apps(\(link.appFingerprints.count))"
             link.rpkStatus = okMsg
             link.appendLog(okMsg)
+            link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 2, subtype: 29))
             return
         }
     }

@@ -376,6 +376,18 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 ? MiWearProtocol.aes128Ctr(key: keys.decKey, data: data.payload)
                 : data.payload
             let cmd = MiWearProtocol.parsePb(decoded)
+            // Read-only diagnostic: dump the whole band menu layout (system 2/29).
+            if cmd.firstVarint(1) == 2, cmd.firstVarint(2) == 29 {
+                let full = decoded.map { String(format: "%02x", $0) }.joined()
+                var rest = Substring(full)
+                var part = 1
+                while !rest.isEmpty {
+                    NSLog("NavilLog Layout part %d: %@", part, String(rest.prefix(400)))
+                    rest = rest.dropFirst(400)
+                    part += 1
+                }
+                appendLog("Layout: received \(decoded.count) bytes")
+            }
             if isInstallingRpk, cmd.firstVarint(1) != 8 {
                 appendLog("RPK diag: rx \(hex(decoded))")
             }
