@@ -12,19 +12,10 @@ struct NavigationTabView: View {
     @State private var bandFrameBytes: Int = 0
     @State private var showBandPreview: Bool = false
     @State private var isRenderingFrame: Bool = false
-    @State private var streamTask: Task<Void, Never>?
-    @State private var lastShortVibrateKey: String?
-    @State private var lastLongVibrateKey: String?
-    @State private var lastMapLocation: CLLocation?
-    @State private var lastMapDate: Date = .distantPast
-    @State private var lastMapOrientation: String = ""
-    @State private var lastMapHeading: CLLocationDirection = 0
-    @State private var lastMapManeuver: String = ""
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // 1-line Band connection status pill (zero manual MAC/token input!)
                 Button {
                     bleManager.connectDirectly()
                 } label: {
@@ -43,7 +34,6 @@ struct NavigationTabView: View {
                     .foregroundStyle(bleManager.isAuthenticated ? Color.green : Color.primary)
                 }
 
-                // Search bar
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -68,7 +58,6 @@ struct NavigationTabView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
 
-                // Search results list
                 if !navEngine.searchResults.isEmpty {
                     List(navEngine.searchResults, id: \.self) { item in
                         Button {
@@ -95,7 +84,6 @@ struct NavigationTabView: View {
                     .frame(maxHeight: 220)
                 }
 
-                // Error banner
                 if let err = navEngine.errorMessage {
                     Text(err)
                         .font(.caption)
@@ -105,7 +93,6 @@ struct NavigationTabView: View {
                         .background(Color.red.opacity(0.85))
                 }
 
-                // Map area
                 ZStack(alignment: .bottom) {
                     Map(position: $cameraPosition) {
                         UserAnnotation()
@@ -119,7 +106,6 @@ struct NavigationTabView: View {
                         MapCompass()
                     }
 
-                    // Active navigation summary overlay
                     VStack(spacing: 8) {
                         if let step = navEngine.currentStep {
                             HStack(spacing: 12) {
@@ -130,7 +116,7 @@ struct NavigationTabView: View {
                                     Text(step.formattedDistance)
                                         .font(.title3.bold())
                                         .foregroundStyle(.white)
-                                    Text(step.streetName)
+                                    Text(navEngine.isRerouting ? "Rerouting... · \(step.streetName)" : step.streetName)
                                         .font(.caption)
                                         .foregroundStyle(.white.opacity(0.9))
                                         .lineLimit(1)
@@ -159,7 +145,6 @@ struct NavigationTabView: View {
 
                             if navEngine.isNavigating {
                                 Button(role: .destructive) {
-                                    stopAutoStream()
                                     navEngine.stopNavigation()
                                 } label: {
                                     Text("Stop")
@@ -180,113 +165,24 @@ struct NavigationTabView: View {
                     isRendering: isRenderingFrame,
                     onRefresh: { Task { await refreshBandFrame() } },
                     onSend: {
-                        sendCurrentVector(vibrate: true)
+                        sendTestVector()
                     }
                 )
             }
-            .onChange(of: navEngine.isNavigating) { _, active in
-                if active {
-                    startAutoStream()
-                } else {
-                    stopAutoStream()
-                }
-            }
         }
     }
 
-    private func sendCurrentVector(vibrate: Bool, vibrateMode: String? = nil) {
-        let center = navEngine.userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -6.2088, longitude: 106.8456)
-        let speed = navEngine.speedKmh > 0 ? navEngine.speedKmh : 42
-        let dist = navEngine.currentStep?.formattedDistance ?? "50 m"
-        let street = navEngine.currentStep?.streetName ?? "Jl. Simpang Pahlawan 2"
-        let maneuver = navEngine.currentStep?.maneuver.velaKey ?? "TURN_RIGHT"
-        let pts = MapFrameRenderer.projectRoutePoints(
-            center: center,
-            headingDegrees: navEngine.headingDegrees,
-            route: navEngine.activeRoute
-        )
+    /// Manual test send from the preview sheet; live streaming lives in BandStreamController.
+    private func sendTestVector() {
+        // Shows a sample speed when parked.
         bleManager.sendNavVector(
-            speedKmh: speed,
-            distance: dist,
-            street: street,
-            maneuver: maneuver,
-            points: pts,
-            vibrate: vibrate,
-            vibrateMode: vibrateMode,
+            speedKmh: navEngine.speedKmh > 0 ? navEngine.speedKmh : 42,
+            distance: navEngine.currentStep?.formattedDistance ?? "50 m",
+            street: navEngine.currentStep?.streetName ?? "Jl. Simpang Pahlawan 2",
+            maneuver: navEngine.currentStep?.maneuver.velaKey ?? "TURN_RIGHT",
+            vibrate: true,
             orientation: bandOrientation
         )
-    }
-
-    private func startAutoStream() {
-        stopAutoStream(sendIdle: false)
-        streamTask = Task {
-            while !Task.isCancelled && navEngine.isNavigating {
-                if let step = navEngine.currentStep {
-                    // Upload updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
-                    await sendDarkMapIfNeeded()
-                    let key = "\(step.maneuver.velaKey)_\(step.streetName)"
-                    if step.distanceMeters <= 25 && lastLongVibrateKey != key {
-                        lastLongVibrateKey = key
-                        lastShortVibrateKey = key
-                        sendCurrentVector(vibrate: true, vibrateMode: "long")
-                    } else if step.distanceMeters <= 50 && lastShortVibrateKey != key {
-                        lastShortVibrateKey = key
-                        sendCurrentVector(vibrate: true, vibrateMode: "short")
-                    } else {
-                        sendCurrentVector(vibrate: false)
-                    }
-                }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-            }
-        }
-    }
-
-    private func sendDarkMapIfNeeded() async {
-        guard let loc = navEngine.userLocation, bleManager.isAuthenticated, !bleManager.isInstallingRpk else { return }
-        let moved = lastMapLocation.map { loc.distance(from: $0) } ?? 999
-        let elapsed = Date().timeIntervalSince(lastMapDate)
-        let heading = navEngine.headingDegrees
-        let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
-        let headingDelta = abs(((heading - lastMapHeading + 540).truncatingRemainder(dividingBy: 360)) - 180)
-        guard lastMapLocation == nil
-            || lastMapManeuver != maneuver
-            || headingDelta >= 15
-            || moved >= 25
-            || elapsed >= 12
-            || lastMapOrientation != bandOrientation else { return }
-
-        lastMapLocation = loc
-        lastMapDate = Date()
-        lastMapOrientation = bandOrientation
-        lastMapHeading = heading
-        lastMapManeuver = maneuver
-        let isLandscape = bandOrientation == "landscape"
-        let route = navEngine.activeRoute
-
-        if let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
-            center: loc.coordinate,
-            headingDegrees: heading,
-            route: route,
-            landscape: isLandscape
-        ) {
-            bleManager.latestDarkMapImage = UIImage(data: jpeg)
-            await bleManager.sendNavFrame(jpegData: jpeg)
-        }
-    }
-
-    private func stopAutoStream(sendIdle: Bool = true) {
-        streamTask?.cancel()
-        streamTask = nil
-        lastShortVibrateKey = nil
-        lastLongVibrateKey = nil
-        lastMapLocation = nil
-        lastMapDate = .distantPast
-        lastMapOrientation = ""
-        lastMapHeading = 0
-        lastMapManeuver = ""
-        if sendIdle {
-            bleManager.sendNavIdle()
-        }
     }
 
     private func refreshBandFrame() async {
@@ -294,15 +190,14 @@ struct NavigationTabView: View {
         isRenderingFrame = true
         defer { isRenderingFrame = false }
 
-        let img = await MapFrameRenderer.renderFrame(
+        let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
             center: loc,
             headingDegrees: navEngine.headingDegrees,
-            speedKmh: navEngine.speedKmh,
             route: navEngine.activeRoute,
-            step: navEngine.currentStep
+            landscape: bandOrientation == "landscape"
         )
-        bandFrameImage = img
-        bandFrameBytes = img.jpegData(compressionQuality: 0.72)?.count ?? 0
+        bandFrameImage = jpeg.flatMap { UIImage(data: $0) }
+        bandFrameBytes = jpeg?.count ?? 0
     }
 }
 
@@ -316,21 +211,21 @@ private struct BandPreviewSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Text("Preview Frame Mi Band 9 (192×490)")
+                Text("Navil map preview")
                     .font(.headline)
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 96, style: .continuous)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
                         .fill(Color.black)
-                        .frame(width: 204, height: 502)
+                        .frame(width: 204, height: 357)
                         .shadow(radius: 12)
 
                     if let image {
                         Image(uiImage: image)
                             .resizable()
-                            .scaledToFill()
-                            .frame(width: 192, height: 490)
-                            .clipShape(RoundedRectangle(cornerRadius: 92, style: .continuous))
+                            .scaledToFit()
+                            .frame(width: 192, height: 345)
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     } else if isRendering {
                         ProgressView("Rendering map...")
                             .tint(.white)

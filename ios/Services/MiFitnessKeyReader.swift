@@ -94,7 +94,7 @@ enum MiFitnessKeyReader {
             includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
             options: []
         ) else {
-            throw ScanError(message: "Tidak bisa membuka folder Mi Fitness.")
+            throw ScanError(message: "Cannot open the Mi Fitness folder.")
         }
 
         let skippedExtensions = Set([
@@ -194,7 +194,7 @@ enum MiFitnessKeyReader {
             .map { "\($0.key):\($0.value)" }.joined(separator: " ")
         let dbList = dbFiles.isEmpty ? "-" : dbFiles.joined(separator: ", ")
         throw ScanError(
-            message: "encryptKey 32-hex tidak ada sebagai teks di folder ini (\(scannedFiles)/\(totalFiles) file dicek). Ekstensi: \(topExts). DB: \(dbList). Kemungkinan key terenkripsi/tidak disimpan lokal: pakai input authKey manual."
+            message: "No 32-hex encryptKey found as text in this folder (\(scannedFiles)/\(totalFiles) files checked). Extensions: \(topExts). DB: \(dbList). The key may be encrypted or not stored locally: enter the authKey manually."
         )
     }
 }

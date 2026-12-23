@@ -2,6 +2,14 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
   push:
     tags:
       - 'v*'
@@ -11,7 +19,7 @@ permissions:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
 
     steps:
       - name: Checkout repository

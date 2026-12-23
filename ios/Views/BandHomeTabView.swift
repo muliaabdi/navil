@@ -5,65 +5,29 @@ struct BandHomeTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
     let onOpenTab: (NavilTab) -> Void
 
-    @AppStorage("app_dark_mode") private var appDarkMode: Bool = false
+    @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false
     @AppStorage("hud_without_route") private var hudWithoutRoute: Bool = false
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @State private var showHowToConnect: Bool = false
 
-    private var pageBg: Color {
-        appDarkMode
-            ? Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
-            : Color.white
-    }
-    private var surface: Color {
-        appDarkMode
-            ? Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x15 / 255)
-            : Color.white
-    }
-    private var ink: Color {
-        appDarkMode
-            ? Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF5 / 255)
-            : Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
-    }
-    private var onInk: Color {
-        appDarkMode
-            ? Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
-            : Color.white
-    }
-    private var muted: Color {
-        appDarkMode
-            ? Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xAA / 255)
-            : Color(red: 0x71 / 255, green: 0x71 / 255, blue: 0x7A / 255)
-    }
-    private var surfaceMuted: Color {
-        appDarkMode
-            ? Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
-            : Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF5 / 255)
-    }
-    private var border: Color {
-        appDarkMode
-            ? Color(red: 0x27 / 255, green: 0x27 / 255, blue: 0x2A / 255)
-            : Color(red: 0xE4 / 255, green: 0xE4 / 255, blue: 0xE7 / 255)
-    }
-    private var teal: Color {
-        appDarkMode
-            ? Color(red: 0x14 / 255, green: 0xB8 / 255, blue: 0xA6 / 255)
-            : Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255)
-    }
-    private var tealSoft: Color {
-        appDarkMode
-            ? Color(red: 0x11 / 255, green: 0x2E / 255, blue: 0x2B / 255)
-            : Color(red: 0xE6 / 255, green: 0xF4 / 255, blue: 0xF2 / 255)
-    }
-    private let bandBg = Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255)
-    private let bandCard = Color(red: 0x18 / 255, green: 0x18 / 255, blue: 0x1B / 255)
-    private let bandMint = Color(red: 0x5E / 255, green: 0xEA / 255, blue: 0xD4 / 255)
+    private var palette: NavilPalette { NavilPalette(isDark: appDarkMode) }
+    private var pageBg: Color { palette.pageBg }
+    private var surface: Color { palette.surface }
+    private var surfaceMuted: Color { palette.surfaceMuted }
+    private var border: Color { palette.border }
+    private var ink: Color { palette.ink }
+    private var onInk: Color { palette.onInk }
+    private var muted: Color { palette.muted }
+    private var teal: Color { palette.teal }
+    private var tealSoft: Color { palette.tealSoft }
+    private let bandBg = NavilPalette.bandBg
+    private let bandCard = NavilPalette.bandCard
+    private let bandMint = NavilPalette.bandMint
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    // Header
                 HStack(spacing: 10) {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 13, weight: .bold))
@@ -89,7 +53,6 @@ struct BandHomeTabView: View {
                         )
                 }
 
-                // Device row
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 9")
@@ -122,7 +85,6 @@ struct BandHomeTabView: View {
                     }
                 }
 
-                // Grouped controls card
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -159,7 +121,6 @@ struct BandHomeTabView: View {
                         .stroke(border, lineWidth: 1)
                 )
 
-                // Split: live 2-segment preview + 2x2 tiles
                 HStack(alignment: .top, spacing: 10) {
                     bandPreview
                         .frame(width: 132, height: 312)
@@ -209,7 +170,6 @@ struct BandHomeTabView: View {
                     .frame(height: 312)
                 }
 
-                // Side-by-side compact action buttons
                 HStack(spacing: 8) {
                     Button {
                         if bleManager.isAuthenticated {
@@ -239,7 +199,6 @@ struct BandHomeTabView: View {
                     .buttonStyle(.plain)
                 }
 
-                    // Recent activity log card (fills remaining height down to bottom tab bar)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Recent activity")
                             .font(.caption.bold())
@@ -402,7 +361,6 @@ struct BandHomeTabView: View {
                     distance: navEngine.currentStep?.formattedDistance ?? "-- m",
                     street: "",
                     maneuver: navEngine.currentStep?.maneuver.velaKey ?? "STRAIGHT",
-                    points: [],
                     vibrate: false,
                     orientation: value
                 )

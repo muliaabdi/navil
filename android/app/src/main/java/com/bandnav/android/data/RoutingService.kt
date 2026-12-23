@@ -20,9 +20,9 @@ class RoutingService {
 
         val root = JSONObject(HttpJsonClient.get(url))
         val routes = root.optJSONArray("routes")
-            ?: throw IllegalStateException("Rute tidak tersedia.")
+            ?: throw IllegalStateException("No route available.")
         if (routes.length() == 0) {
-            throw IllegalStateException("Rute tidak ditemukan.")
+            throw IllegalStateException("Route not found.")
         }
 
         val route = routes.getJSONObject(0)

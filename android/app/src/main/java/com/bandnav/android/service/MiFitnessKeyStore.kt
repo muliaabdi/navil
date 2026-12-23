@@ -17,13 +17,13 @@ object MiFitnessKeyStore {
     fun parse(rawInput: String, sourceLabel: String = "Manual Input"): Result<BandPairingKey> {
         val text = rawInput.trim()
         if (text.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Key kosong."))
+            return Result.failure(IllegalArgumentException("Key is empty."))
         }
 
         val keyHex = namedKeyRegex.find(text)?.groupValues?.get(1)
             ?: keyRegex.find(text)?.groupValues?.get(1)
             ?: return Result.failure(
-                IllegalArgumentException("Format tidak valid: butuh 32 karakter hex (encryptKey).")
+                IllegalArgumentException("Invalid format: 32 hex characters required (encryptKey).")
             )
 
         val mac = macRegex.find(text)?.groupValues?.get(1)?.uppercase()

@@ -1,0 +1,97 @@
+import Foundation
+
+/// Streams maneuver vectors and chunked JPEG frames to the band app.
+@MainActor
+final class MiBandNavStreamer {
+    private unowned let link: MiBandBLEManager
+    private var frameCounter: Int = 1
+    private var isSendingFrame: Bool = false
+
+    init(link: MiBandBLEManager) {
+        self.link = link
+    }
+
+    func sendNavVector(
+        packageName: String = NavilConstants.bandPackage,
+        speedKmh: Int,
+        distance: String,
+        street: String,
+        maneuver: String,
+        vibrate: Bool,
+        vibrateMode: String? = nil,
+        orientation: String = "portrait"
+    ) {
+        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else {
+            if !link.isAuthenticated { link.connectDirectly() }
+            return
+        }
+        guard let fp = link.appFingerprints[packageName] else {
+            link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
+            link.appendLog("Fetching fingerprint for \(packageName)...")
+            return
+        }
+
+        let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
+        link.sendEncryptedCommand(statusCmd)
+
+        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
+        let obj: [String: Any] = [
+            "type": "vec",
+            "speed": speedKmh,
+            "distance": distance,
+            "street": street,
+            "maneuver": maneuver,
+            "vibrate": vibValue,
+            "orientation": orientation
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
+        link.sendEncryptedCommand(msgCmd)
+    }
+
+    func sendNavIdle(packageName: String = NavilConstants.bandPackage) {
+        link.latestDarkMapImage = nil
+        guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
+        guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
+        let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
+        link.sendEncryptedCommand(msgCmd)
+        link.appendLog("Band set to standby.")
+    }
+
+    func launchBandApp(packageName: String = NavilConstants.bandPackage, uri: String = "/pages/index") {
+        guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
+        let cmd = MiWearProtocol.buildThirdPartyLaunchApp(packageName: packageName, fingerprint: fp, uri: uri)
+        link.sendEncryptedCommand(cmd)
+        link.appendLog("Opening Navil on Mi Band 9 (\(uri))...")
+    }
+
+    func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data) async {
+        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame, let fp = link.appFingerprints[packageName] else { return }
+        isSendingFrame = true
+        defer { isSendingFrame = false }
+        let b64 = jpegData.base64EncodedString()
+        let chunkSize = 480
+        let total = (b64.count + chunkSize - 1) / chunkSize
+        let id = frameCounter
+        frameCounter += 1
+
+        func sendJson(_ obj: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+            link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
+        }
+
+        sendJson(["type": "jb", "id": id, "n": total])
+        try? await Task.sleep(nanoseconds: 140_000_000)
+
+        let chars = Array(b64)
+        for i in 0..<total {
+            guard link.isAuthenticated, !link.isInstallingRpk else { return }
+            let start = i * chunkSize
+            let end = min(start + chunkSize, chars.count)
+            sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
+            try? await Task.sleep(nanoseconds: 110_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 220_000_000)
+        link.appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks)")
+    }
+}

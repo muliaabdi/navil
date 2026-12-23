@@ -109,4 +109,22 @@ class MiWearProtocolTest {
         assertEquals(16, md5.size)
         assertArrayEquals(MiWearProtocol.md5Bytes(data), md5)
     }
+
+    @Test
+    fun buildThirdPartyRemoveAppEncodesPackageAndFingerprint() {
+        val command = MiWearProtocol.buildThirdPartyRemoveApp("com.bandnav.band", byteArrayOf(1, 2, 3))
+        assertEquals("08141003b201192a170a10636f6d2e62616e646e61762e62616e641203010203", MiWearProtocol.bytesToHex(command))
+    }
+
+    @Test
+    fun buildRpkInstallRequestPutsSizeInFieldThree() {
+        val command = MiWearProtocol.buildRpkInstallRequest("com.bandnav.band", 300)
+        assertEquals("08141001b2011912170a10636f6d2e62616e646e61762e62616e64100318ac02", MiWearProtocol.bytesToHex(command))
+    }
+
+    @Test
+    fun buildDataUploadRequestEncodesTypeMd5AndSize() {
+        val command = MiWearProtocol.buildDataUploadRequest(ByteArray(16) { it.toByte() }, 300)
+        assertEquals("08161000c201190a1708401210000102030405060708090a0b0c0d0e0f18ac02", MiWearProtocol.bytesToHex(command))
+    }
 }

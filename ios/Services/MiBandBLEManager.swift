@@ -34,12 +34,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var pendingAuthKey: Data?
     private var txSeq: UInt8 = 2
     private var authStage: AuthStage = .idle
-    private var appFingerprints: [String: Data] = [:]
-    private var rpkListContinuation: CheckedContinuation<Void, Never>?
-    private var rpkApprovalContinuation: CheckedContinuation<Int?, Never>?
-    private var dataUploadAckContinuation: CheckedContinuation<Bool, Never>?
-    private var frameCounter: Int = 1
-    private var isSendingFrame: Bool = false
+    var appFingerprints: [String: Data] = [:]
+    private lazy var installer = MiBandRpkInstaller(link: self)
+    private lazy var streamer = MiBandNavStreamer(link: self)
+
+    var hasSessionKeys: Bool { sessionKeys != nil }
 
     private enum AuthStage {
         case idle
@@ -73,11 +72,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
            keyData.count == 16 {
             pairingInfo = info
             pendingAuthKey = keyData
-            appendLog("Manual authKey dimuat (\(info.encryptKeyPreview ?? ""))")
+            appendLog("Manual authKey loaded (\(info.encryptKeyPreview ?? ""))")
             connectDirectly()
             return
         }
-        appendLog("Pilih folder Mi Fitness atau input authKey 32-hex di tab Pengaturan.")
+        appendLog("Select the Mi Fitness folder or enter a 32-hex authKey in the Settings tab.")
     }
 
     @discardableResult
@@ -86,12 +85,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
               let keyHex = info.encryptKeyHex,
               let keyData = Data(hexString: keyHex),
               keyData.count == 16 else {
-            appendLog("authKey tidak valid (harus 32 karakter hex).")
+            appendLog("Invalid authKey (must be 32 hex characters).")
             return false
         }
         pairingInfo = info
         pendingAuthKey = keyData
-        appendLog("Manual authKey tersimpan (\(info.encryptKeyPreview ?? ""))")
+        appendLog("Manual authKey saved (\(info.encryptKeyPreview ?? ""))")
         connectDirectly()
         return true
     }
@@ -113,7 +112,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     /// Grabs the already-paired Mi Band 9 straight from iOS without asking for a MAC address!
     func connectDirectly() {
         guard centralManager.state == .poweredOn else {
-            appendLog("Bluetooth belum aktif (\(bluetoothState))")
+            appendLog("Bluetooth is not on (\(bluetoothState))")
             return
         }
         if pendingAuthKey == nil, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
@@ -125,8 +124,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             }
         }
         guard pendingAuthKey != nil else {
-            connectionStatus = "Pilih Folder Mi Fitness"
-            appendLog("Pilih folder Mi Fitness dulu untuk membaca encryptKey.")
+            connectionStatus = "Select Mi Fitness Folder"
+            appendLog("Select the Mi Fitness folder first to read the encryptKey.")
             return
         }
 
@@ -135,17 +134,17 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             let n = $0.name ?? ""
             return n.localizedCaseInsensitiveContains("band") || n.localizedCaseInsensitiveContains("xiaomi")
         }) ?? connected.first {
-            appendLog("Menemukan band ter-pair di iOS: \(band.name ?? "Xiaomi Band")")
+            appendLog("Found a band paired with iOS: \(band.name ?? "Xiaomi Band")")
             connect(peripheral: band)
         } else {
-            appendLog("Band belum di retrieveConnectedPeripherals — fallback scan BLE...")
+            appendLog("Band not in retrieveConnectedPeripherals, falling back to BLE scan...")
             startScan()
         }
     }
 
     func startScan() {
         guard centralManager.state == .poweredOn else {
-            appendLog("Bluetooth belum aktif (\(bluetoothState))")
+            appendLog("Bluetooth is not on (\(bluetoothState))")
             return
         }
         devices.removeAll()
@@ -156,7 +155,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
-        appendLog("Scan BLE dimulai...")
+        appendLog("BLE scan started...")
     }
 
     func stopScan() {
@@ -183,7 +182,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         rxBuffer = Data()
         connectionStatus = "Connecting..."
         centralManager.connect(peripheral, options: nil)
-        appendLog("Menghubungkan ke \(peripheral.name ?? "Mi Band 9")...")
+        appendLog("Connecting to \(peripheral.name ?? "Mi Band 9")...")
     }
 
     func disconnect() {
@@ -193,236 +192,47 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         isAuthenticated = false
         sessionKeys = nil
         connectionStatus = "Band Disconnected"
-        appendLog("Koneksi diputus.")
+        appendLog("Disconnected by user.")
     }
 
-    // MARK: - Live Vector Map Push (Com.bandnav.band v0.4.0)
+    // MARK: - Band App (streaming and installation)
 
     func sendNavVector(
-        packageName: String = "com.bandnav.band",
+        packageName: String = NavilConstants.bandPackage,
         speedKmh: Int,
         distance: String,
         street: String,
         maneuver: String,
-        points: [[Int]],
         vibrate: Bool,
         vibrateMode: String? = nil,
         orientation: String = "portrait"
     ) {
-        guard isAuthenticated, !isInstallingRpk, !isSendingFrame, let _ = sessionKeys else {
-            if !isAuthenticated { connectDirectly() }
-            return
-        }
-        guard let fp = appFingerprints[packageName] else {
-            sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
-            appendLog("Mengambil fingerprint \(packageName)...")
-            return
-        }
-
-        let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
-        sendEncryptedCommand(statusCmd)
-
-        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
-        let obj: [String: Any] = [
-            "type": "vec",
-            "speed": speedKmh,
-            "distance": distance,
-            "street": street,
-            "maneuver": maneuver,
-            "vibrate": vibValue,
-            "orientation": orientation,
-            "pts": points
-        ]
-        guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
-        let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
-        sendEncryptedCommand(msgCmd)
+        streamer.sendNavVector(
+            packageName: packageName,
+            speedKmh: speedKmh,
+            distance: distance,
+            street: street,
+            maneuver: maneuver,
+            vibrate: vibrate,
+            vibrateMode: vibrateMode,
+            orientation: orientation
+        )
     }
 
-    func sendNavIdle(packageName: String = "com.bandnav.band") {
-        latestDarkMapImage = nil
-        guard isAuthenticated, !isInstallingRpk, let fp = appFingerprints[packageName] else { return }
-        guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
-        let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
-        sendEncryptedCommand(msgCmd)
-        appendLog("Band set to standby.")
+    func sendNavIdle() {
+        streamer.sendNavIdle()
     }
 
-    func sendNavFrame(packageName: String = "com.bandnav.band", jpegData: Data) async {
-        guard isAuthenticated, !isInstallingRpk, !isSendingFrame, let fp = appFingerprints[packageName] else { return }
-        isSendingFrame = true
-        defer { isSendingFrame = false }
-        let b64 = jpegData.base64EncodedString()
-        let chunkSize = 480
-        let total = (b64.count + chunkSize - 1) / chunkSize
-        let id = frameCounter
-        frameCounter += 1
-
-        func sendJson(_ obj: [String: Any]) {
-            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-            sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
-        }
-
-        sendJson(["type": "jb", "id": id, "n": total])
-        try? await Task.sleep(nanoseconds: 140_000_000)
-
-        let chars = Array(b64)
-        for i in 0..<total {
-            guard isAuthenticated, !isInstallingRpk else { return }
-            let start = i * chunkSize
-            let end = min(start + chunkSize, chars.count)
-            sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
-            try? await Task.sleep(nanoseconds: 110_000_000)
-        }
-        try? await Task.sleep(nanoseconds: 220_000_000)
-        appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks)")
+    func launchBandApp() {
+        streamer.launchBandApp()
     }
 
-    // MARK: - Bundled RPK Installer (BLE V2 Mass Channel)
-
-    func installBundledRpk(packageId: String = "com.bandnav.band", maxAttempts: Int = 2) async {
-        guard isAuthenticated, sessionKeys != nil else {
-            let msg = "Connect Mi Band 9 first before installing RPK."
-            rpkStatus = msg
-            appendLog(msg)
-            return
-        }
-        guard !isInstallingRpk else { return }
-        guard let url = Bundle.main.url(forResource: "navil", withExtension: "rpk"),
-              let rpkData = try? Data(contentsOf: url),
-              !rpkData.isEmpty else {
-            let msg = "Bundled navil.rpk not found."
-            rpkStatus = msg
-            appendLog(msg)
-            return
-        }
-
-        isInstallingRpk = true
-        rpkStatus = "Installing RPK..."
-        defer { isInstallingRpk = false }
-
-        let attempts = max(1, maxAttempts)
-        for attempt in 1...attempts {
-            if attempt > 1 {
-                appendLog("RPK: retrying (\(attempt)/\(attempts))...")
-                rpkStatus = "Retrying (\(attempt)/\(attempts))..."
-                try? await Task.sleep(nanoseconds: 900_000_000)
-                guard isAuthenticated, sessionKeys != nil else { break }
-            }
-
-            appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
-            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
-
-            // Mi Band 9 FW 2.3.98 ignores in-place overwrites; remove the old RPK first.
-            if let oldFp = appFingerprints[packageId] {
-                appendLog("RPK: removing previous version (\(packageId))...")
-                sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: packageId, fingerprint: oldFp))
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                appFingerprints.removeValue(forKey: packageId)
-                await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
-            }
-
-            let (blob, md5) = MiWearProtocol.buildMassBlob(data: rpkData, dataType: 64)
-            sendEncryptedCommand(MiWearProtocol.buildRpkInstallRequest(packageId: packageId, fileSize: rpkData.count))
-            appendLog("RPK: waiting for rpkInstallStart...")
-
-            guard let approved = await waitForRpkApproval(timeoutNs: 10_000_000_000) else {
-                let msg = "Timeout waiting for rpkInstallStart."
-                rpkStatus = msg
-                appendLog(msg)
-                continue
-            }
-            guard approved == 0 else {
-                let msg = "Band rejected RPK install (cmd=\(approved))."
-                rpkStatus = msg
-                appendLog(msg)
-                continue
-            }
-
-            appendLog("RPK: approved (cmd=0). Sending DataUploadRequest...")
-            sendEncryptedCommand(MiWearProtocol.buildDataUploadRequest(md5: md5, fileSize: rpkData.count, dataType: 64))
-
-            guard await waitForDataUploadAck(timeoutNs: 8_000_000_000) else {
-                let msg = "Timeout waiting for DataUploadAck."
-                rpkStatus = msg
-                appendLog(msg)
-                continue
-            }
-
-            let fragSize = 512
-            let total = (blob.count + fragSize - 1) / fragSize
-            appendLog("RPK: uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
-            for i in 0..<total {
-                let start = i * fragSize
-                let end = min(start + fragSize, blob.count)
-                let part = blob.subdata(in: start..<end)
-
-                var pkt = Data(capacity: 4 + part.count)
-                var totalLE = UInt16(total).littleEndian
-                var seqLE = UInt16(i + 1).littleEndian
-                pkt.append(Data(bytes: &totalLE, count: 2))
-                pkt.append(Data(bytes: &seqLE, count: 2))
-                pkt.append(part)
-
-                let frame = MiWearProtocol.encodeDataFrame(
-                    seq: nextSeq(),
-                    channel: MiWearProtocol.chMass,
-                    opcode: MiWearProtocol.opPlain,
-                    payload: pkt
-                )
-                writeRaw(frame)
-                if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
-                    rpkStatus = "Uploading \(i + 1)/\(total)..."
-                    appendLog("RPK: chunk \(i + 1)/\(total)")
-                }
-                try? await Task.sleep(nanoseconds: 90_000_000)
-            }
-
-            appendLog("RPK: upload done. Verifying on band...")
-            rpkStatus = "Verifying on band..."
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
-            let okMsg = "RPK OK (\(total) chunks) | Apps(\(appFingerprints.count))"
-            rpkStatus = okMsg
-            appendLog(okMsg)
-            return
-        }
+    func sendNavFrame(jpegData: Data) async {
+        await streamer.sendNavFrame(jpegData: jpegData)
     }
 
-    private func refreshRpkListAndWait(timeoutNs: UInt64) async {
-        sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            rpkListContinuation = cont
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: timeoutNs)
-                guard let self, let pending = self.rpkListContinuation else { return }
-                self.rpkListContinuation = nil
-                pending.resume()
-            }
-        }
-    }
-
-    private func waitForRpkApproval(timeoutNs: UInt64) async -> Int? {
-        await withCheckedContinuation { (cont: CheckedContinuation<Int?, Never>) in
-            rpkApprovalContinuation = cont
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: timeoutNs)
-                guard let self, let pending = self.rpkApprovalContinuation else { return }
-                self.rpkApprovalContinuation = nil
-                pending.resume(returning: nil)
-            }
-        }
-    }
-
-    private func waitForDataUploadAck(timeoutNs: UInt64) async -> Bool {
-        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            dataUploadAckContinuation = cont
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: timeoutNs)
-                guard let self, let pending = self.dataUploadAckContinuation else { return }
-                self.dataUploadAckContinuation = nil
-                pending.resume(returning: false)
-            }
-        }
+    func installBundledRpk() async {
+        await installer.install()
     }
 
     // MARK: - Transport Helpers (BLE V2 005E/005F)
@@ -440,13 +250,23 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// Sends one unencrypted fragment on the Mass channel (RPK upload).
+    func sendMassPacket(_ packet: Data) {
+        writeRaw(MiWearProtocol.encodeDataFrame(
+            seq: nextSeq(),
+            channel: MiWearProtocol.chMass,
+            opcode: MiWearProtocol.opPlain,
+            payload: packet
+        ))
+    }
+
     private func nextSeq() -> UInt8 {
         let s = txSeq
         txSeq = txSeq &+ 1
         return s
     }
 
-    private func sendEncryptedCommand(_ plain: Data) {
+    func sendEncryptedCommand(_ plain: Data) {
         guard let keys = sessionKeys else { return }
         let encrypted = MiWearProtocol.aes128Ctr(key: keys.encKey, data: plain)
         let frame = MiWearProtocol.encodeDataFrame(
@@ -463,7 +283,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         txSeq = 2
         authStage = .waitSessionConfig
         connectionStatus = "Authenticating..."
-        appendLog("BLE V2: kirim SessionConfig...")
+        appendLog("BLE V2: sending SessionConfig...")
         writeRaw(MiWearProtocol.sessionConfigFrame)
     }
 
@@ -484,7 +304,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 let step1 = MiWearProtocol.buildAuthStep1(phoneNonce: phoneNonce)
                 let pkt = MiWearProtocol.encodeDataFrame(seq: 0, channel: MiWearProtocol.chPb, opcode: MiWearProtocol.opPlain, payload: step1)
                 authStage = .waitWatchNonce
-                appendLog("BLE V2: kirim Auth Step 1 (seq=0)...")
+                appendLog("BLE V2: sending Auth Step 1 (seq=0)...")
                 writeRaw(pkt)
             }
 
@@ -502,7 +322,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             guard MiWearProtocol.verifyWatchHmac(decKey: keys.decKey, watchNonce: watchNonce, phoneNonce: phoneNonce, watchHmac: watchHmac) else {
                 authStage = .idle
                 connectionStatus = "Auth Key Mismatch"
-                appendLog("Watch HMAC tidak cocok — cek folder Mi Fitness.")
+                appendLog("Watch HMAC mismatch, check the Mi Fitness folder.")
                 return
             }
             sessionKeys = keys
@@ -515,7 +335,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             )
             let pkt = MiWearProtocol.encodeDataFrame(seq: 1, channel: MiWearProtocol.chPb, opcode: MiWearProtocol.opPlain, payload: step2)
             authStage = .waitConfirm
-            appendLog("BLE V2: Watch HMAC VALID! Kirim Auth Step 2 (seq=1)...")
+            appendLog("BLE V2: Watch HMAC VALID! Sending Auth Step 2 (seq=1)...")
             writeRaw(pkt)
 
         case .waitConfirm:
@@ -523,7 +343,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             authStage = .authenticated
             isAuthenticated = true
             connectionStatus = "Mi Band 9 Connected"
-            appendLog("BLE V2: AUTH SUKSES! Mengambil RpkList...")
+            appendLog("BLE V2: AUTH OK! Fetching RpkList...")
             sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
 
         case .authenticated:
@@ -545,22 +365,14 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                         }
                     }
                     appendLog("RpkList: \(appFingerprints.keys.sorted().joined(separator: ", "))")
-                    if let pending = rpkListContinuation {
-                        rpkListContinuation = nil
-                        pending.resume()
-                    }
+                    installer.didReceiveRpkList()
                 }
                 if let startMsg = rpkMsg.firstBytes(3).map(MiWearProtocol.parsePb),
-                   let cmdVal = startMsg.firstVarint(1),
-                   let pending = rpkApprovalContinuation {
-                    rpkApprovalContinuation = nil
-                    pending.resume(returning: Int(cmdVal))
+                   let cmdVal = startMsg.firstVarint(1) {
+                    installer.didReceiveInstallStart(code: Int(cmdVal))
                 }
             } else if cmd.firstVarint(1) == 22 {
-                if let pending = dataUploadAckContinuation {
-                    dataUploadAckContinuation = nil
-                    pending.resume(returning: true)
-                }
+                installer.didReceiveDataUploadAck()
             }
 
         case .idle:
@@ -568,7 +380,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
     }
 
-    private func appendLog(_ message: String) {
+    func appendLog(_ message: String) {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss"
         logs.insert("[\(df.string(from: Date()))] \(message)", at: 0)
@@ -646,7 +458,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             connectedDeviceName = nil
             isAuthenticated = false
             connectionStatus = "Connect Failed"
-            appendLog("Gagal konek: \(error?.localizedDescription ?? "unknown")")
+            appendLog("Connection failed: \(error?.localizedDescription ?? "unknown")")
         }
     }
 
@@ -658,7 +470,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             sessionKeys = nil
             authStage = .idle
             connectionStatus = "Band Disconnected"
-            appendLog("Terputus dari band.")
+            appendLog("Band disconnected.")
         }
     }
 }

@@ -65,6 +65,7 @@ data class NavUiState(
     val activeRoute: RouteData? = null,
     val currentStep: NavStep? = null,
     val isNavigating: Boolean = false,
+    val isRerouting: Boolean = false,
     val errorMessage: String? = null
 )
 

@@ -273,6 +273,13 @@ enum MiWearProtocol {
         return buildCommand(type: 20, subtype: 3, bodyField: 22, body: thirdParty)
     }
 
+    static func buildThirdPartyLaunchApp(packageName: String, fingerprint: Data, uri: String = "/pages/index") -> Data {
+        let basicInfo = pbString(1, packageName) + pbBytes(2, fingerprint)
+        let launchInfo = pbBytes(1, basicInfo) + pbString(2, uri)
+        let thirdParty = pbBytes(6, launchInfo)
+        return buildCommand(type: 20, subtype: 4, bodyField: 22, body: thirdParty)
+    }
+
     /// Command{type=20, subtype=1, rpkMessage(22){rpkInfo(2){id(1), unknown2(2)=3, size(3)}}}
     static func buildRpkInstallRequest(packageId: String, fileSize: Int) -> Data {
         let rpkInfo = pbString(1, packageId) + pbUint(2, 3) + pbUint(3, UInt64(fileSize))

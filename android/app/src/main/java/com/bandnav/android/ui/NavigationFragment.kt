@@ -18,14 +18,16 @@ import com.bandnav.android.databinding.SheetBandPreviewBinding
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
+import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.GoogleTileSources
 import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.RenderedFrame
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 import java.util.Locale
 
 class NavigationFragment : Fragment() {
@@ -54,11 +56,11 @@ class NavigationFragment : Fragment() {
     }
 
     private fun setupMap() {
-        binding.mapView.setTileSource(TileSourceFactory.MAPNIK)
-        binding.mapView.setMultiTouchControls(true)
-        binding.mapView.overlayManager.tilesOverlay.setColorFilter(
-            if (app.preferences.darkMode) TilesOverlay.INVERT_COLORS else null
+        binding.mapView.setTileSource(
+            if (app.preferences.darkMode) GoogleTileSources.NIGHT else GoogleTileSources.DAY
         )
+        binding.mapView.overlayManager.tilesOverlay.setColorFilter(null)
+        binding.mapView.setMultiTouchControls(true)
         binding.mapView.controller.setZoom(16.0)
         // Default center (Indonesia) until GPS fix arrives
         binding.mapView.controller.setCenter(GeoPoint(-6.2088, 106.8456))
@@ -211,7 +213,11 @@ class NavigationFragment : Fragment() {
             binding.hudCard.visibility = View.VISIBLE
             binding.stopButton.visibility = View.VISIBLE
             binding.hudDistance.text = step.formattedDistance()
-            binding.hudStreet.text = "${step.maneuver.label} · ${step.streetName}"
+            binding.hudStreet.text = if (state.isRerouting) {
+                "Rerouting... · ${step.streetName}"
+            } else {
+                "${step.maneuver.label} · ${step.streetName}"
+            }
             binding.hudSpeed.text = "${state.speedKmh} km/h"
         } else {
             binding.hudCard.visibility = View.GONE
@@ -248,25 +254,42 @@ class NavigationFragment : Fragment() {
         val navRepo = app.navigationRepository
         val prefs = app.preferences
 
-        fun renderNow() {
+        fun renderSegment(jpegQuality: Int): RenderedFrame {
             val s = navRepo.state.value
-            val center = s.location ?: GeoCoord(-6.2088, 106.8456)
-            sheetBinding.bandPreviewMeta.text = "Loading OSM map..."
+            return MapFrameRenderer.renderDarkSegmentMap(
+                center = s.location ?: GeoCoord(-6.2088, 106.8456),
+                headingDegrees = s.headingDegrees,
+                route = s.activeRoute,
+                landscape = prefs.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE,
+                jpegQuality = jpegQuality
+            )
+        }
+
+        suspend fun sendArrow(vibrate: Boolean) {
+            val s = navRepo.state.value
+            val report = spp.sendNavVector(
+                speedKmh = if (s.speedKmh > 0) s.speedKmh else 42,
+                distance = s.currentStep?.formattedDistance() ?: "50 m",
+                street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2",
+                maneuver = s.currentStep?.maneuver?.name ?: "TURN_RIGHT",
+                vibrate = vibrate,
+                orientation = prefs.bandOrientation,
+                onLog = { msg -> ble.logExternal(msg) }
+            )
+            ble.logExternal(report.details)
+        }
+
+        fun renderNow() {
+            sheetBinding.bandPreviewMeta.text = "Loading map..."
             viewLifecycleOwner.lifecycleScope.launch {
-                val frame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val mapBg = MapFrameRenderer.renderMapBackgroundOnly(
-                        center = center,
-                        headingDegrees = s.headingDegrees,
-                        route = s.activeRoute,
-                        jpegQuality = 55
-                    )
-                    mapBg
-                }
+                val frame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 55) }
                 lastFrame = frame
                 sheetBinding.bandPreviewImage.setImageBitmap(frame.bitmap)
                 sheetBinding.bandPreviewMeta.text = String.format(
                     Locale.US,
-                    "192x490 · OSM JPEG %.1f KB",
+                    "%dx%d · JPEG %.1f KB",
+                    frame.bitmap.width,
+                    frame.bitmap.height,
                     frame.jpegBytes.size / 1024.0
                 )
             }
@@ -276,21 +299,8 @@ class NavigationFragment : Fragment() {
         sheetBinding.refreshFrameButton.setOnClickListener { renderNow() }
 
         sheetBinding.sendFrameButton.setOnClickListener {
-            val s = navRepo.state.value
-            val speed = if (s.speedKmh > 0) s.speedKmh else 42
-            val dist = s.currentStep?.formattedDistance() ?: "50 m"
-            val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
             if (spp.isAuthenticated) {
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val hudReport = spp.sendNavHud(
-                        speedKmh = speed,
-                        distance = dist,
-                        street = street,
-                        vibrate = true,
-                        onLog = { msg -> ble.logExternal(msg) }
-                    )
-                    ble.logExternal(hudReport.details)
-                }
+                viewLifecycleOwner.lifecycleScope.launch { sendArrow(vibrate = true) }
             } else {
                 lastFrame?.let { ble.sendFramePreview(it.jpegBytes) }
             }
@@ -298,38 +308,19 @@ class NavigationFragment : Fragment() {
         }
 
         sheetBinding.sendMapImageButton.setOnClickListener {
-            val s = navRepo.state.value
-            val center = s.location ?: GeoCoord(-6.2088, 106.8456)
-            val speed = if (s.speedKmh > 0) s.speedKmh else 42
-            val dist = s.currentStep?.formattedDistance() ?: "50 m"
-            val street = s.currentStep?.streetName ?: "Jl. Simpang Pahlawan 2"
-            val maneuver = s.currentStep?.maneuver?.name ?: "TURN_RIGHT"
-
             viewLifecycleOwner.lifecycleScope.launch {
                 val conn = spp.ensureConnected(prefs = prefs) { msg -> ble.logExternal(msg) }
                 if (!conn.authenticated) {
                     ble.logExternal(conn.details)
                     return@launch
                 }
-                // 1. Update native HUD (arrow PNG, distance, street, speed, vibrate)
-                spp.sendNavVector(
-                    speedKmh = speed,
-                    distance = dist,
-                    street = street,
-                    maneuver = maneuver,
-                    points = emptyList(),
-                    vibrate = true,
-                    onLog = { msg -> ble.logExternal(msg) }
-                )
-                // 2. Render & push heading-up OSM raster map to internal://files/nav.jpg
-                val mapFrame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    MapFrameRenderer.renderMapBackgroundOnly(center, s.headingDegrees, s.activeRoute, jpegQuality = 30)
-                }
+                val mapFrame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 36) }
                 val report = spp.sendNavFrame(
                     jpegBytes = mapFrame.jpegBytes,
                     onLog = { msg -> ble.logExternal(msg) }
                 )
                 ble.logExternal(report.details)
+                sendArrow(vibrate = true)
             }
             dialog.dismiss()
         }

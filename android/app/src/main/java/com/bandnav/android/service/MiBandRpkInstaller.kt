@@ -20,7 +20,7 @@ internal class MiBandRpkInstaller(
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         if (rpkBytes.isEmpty()) {
-            return MiBandSppClient.AuthReport(false, "File RPK kosong.")
+            return MiBandSppClient.AuthReport(false, "RPK file is empty.")
         }
 
         var stage = "prewarm"
@@ -32,7 +32,7 @@ internal class MiBandRpkInstaller(
             val oldFp = getFingerprint()
             if (oldFp != null) {
                 stage = "remove_old"
-                onLog("RPK: menghapus versi lama ($packageId) agar tidak pakai cache...")
+                onLog("RPK: removing previous version ($packageId) to avoid a stale cache...")
                 transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyRemoveApp(packageId, oldFp))
                 Thread.sleep(1_500)
                 onOldRemoved?.invoke()
@@ -52,7 +52,7 @@ internal class MiBandRpkInstaller(
             }
 
             stage = "upload_req"
-            onLog("RPK: disetujui (cmd=0)! Kirim DataUploadRequest...")
+            onLog("RPK: approved (cmd=0). Sending DataUploadRequest...")
             transport.sendEncrypted(keys, MiWearProtocol.buildDataUploadRequest(md5, rpkBytes.size, dataType = 64))
 
             stage = "wait_ack"
@@ -90,7 +90,7 @@ internal class MiBandRpkInstaller(
             }
 
             stage = "verify"
-            onLog("RPK: upload selesai. Menunggu verifikasi band...")
+            onLog("RPK: upload done. Waiting for band verification...")
             Thread.sleep(2_500)
             val verify = probe(20, 0, "RpkVerify", onLog)
             MiBandSppClient.AuthReport(true, "RPK OK ($total chunks) | $verify")
@@ -108,13 +108,13 @@ internal class MiBandRpkInstaller(
     ): MiBandSppClient.AuthReport {
         return try {
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyRemoveApp(packageName, fingerprint))
-            onLog("Hapus RPK: mengirim REMOVE_APP ($packageName)...")
+            onLog("Remove RPK: sending REMOVE_APP ($packageName)...")
             Thread.sleep(1_500)
             onRemoved()
             val verify = probe(20, 0, "RpkVerify", onLog)
-            MiBandSppClient.AuthReport(true, "Berhasil hapus $packageName | $verify")
+            MiBandSppClient.AuthReport(true, "Removed $packageName | $verify")
         } catch (e: Exception) {
-            MiBandSppClient.AuthReport(false, "Gagal hapus $packageName: ${e.message}")
+            MiBandSppClient.AuthReport(false, "Failed to remove $packageName: ${e.message}")
         }
     }
 

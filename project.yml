@@ -18,6 +18,9 @@ settings:
 targets:
   Navil:
     type: application
+    scheme:
+      testTargets:
+        - NavilTests
     platform: iOS
     sources:
       - path: ios
@@ -51,3 +54,13 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  NavilTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: iosTests
+    dependencies:
+      - target: Navil
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES

@@ -69,8 +69,8 @@ class MiBandBleManager(context: Context) {
         }
 
         override fun onScanFailed(errorCode: Int) {
-            _state.update { it.copy(isScanning = false, status = "Scan gagal ($errorCode)") }
-            appendLog("Scan BLE gagal, kode=$errorCode")
+            _state.update { it.copy(isScanning = false, status = "Scan failed ($errorCode)") }
+            appendLog("BLE scan failed, code=$errorCode")
         }
     }
 
@@ -101,20 +101,20 @@ class MiBandBleManager(context: Context) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 val label = gatt.device?.name ?: gatt.device?.address ?: "Xiaomi Band"
                 _state.update { it.copy(status = "Connected", connectedDeviceName = label) }
-                appendLog("Terhubung ke $label. Discovering GATT services...")
+                appendLog("Connected to $label. Discovering GATT services...")
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 activeGatt = null
                 _state.update {
                     it.copy(status = "Disconnected", connectedDeviceName = null)
                 }
-                appendLog("Terputus dari band (status=$status).")
+                appendLog("Band disconnected (status=$status).")
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                appendLog("Discover services gagal (status=$status)")
+                appendLog("Discover services failed (status=$status)")
                 return
             }
             val serviceUuids = gatt.services.map { it.uuid.toString() }
@@ -136,12 +136,12 @@ class MiBandBleManager(context: Context) {
     fun startScan() {
         val bt = adapter
         if (bt == null || !bt.isEnabled) {
-            _state.update { it.copy(bluetoothEnabled = false, status = "Bluetooth nonaktif") }
-            appendLog("Bluetooth belum aktif.")
+            _state.update { it.copy(bluetoothEnabled = false, status = "Bluetooth is off") }
+            appendLog("Bluetooth is not on.")
             return
         }
         val scanner = bt.bluetoothLeScanner ?: run {
-            appendLog("BLE scanner tidak tersedia.")
+            appendLog("BLE scanner not available.")
             return
         }
         discoveredMap.clear()
@@ -156,7 +156,7 @@ class MiBandBleManager(context: Context) {
             )
         }
         scanner.startScan(scanCallback)
-        appendLog("Scan BLE dimulai...")
+        appendLog("BLE scan started...")
     }
 
     @SuppressLint("MissingPermission")
@@ -178,7 +178,7 @@ class MiBandBleManager(context: Context) {
         activeGatt?.close()
         lastConnectedAddress = address
         _state.update { it.copy(status = "Connecting...") }
-        appendLog("Menghubungkan ke ${device.name ?: address}...")
+        appendLog("Connecting to ${device.name ?: address}...")
         activeGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -188,7 +188,7 @@ class MiBandBleManager(context: Context) {
         activeGatt?.close()
         activeGatt = null
         _state.update { it.copy(status = "Disconnected", connectedDeviceName = null) }
-        appendLog("Koneksi diputus.")
+        appendLog("Disconnected by user.")
     }
 
     /**
@@ -196,10 +196,10 @@ class MiBandBleManager(context: Context) {
      */
     fun sendFramePreview(jpegBytes: ByteArray) {
         if (activeGatt == null) {
-            appendLog("Frame siap (${jpegBytes.size} bytes) — belum ada band terkoneksi.")
+            appendLog("Frame ready (${jpegBytes.size} bytes), no band connected.")
             return
         }
-        appendLog("Frame siap (${jpegBytes.size} bytes). Kirim ke Mi Band 9 via Protobuf/Interconnect (Phase 2).")
+        appendLog("Frame ready (${jpegBytes.size} bytes). Send to Mi Band 9 via Protobuf/Interconnect (Phase 2).")
     }
 
     fun logExternal(message: String) {

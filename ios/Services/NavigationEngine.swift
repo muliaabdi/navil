@@ -13,9 +13,13 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false
+    @Published var isRerouting: Bool = false
     @Published var errorMessage: String?
 
     private let locationManager = CLLocationManager()
+    private var activeDestination: MKMapItem?
+    private var offRouteStreak: Int = 0
+    private var lastRerouteDate: Date = .distantPast
     private var stepIndex: Int = 0
 
     override init() {
@@ -39,7 +43,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             if CLLocationManager.headingAvailable() {
                 locationManager.startUpdatingHeading()
             }
-            if errorMessage?.hasPrefix("GPS error") == true || errorMessage?.hasPrefix("Izin lokasi") == true {
+            if errorMessage?.hasPrefix("GPS error") == true || errorMessage?.hasPrefix("Location permission") == true {
                 errorMessage = nil
             }
         case .notDetermined:
@@ -144,10 +148,14 @@ final class NavigationEngine: NSObject, ObservableObject {
                 errorMessage = "No route found."
                 return
             }
+            activeDestination = destination
             activeRoute = route
-            destinationName = destination.name ?? "Tujuan"
+            destinationName = destination.name ?? "Destination"
+            offRouteStreak = 0
+            lastRerouteDate = .distantPast
             stepIndex = 0
             isNavigating = true
+            isRerouting = false
             errorMessage = nil
             updateCurrentStep()
         } catch {
@@ -157,9 +165,13 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     func stopNavigation() {
         isNavigating = false
+        isRerouting = false
+        activeDestination = nil
         activeRoute = nil
         currentStep = nil
         destinationName = ""
+        offRouteStreak = 0
+        lastRerouteDate = .distantPast
         stepIndex = 0
     }
 
@@ -217,6 +229,87 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
         return instruction
     }
+
+    private func maybeReroute(from location: CLLocation) {
+        guard isNavigating,
+              !isRerouting,
+              let route = activeRoute,
+              let dest = activeDestination,
+              route.polyline.pointCount >= 2,
+              location.horizontalAccuracy >= 0,
+              location.horizontalAccuracy <= 40 else {
+            return
+        }
+
+        let dist = Self.distanceToPolylineMeters(point: location.coordinate, polyline: route.polyline)
+        if dist <= 45.0 {
+            offRouteStreak = 0
+            return
+        }
+
+        offRouteStreak += 1
+        guard offRouteStreak >= 2, Date().timeIntervalSince(lastRerouteDate) >= 12.0 else {
+            return
+        }
+
+        offRouteStreak = 0
+        lastRerouteDate = Date()
+        isRerouting = true
+        let origin = location.coordinate
+
+        Task { @MainActor in
+            defer { isRerouting = false }
+            let request = MKDirections.Request()
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+            request.destination = dest
+            request.transportType = .automobile
+
+            if let response = try? await MKDirections(request: request).calculate(),
+               let newRoute = response.routes.first,
+               isNavigating,
+               activeDestination === dest {
+                activeRoute = newRoute
+                stepIndex = 0
+                offRouteStreak = 0
+                updateCurrentStep()
+            }
+        }
+    }
+
+    private static func distanceToPolylineMeters(point: CLLocationCoordinate2D, polyline: MKPolyline) -> Double {
+        let count = polyline.pointCount
+        guard count > 0 else { return .infinity }
+        let pts = polyline.points()
+        let earthRadius = 6_371_000.0
+        let cosLat = cos(point.latitude * .pi / 180.0)
+
+        if count == 1 {
+            let c = pts[0].coordinate
+            let dx = (c.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
+            let dy = (c.latitude - point.latitude) * (.pi / 180.0) * earthRadius
+            return hypot(dx, dy)
+        }
+
+        var minDist = Double.infinity
+        for i in 0..<(count - 1) {
+            let a = pts[i].coordinate
+            let b = pts[i + 1].coordinate
+            let ax = (a.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
+            let ay = (a.latitude - point.latitude) * (.pi / 180.0) * earthRadius
+            let bx = (b.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
+            let by = (b.latitude - point.latitude) * (.pi / 180.0) * earthRadius
+
+            let vx = bx - ax
+            let vy = by - ay
+            let lenSq = vx * vx + vy * vy
+            let t: Double = lenSq > 1e-6 ? min(1.0, max(0.0, -(ax * vx + ay * vy) / lenSq)) : 0.0
+            let dist = hypot(ax + t * vx, ay + t * vy)
+            if dist < minDist {
+                minDist = dist
+            }
+        }
+        return minDist
+    }
 }
 
 extension NavigationEngine: CLLocationManagerDelegate {
@@ -231,8 +324,8 @@ extension NavigationEngine: CLLocationManagerDelegate {
         Task { @MainActor in
             userLocation = latest
             if errorMessage?.hasPrefix("GPS error") == true
-                || errorMessage?.hasPrefix("Izin lokasi") == true
-                || errorMessage?.hasPrefix("Lokasi GPS") == true {
+                || errorMessage?.hasPrefix("Location permission") == true
+                || errorMessage?.hasPrefix("GPS location") == true {
                 errorMessage = nil
             }
             let rawSpeed = max(0, latest.speed)
@@ -242,6 +335,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
             }
             if isNavigating {
                 updateCurrentStep()
+                maybeReroute(from: latest)
             }
         }
     }

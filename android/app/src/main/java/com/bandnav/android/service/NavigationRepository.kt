@@ -15,7 +15,9 @@ import com.bandnav.android.model.PlaceResult
 import com.bandnav.android.model.RouteData
 import com.bandnav.android.model.TurnManeuver
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +30,9 @@ import kotlin.math.roundToInt
 class NavigationRepository(
     context: Context,
     private val geocodingService: GeocodingService = GeocodingService(),
-    private val routingService: RoutingService = RoutingService()
+    private val routingService: RoutingService = RoutingService(),
+    private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val onLog: (String) -> Unit = {}
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val _state = MutableStateFlow(NavUiState())
@@ -37,6 +41,9 @@ class NavigationRepository(
     private val _isSimulating = MutableStateFlow(false)
     val isSimulating: StateFlow<Boolean> = _isSimulating.asStateFlow()
 
+    private val offRouteTracker = OffRouteTracker()
+    private var activeDestination: PlaceResult? = null
+    private var rerouteJob: Job? = null
     private var stepIndex = 0
     private var listening = false
     private var simulationJob: Job? = null
@@ -95,7 +102,7 @@ class NavigationRepository(
         }.onSuccess { results ->
             _state.update { it.copy(isSearching = false, searchResults = results) }
         }.onFailure { err ->
-            _state.update { it.copy(isSearching = false, errorMessage = "Pencarian gagal: ${err.message}") }
+            _state.update { it.copy(isSearching = false, errorMessage = "Search failed: ${err.message}") }
         }
     }
 
@@ -106,31 +113,38 @@ class NavigationRepository(
     suspend fun startRouteTo(place: PlaceResult) {
         val origin = _state.value.location
         if (origin == null) {
-            _state.update { it.copy(errorMessage = "Lokasi GPS belum tersedia. Pastikan izin lokasi aktif.") }
+            _state.update { it.copy(errorMessage = "GPS location not available yet. Check that location permission is granted.") }
             return
         }
-        _state.update { it.copy(searchResults = emptyList(), errorMessage = null) }
+        _state.update { it.copy(searchResults = emptyList(), errorMessage = null, isRerouting = false) }
         runCatching {
             routingService.calculateRoute(origin, place.coord, place.name)
         }.onSuccess { route ->
+            activeDestination = place
+            offRouteTracker.resetAll()
             stepIndex = if (route.steps.size > 1) 1 else 0
             _state.update {
                 it.copy(
                     activeRoute = route,
                     isNavigating = true,
+                    isRerouting = false,
                     currentStep = resolveCurrentStep(route, origin)
                 )
             }
         }.onFailure { err ->
-            _state.update { it.copy(errorMessage = "Gagal hitung rute: ${err.message}") }
+            _state.update { it.copy(errorMessage = "Route calculation failed: ${err.message}") }
         }
     }
 
     fun stopNavigation() {
         stopSimulation()
+        rerouteJob?.cancel()
+        rerouteJob = null
+        activeDestination = null
+        offRouteTracker.resetAll()
         stepIndex = 0
         _state.update {
-            it.copy(activeRoute = null, currentStep = null, isNavigating = false)
+            it.copy(activeRoute = null, currentStep = null, isNavigating = false, isRerouting = false)
         }
     }
 
@@ -271,8 +285,9 @@ class NavigationRepository(
         val coord = GeoCoord(location.latitude, location.longitude)
         val speedKmh = (location.speed.coerceAtLeast(0f) * 3.6f).roundToInt()
         val heading = if (location.hasBearing()) location.bearing else _state.value.headingDegrees
-        val route = _state.value.activeRoute
-        val step = if (route != null && _state.value.isNavigating) {
+        val current = _state.value
+        val route = current.activeRoute
+        val step = if (route != null && current.isNavigating) {
             resolveCurrentStep(route, coord)
         } else {
             null
@@ -285,7 +300,57 @@ class NavigationRepository(
                 currentStep = step
             )
         }
+
+        val dest = activeDestination
+        if (route != null && dest != null && current.isNavigating) {
+            val acc = if (location.hasAccuracy()) location.accuracy else null
+            val shouldReroute = offRouteTracker.shouldTriggerReroute(
+                point = coord,
+                polyline = route.geometry,
+                accuracyMeters = acc,
+                nowMs = System.currentTimeMillis(),
+                isRerouting = _state.value.isRerouting
+            )
+            if (shouldReroute) {
+                triggerReroute(origin = coord, destination = dest)
+            }
+        }
     }
+
+    private fun triggerReroute(origin: GeoCoord, destination: PlaceResult) {
+        if (_state.value.isRerouting) return
+        _state.update { it.copy(isRerouting = true) }
+        onLog("Off-route detected (>45 m). Rerouting to ${destination.name}...")
+        rerouteJob = repoScope.launch {
+            runCatching {
+                routingService.calculateRoute(origin, destination.coord, destination.name)
+            }.onSuccess { newRoute ->
+                if (!_state.value.isNavigating || activeDestination != destination) {
+                    _state.update { it.copy(isRerouting = false) }
+                    return@onSuccess
+                }
+                val latestLoc = _state.value.location ?: origin
+                stepIndex = if (newRoute.steps.size > 1) 1 else 0
+                offRouteTracker.reset()
+                _state.update {
+                    it.copy(
+                        activeRoute = newRoute,
+                        currentStep = resolveCurrentStep(newRoute, latestLoc),
+                        isRerouting = false,
+                        errorMessage = null
+                    )
+                }
+                onLog("Rerouted (${formatDistance(newRoute.totalDistanceMeters)} remaining).")
+            }.onFailure { err ->
+                // Keep existing activeRoute alive when offline so navigation does not blank out.
+                _state.update { it.copy(isRerouting = false) }
+                onLog("Reroute skipped (offline): ${err.message}")
+            }
+        }
+    }
+
+    private fun formatDistance(meters: Double): String =
+        com.bandnav.android.model.formatDistanceMeters(meters)
 
     private fun resolveCurrentStep(route: RouteData, user: GeoCoord): NavStep? {
         if (route.steps.isEmpty()) return null

@@ -1,14 +1,18 @@
 package com.bandnav.android
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.DarkMapSyncPolicy
 import com.bandnav.android.service.ExternalNavState
 import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
 import com.bandnav.android.service.NavilForegroundService
+import com.bandnav.android.service.TurnVibrationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,13 +25,8 @@ import org.osmdroid.config.Configuration
 
 class BandNavApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var lastShortVibrateKey: String? = null
-    private var lastLongVibrateKey: String? = null
-    private var lastMapCoord: GeoCoord? = null
-    private var lastMapTimeMs: Long = 0L
-    private var lastMapOrientation: String = ""
-    private var lastMapHeading: Float = 0f
-    private var lastMapManeuver: String = ""
+    private val vibrationPolicy = TurnVibrationPolicy()
+    private val darkMapPolicy = DarkMapSyncPolicy()
     private val _externalNavState = MutableStateFlow(ExternalNavState())
     val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
     private val _latestDarkMap = MutableStateFlow<android.graphics.Bitmap?>(null)
@@ -57,14 +56,23 @@ class BandNavApplication : Application() {
         Configuration.getInstance().userAgentValue = "$packageName/0.1.0"
         preferences = BandPreferences(this)
         preferences.applyAppTheme()
-        navigationRepository = NavigationRepository(this)
         bleManager = MiBandBleManager(this)
+        navigationRepository = NavigationRepository(
+            context = this,
+            repoScope = appScope,
+            onLog = { msg -> bleManager.logExternal(msg) }
+        )
         sppClient = MiBandSppClient(this)
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        MapFrameRenderer.isOnline = {
+            connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }
         startAppScopedBandStream()
     }
 
     /**
-     * Streams lightweight HUD/arrow packets to Mi Band 9 v0.9.0 from application scope
+     * Streams lightweight HUD/arrow packets to Mi Band 9 from application scope
      * so switching tabs or pausing the screen never interrupts live navigation updates.
      */
     private fun startAppScopedBandStream() {
@@ -103,16 +111,19 @@ class BandNavApplication : Application() {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
                     if (sppClient.isAuthenticated) {
+                        if (!wasStreaming) {
+                            sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
+                            delay(650L)
+                        }
                         val distM = if (ext.distance.endsWith(" m")) {
                             ext.distance.substringBefore(' ').toDoubleOrNull() ?: 999.0
                         } else 999.0
-                        val vibMode = resolveVibrateMode(distM, "gmaps_${ext.maneuver.name}")
+                        val vibMode = vibrationPolicy.resolve(distM, "gmaps_${ext.maneuver.name}")
                         sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = ext.distance,
                             street = "",
                             maneuver = ext.maneuver.name,
-                            points = emptyList(),
                             vibrate = vibMode.isNotEmpty(),
                             vibrateMode = vibMode,
                             orientation = preferences.bandOrientation,
@@ -128,7 +139,11 @@ class BandNavApplication : Application() {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
                     if (sppClient.isAuthenticated && step != null) {
-                        val vibMode = resolveVibrateMode(step.distanceMeters, "${step.maneuver.name}_${step.streetName}")
+                        if (!wasStreaming) {
+                            sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
+                            delay(650L)
+                        }
+                        val vibMode = vibrationPolicy.resolve(step.distanceMeters, "${step.maneuver.name}_${step.streetName}")
                         // Send updated dark map FIRST in lockstep so arrow never jumps ahead of old map.
                         sendDarkMapIfNeeded(
                             center = state.location,
@@ -142,7 +157,6 @@ class BandNavApplication : Application() {
                             distance = step.formattedDistance(),
                             street = step.streetName,
                             maneuver = step.maneuver.name,
-                            points = emptyList(),
                             vibrate = vibMode.isNotEmpty(),
                             vibrateMode = vibMode,
                             orientation = preferences.bandOrientation,
@@ -157,12 +171,15 @@ class BandNavApplication : Application() {
                         wasStreaming = true
                     }
                 } else if (hudNoRoute) {
+                    if (!wasStreaming) {
+                        sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
+                        delay(650L)
+                    }
                     sppClient.sendNavVector(
                         speedKmh = state.speedKmh,
                         distance = "${state.speedKmh} km/h",
                         street = "Free ride",
                         maneuver = "STRAIGHT",
-                        points = emptyList(),
                         vibrate = false,
                         orientation = preferences.bandOrientation,
                         onLog = { msg -> bleManager.logExternal(msg) }
@@ -173,35 +190,14 @@ class BandNavApplication : Application() {
                         sppClient.sendNavIdle { msg -> bleManager.logExternal(msg) }
                     }
                     wasStreaming = false
-                    lastShortVibrateKey = null
-                    lastLongVibrateKey = null
-                    lastMapCoord = null
-                    lastMapTimeMs = 0L
-                    lastMapOrientation = ""
-                    lastMapHeading = 0f
-                    lastMapManeuver = ""
+                    vibrationPolicy.reset()
+                    darkMapPolicy.reset()
                     _latestDarkMap.value = null
                 }
 
-                delay(1_500L)
+                delay(BandConstants.STREAM_INTERVAL_MS)
             }
         }
-    }
-
-    /**
-     * Two-stage vibration cue: short buzz at <= 50 m, long buzz at <= 25 m (once per turn).
-     */
-    private fun resolveVibrateMode(distanceMeters: Double, turnKey: String): String {
-        if (distanceMeters <= 25.0 && lastLongVibrateKey != turnKey) {
-            lastLongVibrateKey = turnKey
-            lastShortVibrateKey = turnKey
-            return "long"
-        }
-        if (distanceMeters <= 50.0 && lastShortVibrateKey != turnKey) {
-            lastShortVibrateKey = turnKey
-            return "short"
-        }
-        return ""
     }
 
     /**
@@ -216,27 +212,11 @@ class BandNavApplication : Application() {
         orientation: String
     ) {
         if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return
-        val now = System.currentTimeMillis()
-        val prev = lastMapCoord
-        val movedM = if (prev != null) {
-            val out = FloatArray(1)
-            android.location.Location.distanceBetween(prev.latitude, prev.longitude, center.latitude, center.longitude, out)
-            out[0]
-        } else 999f
-        val headingDelta = kotlin.math.abs(((headingDegrees - lastMapHeading + 540f) % 360f) - 180f)
-        val shouldSend = prev == null ||
-            lastMapManeuver != maneuver ||
-            headingDelta >= 15f ||
-            movedM >= 25f ||
-            (now - lastMapTimeMs) >= 12_000L ||
-            lastMapOrientation != orientation
-        if (!shouldSend) return
+        val due = darkMapPolicy.shouldSend(
+            System.currentTimeMillis(), center, headingDegrees, route, maneuver, orientation
+        )
+        if (!due) return
 
-        lastMapCoord = center
-        lastMapTimeMs = now
-        lastMapOrientation = orientation
-        lastMapHeading = headingDegrees
-        lastMapManeuver = maneuver
         val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
         val frame = kotlinx.coroutines.withContext(Dispatchers.IO) {
             MapFrameRenderer.renderDarkSegmentMap(

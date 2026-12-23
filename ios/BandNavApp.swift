@@ -13,6 +13,9 @@ struct BandNavApp: App {
                 .onAppear {
                     navEngine.requestLocationPermission()
                 }
+                .task {
+                    await BandStreamController(navEngine: navEngine, bleManager: bleManager).run()
+                }
         }
     }
 }

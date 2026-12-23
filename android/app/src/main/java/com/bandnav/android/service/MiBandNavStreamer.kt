@@ -2,43 +2,13 @@ package com.bandnav.android.service
 
 import android.util.Base64
 import com.bandnav.android.protocol.MiWearProtocol
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Streams navigation HUD, maneuver vectors, and chunked JPEG frames to `com.bandnav.band`.
+ * Streams maneuver vectors, and chunked JPEG frames to [com.bandnav.android.BandConstants.BAND_PACKAGE].
  */
 internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
     private var frameCounter: Int = 1
-
-    fun sendHud(
-        keys: MiWearProtocol.SessionKeys,
-        packageName: String,
-        fingerprint: ByteArray,
-        speedKmh: Int,
-        distance: String,
-        street: String,
-        vibrate: Boolean,
-        onLog: (String) -> Unit
-    ): MiBandSppClient.AuthReport {
-        return try {
-            markAppConnected(keys, packageName, fingerprint)
-            val json = JSONObject()
-                .put("type", "nav")
-                .put("speed", speedKmh)
-                .put("distance", distance)
-                .put("street", street)
-                .put("vibrate", vibrate)
-                .toString()
-                .toByteArray(Charsets.UTF_8)
-
-            transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, json))
-            onLog("HUD terkirim ke $packageName (${json.size}B): $speedKmh km/h, $distance, $street")
-            MiBandSppClient.AuthReport(true, "HUD terkirim ke Mi Band 9 ($distance · $street)")
-        } catch (e: Exception) {
-            MiBandSppClient.AuthReport(false, "Gagal kirim HUD: ${e.message}")
-        }
-    }
 
     fun sendVector(
         keys: MiWearProtocol.SessionKeys,
@@ -48,8 +18,6 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         distance: String,
         street: String,
         maneuver: String,
-        points: List<Pair<Int, Int>>,
-        roads: List<List<Pair<Int, Int>>>,
         vibrate: Boolean,
         vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
@@ -58,18 +26,6 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         return try {
             markAppConnected(keys, packageName, fingerprint)
 
-            val ptsArr = JSONArray()
-            points.take(14).forEach { (x, y) ->
-                ptsArr.put(JSONArray().put(x).put(y))
-            }
-            val roadsArr = JSONArray()
-            roads.take(6).forEach { poly ->
-                val line = JSONArray()
-                poly.take(6).forEach { (x, y) ->
-                    line.put(JSONArray().put(x).put(y))
-                }
-                if (line.length() >= 2) roadsArr.put(line)
-            }
             val vibrateValue: Any = if (vibrateMode.isNotEmpty()) vibrateMode else false
             val payload = JSONObject()
                 .put("type", "vec")
@@ -79,17 +35,15 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 .put("maneuver", maneuver)
                 .put("vibrate", vibrateValue)
                 .put("orientation", orientation)
-                .put("pts", ptsArr)
-                .put("roads", roadsArr)
                 .toString()
                 .toByteArray(Charsets.UTF_8)
 
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
-            val msg = "Vector/HUD terkirim (${payload.size}B, $maneuver, $orientation)"
+            val msg = "Vector/HUD sent (${payload.size}B, $maneuver, $orientation)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
         } catch (e: Exception) {
-            MiBandSppClient.AuthReport(false, "Gagal kirim vector map: ${e.message}")
+            MiBandSppClient.AuthReport(false, "Failed to send vector map: ${e.message}")
         }
     }
 
@@ -130,11 +84,11 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
             // Let Mi Band 9 finish flushing the final writeArrayBuffer chunk before HUD arrow swaps.
             Thread.sleep(220)
 
-            val msg = "Frame #$id terkirim (${jpegBytes.size}B JPEG, $total chunks)"
+            val msg = "Frame #$id sent (${jpegBytes.size}B JPEG, $total chunks)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
         } catch (e: Exception) {
-            MiBandSppClient.AuthReport(false, "Gagal kirim frame: ${e.message}")
+            MiBandSppClient.AuthReport(false, "Failed to send frame: ${e.message}")
         }
     }
 
@@ -147,10 +101,26 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         return try {
             val payload = JSONObject().put("type", "idle").toString().toByteArray(Charsets.UTF_8)
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
-            onLog("Band disetel ke tampilan standby.")
+            onLog("Band set to standby.")
             MiBandSppClient.AuthReport(true, "Standby")
         } catch (e: Exception) {
-            MiBandSppClient.AuthReport(false, "Gagal kirim standby: ${e.message}")
+            MiBandSppClient.AuthReport(false, "Failed to send standby: ${e.message}")
+        }
+    }
+
+    fun launchApp(
+        keys: MiWearProtocol.SessionKeys,
+        packageName: String,
+        fingerprint: ByteArray,
+        uri: String = "/pages/index",
+        onLog: (String) -> Unit
+    ): MiBandSppClient.AuthReport {
+        return try {
+            transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyLaunchApp(packageName, fingerprint, uri))
+            onLog("Opening Navil on Mi Band 9 ($uri)...")
+            MiBandSppClient.AuthReport(true, "Launched $packageName")
+        } catch (e: Exception) {
+            MiBandSppClient.AuthReport(false, "Failed to launch band app: ${e.message}")
         }
     }
 

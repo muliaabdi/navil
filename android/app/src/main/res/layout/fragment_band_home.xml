@@ -14,7 +14,6 @@
         android:paddingTop="12dp"
         android:paddingBottom="10dp">
 
-        <!-- Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -50,7 +49,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Device row -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -99,7 +97,6 @@
                 app:elevation="0dp" />
         </LinearLayout>
 
-        <!-- Compact control toggles card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -245,7 +242,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Split: live pill preview + 2x2 real-data tiles -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -457,7 +453,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Side-by-side compact action rows -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

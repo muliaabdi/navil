@@ -225,25 +225,12 @@ class BandSetupFragment : Fragment() {
     }
 
     private fun installBundledRpk() {
-        val bytes = runCatching {
-            requireContext().assets.open("navil.rpk").use { it.readBytes() }
-        }.getOrNull()
-        if (bytes == null || bytes.isEmpty()) {
-            binding.keyStatusText.setTextColor(Color.rgb(198, 40, 40))
-            binding.keyStatusText.text = "Bundled RPK not found."
-            return
-        }
         val ble = app.bleManager
         val spp = app.sppClient
         val prefs = app.preferences
         binding.installRpkButton.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
-            val report = spp.installRpkWithRetry(
-                prefs = prefs,
-                packageId = "com.bandnav.band",
-                rpkBytes = bytes,
-                onLog = { msg -> ble.logExternal(msg) }
-            )
+            val report = spp.installBundledRpk(prefs) { msg -> ble.logExternal(msg) }
             ble.logExternal(report.details)
             _binding?.let { b ->
                 b.installRpkButton.isEnabled = true

@@ -153,7 +153,6 @@ class BandHomeFragment : Fragment() {
                     distance = step?.formattedDistance() ?: "-- m",
                     street = step?.streetName ?: "Waiting for phone...",
                     maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
-                    points = emptyList(),
                     vibrate = false,
                     orientation = orientation,
                     onLog = { msg -> ble.logExternal(msg) }
@@ -327,7 +326,7 @@ class BandHomeFragment : Fragment() {
             if (darkMap != null) {
                 canvas.drawBitmap(darkMap, 0f, 0f, null)
             }
-            // Mirror the true-sprite 90deg CW Landscape layout from band-app v0.9.26
+            // Mirror the true-sprite 90deg CW Landscape layout of the band app.
             canvas.save()
             canvas.translate(w.toFloat(), 0f)
             canvas.rotate(90f)
@@ -441,25 +440,13 @@ class BandHomeFragment : Fragment() {
     }
 
     private fun installBundledRpk() {
-        val bytes = runCatching {
-            requireContext().assets.open("navil.rpk").use { it.readBytes() }
-        }.getOrNull()
-        if (bytes == null || bytes.isEmpty()) {
-            showStatus("Bundled RPK not found.", isError = true)
-            return
-        }
         val ble = app.bleManager
         val spp = app.sppClient
         val prefs = app.preferences
         binding.installRpkRow.isEnabled = false
         binding.installRpkText.text = "Installing RPK..."
         viewLifecycleOwner.lifecycleScope.launch {
-            val report = spp.installRpkWithRetry(
-                prefs = prefs,
-                packageId = "com.bandnav.band",
-                rpkBytes = bytes,
-                onLog = { msg -> ble.logExternal(msg) }
-            )
+            val report = spp.installBundledRpk(prefs) { msg -> ble.logExternal(msg) }
             ble.logExternal(report.details)
             _binding?.let { b ->
                 b.installRpkRow.isEnabled = true

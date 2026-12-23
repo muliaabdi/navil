@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import com.bandnav.android.BandConstants
 import android.os.Build
 import com.bandnav.android.protocol.MiWearProtocol
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import java.security.SecureRandom
  * Delegates socket I/O, RPK management, and navigation streaming to focused helpers.
  */
 class MiBandSppClient(context: Context) {
+    private val assets = context.applicationContext.assets
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = btManager?.adapter
 
@@ -71,8 +73,8 @@ class MiBandSppClient(context: Context) {
             close()
             delay(350)
         }
-        val mac = prefs.macAddress ?: return@withLock AuthReport(false, "MAC belum tersimpan.")
-        val key = prefs.authKeyHex ?: return@withLock AuthReport(false, "authKey belum tersimpan.")
+        val mac = prefs.macAddress ?: return@withLock AuthReport(false, "No saved MAC address.")
+        val key = prefs.authKeyHex ?: return@withLock AuthReport(false, "No saved authKey.")
         _statusText.value = "Connecting..."
         val report = connectAndAuthInternal(mac, key, onLog)
         if (!report.authenticated) {
@@ -90,58 +92,57 @@ class MiBandSppClient(context: Context) {
         connectAndAuthInternal(macAddress, authKeyHex, onLog)
     }
 
-    suspend fun sendNavHud(
-        packageName: String = "com.bandnav.band",
-        speedKmh: Int,
-        distance: String,
-        street: String,
-        vibrate: Boolean = true,
-        onLog: (String) -> Unit
-    ): AuthReport = withContext(Dispatchers.IO) {
-        val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
-            ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
-        streamer.sendHud(keys, packageName, fp, speedKmh, distance, street, vibrate, onLog)
-    }
-
     suspend fun sendNavVector(
-        packageName: String = "com.bandnav.band",
+        packageName: String = BandConstants.BAND_PACKAGE,
         speedKmh: Int,
         distance: String,
         street: String,
         maneuver: String,
-        points: List<Pair<Int, Int>>,
-        roads: List<List<Pair<Int, Int>>> = emptyList(),
         vibrate: Boolean = false,
         vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
-            ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
+            ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName is not available yet.")
         streamMutex.withLock {
-            streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, points, roads, vibrate, vibrateMode, orientation, onLog)
+            streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, vibrate, vibrateMode, orientation, onLog)
         }
     }
 
     suspend fun sendNavFrame(
-        packageName: String = "com.bandnav.band",
+        packageName: String = BandConstants.BAND_PACKAGE,
         jpegBytes: ByteArray,
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
-            ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName belum tersedia.")
+            ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName is not available yet.")
         streamMutex.withLock {
             streamer.sendFrame(keys, packageName, fp, jpegBytes, onLog)
         }
     }
 
     suspend fun sendNavIdle(
-        packageName: String = "com.bandnav.band",
+        packageName: String = BandConstants.BAND_PACKAGE,
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
-            ?: return@withContext AuthReport(false, "Belum auth.")
-        streamer.sendIdle(keys, packageName, fp, onLog)
+            ?: return@withContext AuthReport(false, "Not authenticated.")
+        streamMutex.withLock {
+            streamer.sendIdle(keys, packageName, fp, onLog)
+        }
+    }
+
+    suspend fun launchBandApp(
+        packageName: String = BandConstants.BAND_PACKAGE,
+        uri: String = "/pages/index",
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
+            ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName is not available yet.")
+        streamMutex.withLock {
+            streamer.launchApp(keys, packageName, fp, uri, onLog)
+        }
     }
 
     suspend fun fetchInstalledRpks(onLog: (String) -> Unit): List<Pair<String, String>> = withContext(Dispatchers.IO) {
@@ -155,7 +156,7 @@ class MiBandSppClient(context: Context) {
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
-            ?: return@withContext AuthReport(false, "Belum auth atau fingerprint $packageName tidak ditemukan.")
+            ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName not found.")
         installer.uninstall(
             keys = keys,
             packageName = packageName,
@@ -173,7 +174,7 @@ class MiBandSppClient(context: Context) {
         rpkBytes: ByteArray,
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
-        val keys = sessionKeys ?: return@withContext AuthReport(false, "Belum auth SPP.")
+        val keys = sessionKeys ?: return@withContext AuthReport(false, "SPP not authenticated.")
         isInstallingRpk = true
         try {
             installer.install(
@@ -190,6 +191,15 @@ class MiBandSppClient(context: Context) {
         } finally {
             isInstallingRpk = false
         }
+    }
+
+    /** Installs the band app shipped in the APK assets. */
+    suspend fun installBundledRpk(prefs: BandPreferences, onLog: (String) -> Unit): AuthReport {
+        val bytes = withContext(Dispatchers.IO) {
+            runCatching { assets.open(BandConstants.RPK_ASSET).use { it.readBytes() } }.getOrNull()
+        }
+        if (bytes == null || bytes.isEmpty()) return AuthReport(false, "Bundled RPK not found.")
+        return installRpkWithRetry(prefs, BandConstants.BAND_PACKAGE, bytes, onLog = onLog)
     }
 
     /**
@@ -258,29 +268,29 @@ class MiBandSppClient(context: Context) {
     ): AuthReport = withContext(Dispatchers.IO) {
         close()
         Thread.sleep(250)
-        val bt = adapter ?: return@withContext AuthReport(false, "Bluetooth adapter tidak tersedia.")
-        if (!bt.isEnabled) return@withContext AuthReport(false, "Bluetooth nonaktif.")
+        val bt = adapter ?: return@withContext AuthReport(false, "Bluetooth adapter not available.")
+        if (!bt.isEnabled) return@withContext AuthReport(false, "Bluetooth is off.")
 
         val authKey = runCatching { MiWearProtocol.hexToBytes(authKeyHex) }.getOrNull()
         if (authKey == null || authKey.size != 16) {
-            return@withContext AuthReport(false, "authKey harus 16 byte (32 hex).")
+            return@withContext AuthReport(false, "authKey must be 16 bytes (32 hex).")
         }
 
         val device = runCatching { bt.getRemoteDevice(macAddress.uppercase()) }.getOrNull()
-            ?: return@withContext AuthReport(false, "MAC tidak valid: $macAddress")
+            ?: return@withContext AuthReport(false, "Invalid MAC: $macAddress")
 
-        onLog("SPP: menghubungkan ke $macAddress (ch 5)...")
+        onLog("SPP: connecting to $macAddress (ch 5)...")
         try {
             transport.open(bt, device, onLog)
         } catch (e: Exception) {
-            return@withContext AuthReport(false, "SPP connect gagal: ${e.message}")
+            return@withContext AuthReport(false, "SPP connect failed: ${e.message}")
         }
 
         try {
-            onLog("SPP: kirim SessionConfig...")
+            onLog("SPP: sending SessionConfig...")
             transport.writeRaw(MiWearProtocol.SESSION_CONFIG_FRAME)
             val cfgResp = transport.readNextFrame(timeoutMs = 5_000)
-                ?: return@withContext AuthReport(false, "Tidak ada balasan SessionConfig dari band.")
+                ?: return@withContext AuthReport(false, "No SessionConfig reply from the band.")
             onLog("SPP: SessionConfig OK (type=${cfgResp.type}, seq=${cfgResp.seq}, len=${cfgResp.body.size})")
 
             // Auth Step 1 MUST use seq = 0 per vela-v5 SPP sequence.
@@ -291,11 +301,11 @@ class MiBandSppClient(context: Context) {
                 opcode = MiWearProtocol.OP_PLAIN,
                 payload = MiWearProtocol.buildAuthStep1(phoneNonce)
             )
-            onLog("SPP: kirim Auth Step 1 (seq=0, ${step1Frame.size}B)...")
+            onLog("SPP: sending Auth Step 1 (seq=0, ${step1Frame.size}B)...")
             transport.writeRaw(step1Frame)
 
             val watchResp = transport.readNextDataFrame(timeoutMs = 10_000, onLog = onLog)
-                ?: return@withContext AuthReport(false, "Tidak ada balasan WatchNonce.")
+                ?: return@withContext AuthReport(false, "No WatchNonce reply.")
             val cmd1 = MiWearProtocol.parsePb(watchResp.payload)
             val auth1 = cmd1.firstBytes(3)?.let { MiWearProtocol.parsePb(it) }
             val watchNonceMsg = auth1?.firstBytes(31)?.let { MiWearProtocol.parsePb(it) }
@@ -303,14 +313,14 @@ class MiBandSppClient(context: Context) {
             val watchHmac = watchNonceMsg?.firstBytes(2)
 
             if (watchNonce == null || watchHmac == null) {
-                return@withContext AuthReport(false, "WatchNonce kosong.")
+                return@withContext AuthReport(false, "Empty WatchNonce.")
             }
 
             val keys = MiWearProtocol.deriveSessionKeys(authKey, phoneNonce, watchNonce)
             if (!MiWearProtocol.verifyWatchHmac(keys.decKey, watchNonce, phoneNonce, watchHmac)) {
-                return@withContext AuthReport(false, "HMAC watch tidak cocok — cek kembali encryptKey/authKey.")
+                return@withContext AuthReport(false, "Watch HMAC mismatch, check the encryptKey/authKey.")
             }
-            onLog("SPP: Watch HMAC VALID! Mengirim Auth Step 2 (seq=1)...")
+            onLog("SPP: Watch HMAC VALID! Sending Auth Step 2 (seq=1)...")
 
             val step2Frame = MiWearProtocol.encodeDataFrame(
                 seq = 1,
@@ -327,13 +337,13 @@ class MiBandSppClient(context: Context) {
             transport.writeRaw(step2Frame)
 
             val confirmResp = transport.readNextDataFrame(timeoutMs = 10_000, onLog = onLog)
-                ?: return@withContext AuthReport(false, "Tidak ada balasan Auth Confirm.")
+                ?: return@withContext AuthReport(false, "No Auth Confirm reply.")
 
             sessionKeys = keys
             transport.autoAckEnabled = true
             _authState.value = true
             _statusText.value = "Mi Band 9 Connected"
-            onLog("SPP: AUTH SUKSES! (resp len=${confirmResp.payload.size})")
+            onLog("SPP: AUTH OK! (resp len=${confirmResp.payload.size})")
 
             val batSummary = sendEncryptedProbe(type = 2, subtype = 1, label = "Battery", onLog = onLog)
             val infoSummary = sendEncryptedProbe(type = 2, subtype = 2, label = "DeviceInfo", onLog = onLog)
