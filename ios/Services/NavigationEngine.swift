@@ -40,8 +40,14 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false {
-        didSet { if isNavigating != oldValue { refreshLocationUpdates() } }
+        didSet {
+            guard isNavigating != oldValue else { return }
+            // A course from before this trip is stale; let the compass seed the map until GPS has one.
+            if isNavigating { hasCourse = false }
+            refreshLocationUpdates()
+        }
     }
+    private var hasCourse = false
     private var isInForeground = true
     @Published var isRerouting: Bool = false
     @Published private(set) var isSimulating: Bool = false
@@ -526,8 +532,11 @@ extension NavigationEngine: CLLocationManagerDelegate {
             }
             let rawSpeed = max(0, latest.speed)
             speedKmh = Int((rawSpeed * 3.6).rounded())
-            if latest.course >= 0 {
+            // Course is noise when barely moving, so keep the last one while stopped.
+            let minSpeed = travelMode == .walk ? 0.8 : 1.5
+            if latest.course >= 0 && latest.speed >= minSpeed {
                 headingDegrees = latest.course
+                hasCourse = true
             }
             if isNavigating {
                 updateCurrentStep()
@@ -540,6 +549,9 @@ extension NavigationEngine: CLLocationManagerDelegate {
         let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         Task { @MainActor in
             guard !isSimulating else { return }
+            // The compass follows the phone, which in a bag is not the direction of travel.
+            let riding = isNavigating || UserDefaults.standard.bool(forKey: "hud_without_route")
+            if riding && hasCourse { return }
             headingDegrees = heading
         }
     }
