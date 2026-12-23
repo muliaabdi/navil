@@ -129,14 +129,16 @@ def main():
 
 
 def aod():
-    """Always-on screen: dim time, date and weekday only, to limit lit pixels."""
+    """Always-on screen: dim time and date that wander to avoid burn-in.
+
+    Widgets cannot be moved by a script, so every value is an image list whose frames
+    draw the text at a different spot: the minute moves each minute, the hour each hour
+    and the date lines each day. They are stacked so their offsets need not agree.
+    """
     images = OUT / 'AOD' / 'images'
     images.mkdir(parents=True, exist_ok=True)
     blue, grey = '#1e6f94', '#71717a'
     bg = Image.new('RGBA', (W, H), 'black')
-    draw = ImageDraw.Draw(bg)
-    for box in ((92, 58, 100, 66), (92, 84, 100, 92)):
-        draw.ellipse(box, fill=blue)
     bg.save(images / 'background.png')
 
     root = ET.Element('FaceProject', DeviceType='366', Id='920260001')
@@ -146,20 +148,27 @@ def aod():
                   X='0', Y='0', Width=str(W), Height=str(H), **common)
     preview = bg.copy()
 
-    for name, source, prefix, size, color, width, height, x, y, demo in (
-        ('hour', HOUR, 'time', 60, blue, 38, 60, 10, 45, '08'),
-        ('minute', MINUTE, 'time', 60, blue, 38, 60, 106, 45, '53'),
-    ):
-        names = [f'{prefix}_{i}.png' for i in range(11)]
-        for filename, c in zip(names, '0123456789-'):
-            glyph(c, size, color, width, height).save(images / filename)
-        ET.SubElement(screen, 'Widget', Shape='32', Name=name, X=str(x), Y=str(y),
-                      Width=str(width * 2), Height=str(height), BitmapList='|'.join(names),
-                      Value_Src=source, Digits='2', Alignment='0', Blanking='0', Spacing='0', **common)
-        for i, c in enumerate(demo):
-            preview.alpha_composite(glyph(c, size, color, width, height), (x + i * width, y))
+    def wandering(name, source, labels, y, height, size, color, text_width, text_height, demo):
+        entries = []
+        for index, label in labels:
+            # Coprime steps make consecutive values land far apart.
+            dx = 8 + index * 37 % (W - text_width - 16)
+            dy = index * 29 % (height - text_height)
+            frame = Image.new('RGBA', (W, height))
+            frame.alpha_composite(glyph(label, size, color, text_width, text_height), (dx, dy))
+            frame.save(images / f'{name}_{index}.png')
+            entries.append(f'({index}):{name}_{index}.png')
+            if index == demo:
+                preview.alpha_composite(frame, (0, y))
+        ET.SubElement(screen, 'Widget', Shape='31', Name=name, X='0', Y=str(y), Width=str(W),
+                      Height=str(height), BitmapList='|'.join(entries), Index_Src=source, **common)
 
-    date_row(screen, preview, images, grey)
+    two_digits = lambda count: [(i, f'{i:02d}') for i in range(count)]
+    wandering('hour', HOUR, two_digits(24), 20, 130, 60, blue, 76, 60, 8)
+    wandering('minute', MINUTE, two_digits(60), 160, 130, 60, blue, 76, 60, 53)
+    wandering('weekday', WEEKDAY, list(enumerate(DAYS)), 300, 50, 20, grey, 48, 26, 3)
+    wandering('day', DAY, [(i, str(i)) for i in range(1, 32)], 355, 50, 20, grey, 48, 26, 23)
+    wandering('month', MONTH, list(enumerate(MONTHS, 1)), 410, 50, 20, grey, 48, 26, 12)
 
     preview.save(images / 'preview.png')
     ET.indent(root)
