@@ -67,6 +67,15 @@ final class MiBandRpkInstaller {
             link.appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
             await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
 
+            // Clean up the diagnostic copy installed under a second package name.
+            let testPackage = "com.bandnav.band2"
+            if let testFp = link.appFingerprints[testPackage] {
+                link.appendLog("RPK: removing test app (\(testPackage))...")
+                link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: testPackage, fingerprint: testFp))
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                link.appFingerprints.removeValue(forKey: testPackage)
+            }
+
             // Mi Band 9 FW 2.3.98 ignores in-place overwrites; remove the old RPK first.
             if let oldFp = link.appFingerprints[packageId] {
                 link.appendLog("RPK: removing previous version (\(packageId))...")
