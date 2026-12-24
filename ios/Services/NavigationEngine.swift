@@ -23,11 +23,6 @@ enum TravelMode: String, CaseIterable, Identifiable {
         case .walk: return "figure.walk"
         }
     }
-
-    // Only used for car and walk; motorcycle goes through `ValhallaRouter`.
-    var transportType: MKDirectionsTransportType {
-        self == .walk ? .walking : .automobile
-    }
 }
 
 @MainActor
@@ -124,15 +119,29 @@ final class NavigationEngine: NSObject, ObservableObject {
             return
         }
 
-        // Direct support for pasting a Google Maps link or raw coordinates ("lat, lng").
-        if let coord = await resolveCoordinate(from: trimmed) {
-            let item = MKMapItem(placemark: MKPlacemark(coordinate: coord))
-            item.name = String(format: "%.5f, %.5f", coord.latitude, coord.longitude)
-            searchResults = []
-            await calculateRoute(to: item)
-            return
+        if SharedPlaceParser.findLink(trimmed) != nil || SharedPlaceParser.coordinate(trimmed) != nil {
+            await searchSharedPlace(trimmed)
+        } else {
+            await searchByName(trimmed)
         }
+    }
 
+    /// Lists the shared destination so one tap starts the route.
+    func searchSharedPlace(_ sharedText: String) async {
+        let place = await SharedPlaceResolver().resolve(sharedText)
+        if let coordinate = place.coordinate {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+            item.name = place.name ?? "Shared location"
+            searchResults = [item]
+            errorMessage = nil
+        } else if let name = place.name {
+            await searchByName(name)
+        } else {
+            errorMessage = "Search failed: no place found in the shared text"
+        }
+    }
+
+    private func searchByName(_ trimmed: String) async {
         if let found = await TomTomSearch.search(trimmed, near: userLocation?.coordinate), !found.isEmpty {
             searchResults = found
             errorMessage = nil
@@ -156,47 +165,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         } catch {
             errorMessage = "Search failed: \(error.localizedDescription)"
         }
-    }
-
-    private func resolveCoordinate(from input: String) async -> CLLocationCoordinate2D? {
-        if let direct = Self.extractCoordinate(from: input) {
-            return direct
-        }
-        guard input.lowercased().hasPrefix("http"), let url = URL(string: input) else {
-            return nil
-        }
-        // Follow short Google Maps links (maps.app.goo.gl / goo.gl/maps) to read final @lat,lng URL.
-        var req = URLRequest(url: url)
-        req.httpMethod = "HEAD"
-        req.timeoutInterval = 6
-        if let (_, resp) = try? await URLSession.shared.data(for: req),
-           let finalURL = resp.url?.absoluteString {
-            return Self.extractCoordinate(from: finalURL)
-        }
-        return nil
-    }
-
-    private static func extractCoordinate(from text: String) -> CLLocationCoordinate2D? {
-        let patterns = [
-            #"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)"#,
-            #"@(-?\d+\.\d+),(-?\d+\.\d+)"#,
-            #"[?&](?:q|ll|destination)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)"#,
-            #"^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$"#
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-                  let r1 = Range(match.range(at: 1), in: text),
-                  let r2 = Range(match.range(at: 2), in: text),
-                  let lat = Double(text[r1]),
-                  let lng = Double(text[r2]),
-                  (-90...90).contains(lat),
-                  (-180...180).contains(lng) else {
-                continue
-            }
-            return CLLocationCoordinate2D(latitude: lat, longitude: lng)
-        }
-        return nil
     }
 
     func setTravelMode(_ mode: TravelMode) async {
@@ -295,15 +263,8 @@ final class NavigationEngine: NSObject, ObservableObject {
         var points = [origin]
         let steps = legs.map { leg -> NavRouteStep in
             let end = CLLocationCoordinate2D(latitude: origin.latitude + leg.0, longitude: origin.longitude + leg.1)
-            let segment = [points[points.count - 1], end]
             points.append(end)
-            return NavRouteStep(
-                instructions: leg.3,
-                distance: 133,
-                polyline: MKPolyline(coordinates: segment, count: segment.count),
-                maneuver: leg.2,
-                streetName: leg.3
-            )
+            return NavRouteStep(maneuver: leg.2, distance: 133, streetName: leg.3, endCoordinate: end)
         }
         return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
     }
@@ -318,18 +279,14 @@ final class NavigationEngine: NSObject, ObservableObject {
         routeRequestId += 1
         let requestId = routeRequestId
         do {
-            let found = try await fetchRoute(from: origin, to: destination)
+            let route = try await fetchRoute(from: origin, to: destination)
             guard requestId == routeRequestId else { return }
-            guard let route = found else {
-                errorMessage = "No route found."
-                return
-            }
             activeDestination = destination
             activeRoute = route
             destinationName = destination.name ?? "Destination"
             offRouteStreak = 0
             lastRerouteDate = .distantPast
-            stepIndex = 0
+            stepIndex = Self.firstStepIndex(of: route)
             isNavigating = true
             isRerouting = false
             errorMessage = nil
@@ -340,16 +297,13 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
-    private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute? {
+    private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute {
+        let target = destination.placemark.coordinate
+        let name = destination.name ?? "Destination"
         if travelMode == .motor {
-            return try await ValhallaRouter.route(from: origin, to: destination.placemark.coordinate)
+            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name)
         }
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        request.destination = destination
-        request.transportType = travelMode.transportType
-        let response = try await MKDirections(request: request).calculate()
-        return response.routes.first.map { NavRoute($0) }
+        return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode)
     }
 
     func stopNavigation() {
@@ -372,32 +326,27 @@ final class NavigationEngine: NSObject, ObservableObject {
             return
         }
 
-        // Skip initial empty instruction if possible.
-        if stepIndex == 0 && route.steps[0].instructions.isEmpty && route.steps.count > 1 {
-            stepIndex = 1
-        }
-
-        if let userLoc = userLocation, stepIndex < route.steps.count - 1 {
-            let step = route.steps[stepIndex]
-            let count = step.polyline.pointCount
-            if count > 0 {
-                let endPoint = step.polyline.points()[count - 1].coordinate
-                let endLoc = CLLocation(latitude: endPoint.latitude, longitude: endPoint.longitude)
-                if isTurnPassed(endLoc, distance: userLoc.distance(from: endLoc)) {
-                    stepIndex += 1
-                }
+        if let here = userLocation, stepIndex < route.steps.count - 1 {
+            let turn = location(of: route.steps[stepIndex])
+            if isTurnPassed(turn, distance: here.distance(from: turn)) {
+                stepIndex += 1
             }
         }
 
         let step = route.steps[min(stepIndex, route.steps.count - 1)]
-        let distance = remainingDistance(to: step)
-        let street = step.streetName ?? extractStreetName(from: step.instructions)
         currentStep = NavStepInfo(
-            maneuver: step.maneuver ?? TurnManeuver.infer(from: step.instructions),
-            distanceMeters: distance,
-            streetName: street,
-            instruction: step.instructions
+            maneuver: step.maneuver,
+            distanceMeters: userLocation?.distance(from: location(of: step)) ?? step.distance,
+            streetName: step.streetName
         )
+    }
+
+    private static func firstStepIndex(of route: NavRoute) -> Int {
+        route.steps.count > 1 ? 1 : 0
+    }
+
+    private func location(of step: NavRouteStep) -> CLLocation {
+        CLLocation(latitude: step.endCoordinate.latitude, longitude: step.endCoordinate.longitude)
     }
 
     /// Reached, or approached and now receding, so a GPS track that misses the turn point
@@ -411,27 +360,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         return distance < NavilConstants.turnReachedMeters
             || (closestTurnMeters < NavilConstants.turnNearbyMeters
                 && distance > closestTurnMeters + NavilConstants.turnPassedMarginMeters)
-    }
-
-    private func remainingDistance(to step: NavRouteStep) -> CLLocationDistance {
-        guard let userLoc = userLocation, step.polyline.pointCount > 0 else {
-            return step.distance
-        }
-        let endPoint = step.polyline.points()[step.polyline.pointCount - 1].coordinate
-        let endLoc = CLLocation(latitude: endPoint.latitude, longitude: endPoint.longitude)
-        return userLoc.distance(from: endLoc)
-    }
-
-    private func extractStreetName(from instruction: String) -> String {
-        if instruction.isEmpty { return destinationName }
-        let markers = [" onto ", " ke ", " toward ", " menuju "]
-        for marker in markers {
-            if let range = instruction.range(of: marker, options: .caseInsensitive) {
-                let suffix = String(instruction[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !suffix.isEmpty { return suffix }
-            }
-        }
-        return instruction
     }
 
     private func maybeReroute(from location: CLLocation) {
@@ -470,7 +398,7 @@ final class NavigationEngine: NSObject, ObservableObject {
                isNavigating,
                activeDestination === dest {
                 activeRoute = newRoute
-                stepIndex = 0
+                stepIndex = Self.firstStepIndex(of: newRoute)
                 offRouteStreak = 0
                 updateCurrentStep()
             }

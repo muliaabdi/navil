@@ -1,6 +1,7 @@
 package com.bandnav.android.ui
 
 import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,9 +14,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.bandnav.android.BandNavApplication
+import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentNavigationBinding
 import com.bandnav.android.databinding.SheetBandPreviewBinding
 import com.bandnav.android.model.TravelMode
+import com.bandnav.android.model.TurnManeuver
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
@@ -38,6 +41,7 @@ class NavigationFragment : Fragment() {
     private val app get() = requireActivity().application as BandNavApplication
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var routeOverlay: Polyline? = null
+    private var markersOverlay: RouteMarkersOverlay? = null
     private var centeredOnce = false
 
     override fun onCreateView(
@@ -172,10 +176,10 @@ class NavigationFragment : Fragment() {
                             val connected = spp.isAuthenticated
                             b.bandPill.text = if (connected) "● Band" else "○ Band"
                             b.bandPill.setBackgroundResource(
-                                if (connected) com.bandnav.android.R.drawable.bg_pill_teal
-                                else com.bandnav.android.R.drawable.bg_pill_outline
+                                if (connected) R.drawable.bg_pill_teal
+                                else R.drawable.bg_pill_outline
                             )
-                            val ink = ContextCompat.getColor(requireContext(), com.bandnav.android.R.color.navil_ink)
+                            val ink = ContextCompat.getColor(requireContext(), R.color.navil_ink)
                             b.bandPill.setTextColor(
                                 if (connected) Color.WHITE else ink
                             )
@@ -230,6 +234,7 @@ class NavigationFragment : Fragment() {
                 "${step.maneuver.label} · ${step.streetName}"
             }
             binding.hudSpeed.text = "${state.speedKmh} km/h"
+            binding.hudArrow.setImageResource(step.maneuver.arrowIcon())
         } else {
             binding.hudCard.visibility = View.GONE
             binding.stopButton.visibility = View.GONE
@@ -239,19 +244,34 @@ class NavigationFragment : Fragment() {
     }
 
     private fun updateRouteOverlay(state: NavUiState) {
-        routeOverlay?.let { binding.mapView.overlays.remove(it) }
-        routeOverlay = null
-        val route = state.activeRoute ?: return
-        if (route.geometry.size < 2) return
+        val overlays = binding.mapView.overlays
+        listOfNotNull(routeOverlay, markersOverlay).forEach { overlays.remove(it) }
 
-        val line = Polyline().apply {
-            setPoints(route.geometry.map { GeoPoint(it.latitude, it.longitude) })
-            outlinePaint.color = Color.rgb(20, 92, 245)
-            outlinePaint.strokeWidth = 12f
+        val geometry = state.activeRoute?.geometry.orEmpty()
+        routeOverlay = geometry.takeIf { it.size > 1 }?.let { points ->
+            Polyline().apply {
+                setPoints(points.map { GeoPoint(it.latitude, it.longitude) })
+                outlinePaint.color = ContextCompat.getColor(requireContext(), R.color.navil_teal)
+                outlinePaint.strokeWidth = 8f * markerScale
+                outlinePaint.strokeCap = Paint.Cap.ROUND
+                outlinePaint.strokeJoin = Paint.Join.ROUND
+            }.also { overlays.add(it) }
         }
-        binding.mapView.overlays.add(line)
-        routeOverlay = line
+        markersOverlay = RouteMarkersOverlay(geometry, state.location, state.headingDegrees, markerScale)
+            .also { overlays.add(it) }
         binding.mapView.invalidate()
+    }
+
+    private val markerScale get() = resources.displayMetrics.density * 1.2f
+
+    private fun TurnManeuver.arrowIcon(): Int = when (this) {
+        TurnManeuver.STRAIGHT -> R.drawable.nav_straight
+        TurnManeuver.TURN_LEFT -> R.drawable.nav_left
+        TurnManeuver.TURN_RIGHT -> R.drawable.nav_right
+        TurnManeuver.SLIGHT_LEFT -> R.drawable.nav_slight_left
+        TurnManeuver.SLIGHT_RIGHT -> R.drawable.nav_slight_right
+        TurnManeuver.U_TURN -> R.drawable.nav_uturn
+        TurnManeuver.ARRIVE -> R.drawable.nav_arrive
     }
 
     private fun showBandPreviewSheet() {

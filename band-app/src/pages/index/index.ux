@@ -21,16 +21,16 @@
       <div class="p-clock-pill">
         <text class="clock">{{clock}}</text>
       </div>
-      <div class="p-arrow-stage">
-        <image class="arrow-img" src="{{arrowSrc}}"></image>
-      </div>
-      <div class="p-speed-pill">
-        <text class="speed">{{speed}}</text>
-        <div class="unit-gap"></div>
-        <text class="unit">km/h</text>
-      </div>
       <div class="p-bottom-card">
-        <text class="distance">{{distance}}</text>
+        <div class="turn-row">
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
+          <text class="distance">{{distance}}</text>
+        </div>
+        <div class="speed-row">
+          <text class="speed">{{speed}}</text>
+          <div class="unit-gap"></div>
+          <text class="unit">km/h</text>
+        </div>
         <text class="status">{{status}}</text>
       </div>
     </stack>
@@ -39,9 +39,6 @@
     <stack if="{{showLandscape}}" class="landscape-wrap">
       <div class="l-bg-wrap">
         <image if="{{mapSrc}}" class="top-map-landscape" src="{{mapSrc}}"></image>
-      </div>
-      <div class="l-arrow-stage">
-        <image class="land-arrow" src="{{landArrowSrc}}"></image>
       </div>
       <div class="l-bottom-card">
         <!-- Columns ordered right-to-left so tilted 90deg CW reads top-to-bottom: Distance / Speed / Clock -->
@@ -53,6 +50,7 @@
           <image class="spr-kmh" src="/common/sprites/s_kmh.png"></image>
         </div>
         <div class="spr-col">
+          <image class="land-arrow" src="{{landArrowSrc}}"></image>
           <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
@@ -432,44 +430,6 @@ export default {
   font-weight: bold;
   text-align: center;
 }
-.p-arrow-stage {
-  margin-left: 36px;
-  margin-top: 90px;
-  width: 120px;
-  height: 120px;
-  align-items: center;
-  justify-content: center;
-}
-.arrow-img {
-  width: 112px;
-  height: 112px;
-}
-.p-speed-pill {
-  margin-left: 8px;
-  margin-top: 238px;
-  width: 176px;
-  height: 68px;
-  border-radius: 34px;
-  background-color: #0f766ef0;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.speed {
-  color: #ffffff;
-  font-size: 38px;
-  font-weight: bold;
-}
-.unit-gap {
-  width: 10px;
-  height: 1px;
-}
-.unit {
-  color: #ccfbf1;
-  font-size: 20px;
-  font-weight: bold;
-  margin-top: 6px;
-}
 .p-bottom-card {
   margin-left: 0px;
   margin-top: 320px;
@@ -477,17 +437,47 @@ export default {
   height: 170px;
   border-radius: 32px;
   background-color: #18181b;
-  padding-left: 14px;
-  padding-right: 14px;
-  padding-top: 30px;
-  padding-bottom: 24px;
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 18px;
+  padding-bottom: 22px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
 }
+.turn-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.arrow-img {
+  width: 56px;
+  height: 56px;
+  margin-right: 4px;
+}
+.speed-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.speed {
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: bold;
+}
+.unit-gap {
+  width: 6px;
+  height: 1px;
+}
+.unit {
+  color: #ccfbf1;
+  font-size: 16px;
+  font-weight: bold;
+  margin-top: 4px;
+}
 .distance {
   color: #ffffff;
-  font-size: 44px;
+  font-size: 34px;
   font-weight: bold;
   text-align: center;
 }
@@ -508,17 +498,10 @@ export default {
   width: 192px;
   height: 224px;
 }
-.l-arrow-stage {
-  margin-left: 36px;
-  margin-top: 46px;
-  width: 120px;
-  height: 120px;
-  align-items: center;
-  justify-content: center;
-}
 .land-arrow {
-  width: 120px;
-  height: 120px;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 6px;
 }
 .l-bottom-card {
   margin-left: 0px;

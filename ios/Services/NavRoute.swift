@@ -4,34 +4,85 @@ import MapKit
 
 /// A step ends where its maneuver happens, which is how `NavigationEngine` measures distance to a turn.
 struct NavRouteStep {
-    let instructions: String
+    let maneuver: TurnManeuver
     let distance: CLLocationDistance
-    let polyline: MKPolyline
-    var maneuver: TurnManeuver? = nil
-    var streetName: String? = nil
+    let streetName: String
+    let endCoordinate: CLLocationCoordinate2D
 }
 
-/// A route from either MapKit or Valhalla. A class so a new route has a new identity.
+/// A route from either OSRM or Valhalla. A class so a new route has a new identity.
 final class NavRoute {
     let polyline: MKPolyline
     let steps: [NavRouteStep]
+
+    fileprivate lazy var points: [MKMapPoint] = Array(
+        UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
+    )
+
+    /// Metres from the route start to each point.
+    fileprivate lazy var lengths: [CLLocationDistance] = {
+        guard let first = points.first else { return [] }
+        let metre = MKMapPointsPerMeterAtLatitude(first.coordinate.latitude)
+        var lengths = [0.0]
+        for (a, b) in zip(points, points.dropFirst()) {
+            lengths.append(lengths[lengths.count - 1] + hypot(b.x - a.x, b.y - a.y) / metre)
+        }
+        return lengths
+    }()
 
     init(polyline: MKPolyline, steps: [NavRouteStep]) {
         self.polyline = polyline
         self.steps = steps
     }
+}
 
-    convenience init(_ route: MKRoute) {
-        self.init(
-            polyline: route.polyline,
-            steps: route.steps.map {
-                NavRouteStep(instructions: $0.instructions, distance: $0.distance, polyline: $0.polyline)
+/// An arrow drawn over the route where it turns.
+struct TurnArrow: Identifiable {
+    let id: Int
+    let shaft: [CLLocationCoordinate2D]
+    let bearing: CLLocationDirection
+}
+
+extension NavRoute {
+    /// The next two turns ahead of the rider, like the band frame.
+    func turnArrows(from rider: CLLocationCoordinate2D) -> [TurnArrow] {
+        guard points.count > 2 else { return [] }
+        func point(at s: Double) -> MKMapPoint {
+            guard let i = lengths.firstIndex(where: { $0 >= s }), i > 0 else {
+                return s <= 0 ? points[0] : points[points.count - 1]
             }
-        )
+            let span = lengths[i] - lengths[i - 1]
+            let t = span > 0 ? (s - lengths[i - 1]) / span : 0
+            return MKMapPoint(x: points[i - 1].x + (points[i].x - points[i - 1].x) * t,
+                              y: points[i - 1].y + (points[i].y - points[i - 1].y) * t)
+        }
+        func angle(_ a: MKMapPoint, _ b: MKMapPoint) -> Double { atan2(b.y - a.y, b.x - a.x) }
+
+        let here = MKMapPoint(rider)
+        let riderAt = points.indices.min {
+            points[$0].distance(to: here) < points[$1].distance(to: here)
+        } ?? 0
+
+        var arrows: [TurnArrow] = []
+        var drawnUpTo = lengths[riderAt]
+        for i in 1..<(points.count - 1) where arrows.count < 2 && lengths[i] > drawnUpTo {
+            let s = lengths[i]
+            let turn = angle(points[i], point(at: s + 25)) - angle(point(at: s - 25), points[i])
+            guard abs(atan2(sin(turn), cos(turn))) > .pi / 5 else { continue }
+
+            var shaft = [point(at: s - 45)]
+            shaft += points.indices.filter { lengths[$0] > s - 45 && lengths[$0] < s + 38 }.map { points[$0] }
+            shaft.append(point(at: s + 38))
+            // Map points grow southward, so atan2 from east turns clockwise into a compass bearing.
+            let heading = angle(point(at: s + 28), shaft[shaft.count - 1]) * 180 / .pi + 90
+            arrows.append(TurnArrow(id: i, shaft: shaft.map(\.coordinate), bearing: heading))
+            drawnUpTo = s + 52
+        }
+        return arrows
     }
 }
 
-/// Motorcycle routing with the Valhalla `motor_scooter` profile (MapKit has none).
+/// Motorcycle routing with the Valhalla `motor_scooter` profile.
 enum ValhallaRouter {
     private struct Response: Decodable { let trip: Trip }
     private struct Trip: Decodable { let legs: [Leg] }
@@ -41,13 +92,16 @@ enum ValhallaRouter {
     }
     private struct Maneuver: Decodable {
         let type: Int
-        let instruction: String
         let length: Double
         let begin_shape_index: Int
         let street_names: [String]?
     }
 
-    static func route(from origin: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D) async throws -> NavRoute {
+    static func route(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        destinationName: String
+    ) async throws -> NavRoute {
         let request: [String: Any] = [
             "locations": [
                 ["lat": origin.latitude, "lon": origin.longitude],
@@ -59,29 +113,18 @@ enum ValhallaRouter {
         var components = URLComponents(string: "https://valhalla1.openstreetmap.de/route")!
         let json = try JSONSerialization.data(withJSONObject: request)
         components.queryItems = [URLQueryItem(name: "json", value: String(decoding: json, as: UTF8.self))]
-        var urlRequest = URLRequest(url: components.url!, timeoutInterval: 10)
-        urlRequest.setValue("Navil-iOS", forHTTPHeaderField: "User-Agent")
-
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
+        let data = try await RouteRequest.data(from: components.url!)
         guard let leg = try JSONDecoder().decode(Response.self, from: data).trip.legs.first else {
             throw URLError(.cannotParseResponse)
         }
 
         let points = decodePolyline6(leg.shape)
-        var previous = 0
-        let steps = leg.maneuvers.map { maneuver -> NavRouteStep in
-            let end = min(maneuver.begin_shape_index, points.count - 1)
-            let segment = Array(points[previous...max(previous, end)])
-            previous = max(previous, end)
-            return NavRouteStep(
-                instructions: maneuver.instruction,
-                distance: maneuver.length * 1000,
-                polyline: MKPolyline(coordinates: segment, count: segment.count),
+        let steps = leg.maneuvers.map { maneuver in
+            NavRouteStep(
                 maneuver: turn(for: maneuver.type),
-                streetName: maneuver.street_names?.first
+                distance: maneuver.length * 1000,
+                streetName: maneuver.street_names?.first { !$0.isEmpty } ?? destinationName,
+                endCoordinate: points[min(maneuver.begin_shape_index, points.count - 1)]
             )
         }
         return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)

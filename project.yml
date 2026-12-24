@@ -18,6 +18,8 @@ settings:
 targets:
   Navil:
     type: application
+    dependencies:
+      - target: NavilShare
     scheme:
       testTargets:
         - NavilTests
@@ -45,6 +47,10 @@ targets:
         UIBackgroundModes:
           - location
           - bluetooth-central
+        CFBundleURLTypes:
+          - CFBundleURLName: com.navil.app
+            CFBundleURLSchemes:
+              - navil
         LSSupportsOpeningDocumentsInPlace: false
         UISupportsDocumentBrowser: false
     settings:
@@ -55,6 +61,33 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  NavilShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: iosShare
+        excludes:
+          - "Info.plist"
+    info:
+      path: iosShare/Info.plist
+      properties:
+        CFBundleDisplayName: Navil
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.navil.app.share
+        INFOPLIST_FILE: iosShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        # UIApplication.open is needed to launch the app from the extension.
+        APPLICATION_EXTENSION_API_ONLY: NO
   NavilTests:
     type: bundle.unit-test
     platform: iOS

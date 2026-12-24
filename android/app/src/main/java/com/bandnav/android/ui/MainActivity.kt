@@ -1,6 +1,7 @@
 package com.bandnav.android.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -64,6 +65,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         requestNeededPermissions()
+
+        // Skip recreation and relaunch from Recents, which replay the old share.
+        val replayed = savedInstanceState != null ||
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!replayed) handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    private fun handleShare(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        // Navil routes a shared place itself, which the Google Maps bridge would hide.
+        if (app.preferences.googleMapsBridge) {
+            app.preferences.googleMapsBridge = false
+            updateNavigationTabVisibility(false)
+        }
+        openTab(R.id.menu_navigation)
+        lifecycleScope.launch { app.navigationRepository.searchSharedPlace(text) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

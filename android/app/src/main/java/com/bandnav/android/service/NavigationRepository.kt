@@ -8,6 +8,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import com.bandnav.android.data.GeocodingService
 import com.bandnav.android.data.RoutingService
+import com.bandnav.android.data.SharedPlaceResolver
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavStep
 import com.bandnav.android.model.NavUiState
@@ -33,6 +34,7 @@ class NavigationRepository(
     private val preferences: BandPreferences,
     private val geocodingService: GeocodingService = GeocodingService(),
     private val routingService: RoutingService = RoutingService(),
+    private val sharedPlaceResolver: SharedPlaceResolver = SharedPlaceResolver(),
     private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val onLog: (String) -> Unit = {}
 ) {
@@ -100,10 +102,27 @@ class NavigationRepository(
         runCatching { locationManager.removeUpdates(locationListener) }
     }
 
-    suspend fun searchPlaces(query: String) {
+    suspend fun searchPlaces(query: String) = showSearchResults {
+        geocodingService.search(query, _state.value.location)
+    }
+
+    /** Lists the shared destination so one tap starts the route. */
+    suspend fun searchSharedPlace(sharedText: String) = showSearchResults {
+        val place = sharedPlaceResolver.resolve(sharedText)
+        val coord = place.coord
+        if (coord != null) {
+            listOf(PlaceResult(place.name ?: "Shared location", "Shared from Maps", coord))
+        } else {
+            val name = checkNotNull(place.name) { "no place found in the shared text" }
+            geocodingService.search(name, _state.value.location)
+                .ifEmpty { error("no match for $name") }
+        }
+    }
+
+    private suspend fun showSearchResults(search: suspend () -> List<PlaceResult>) {
         _state.update { it.copy(isSearching = true, errorMessage = null) }
         runCatching {
-            geocodingService.search(query, _state.value.location)
+            search()
         }.onSuccess { results ->
             _state.update { it.copy(isSearching = false, searchResults = results) }
         }.onFailure { err ->

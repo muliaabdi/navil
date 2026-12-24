@@ -16,8 +16,12 @@ enum MapFrameRenderer {
         jpegQuality: CGFloat = 0.36
     ) async -> Data? {
         let drawSize = landscape ? CGSize(width: 224, height: 192) : CGSize(width: 192, height: 345)
+        // The rider sits below the middle so more of the road ahead shows: render a taller
+        // snapshot centred on the rider, then keep only its top `drawSize` part.
+        let puck = CGPoint(x: drawSize.width / 2, y: landscape ? 132 : 236)
+        let snapshotSize = CGSize(width: drawSize.width, height: puck.y * 2)
         let options = MKMapSnapshotter.Options()
-        options.size = drawSize
+        options.size = snapshotSize
         options.scale = 1.0
         options.mapType = .mutedStandard
         options.showsBuildings = false
@@ -42,7 +46,7 @@ enum MapFrameRenderer {
             let cg = ctx.cgContext
             let rect = CGRect(origin: .zero, size: drawSize)
             if let snapshot {
-                snapshot.image.draw(in: rect)
+                snapshot.image.draw(in: CGRect(origin: .zero, size: snapshotSize))
                 if let poly = route?.polyline, poly.pointCount >= 2 {
                     let pts = poly.points()
                     let path = UIBezierPath()
@@ -61,6 +65,8 @@ enum MapFrameRenderer {
                     cg.setStrokeColor(UIColor(red: 204/255, green: 251/255, blue: 241/255, alpha: 0.88).cgColor)
                     cg.setLineWidth(3)
                     cg.addPath(path.cgPath); cg.strokePath()
+                    let screen = (0..<poly.pointCount).map { snapshot.point(for: pts[$0].coordinate) }
+                    drawTurnArrows(cg, along: screen, rider: puck)
                 }
             } else {
                 UIColor(red: 13/255, green: 17/255, blue: 23/255, alpha: 1.0).setFill()
@@ -72,6 +78,7 @@ enum MapFrameRenderer {
                 cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: 54), options: [])
                 cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: drawSize.height), end: CGPoint(x: 0, y: drawSize.height - 60), options: [])
             }
+            drawRider(cg, at: puck)
         }
 
         let finalImg: UIImage
@@ -87,5 +94,86 @@ enum MapFrameRenderer {
             finalImg = baseImg
         }
         return finalImg.jpegData(compressionQuality: jpegQuality)
+    }
+
+    /// White arrows that follow the route through the next two turns ahead of the rider.
+    private static func drawTurnArrows(_ cg: CGContext, along points: [CGPoint], rider: CGPoint) {
+        var lengths: [CGFloat] = [0]
+        for i in 1..<points.count {
+            lengths.append(lengths[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y))
+        }
+        func point(at s: CGFloat) -> CGPoint {
+            guard let i = lengths.firstIndex(where: { $0 >= s }), i > 0 else {
+                return s <= 0 ? points[0] : points[points.count - 1]
+            }
+            let span = lengths[i] - lengths[i - 1]
+            let t = span > 0 ? (s - lengths[i - 1]) / span : 0
+            return CGPoint(x: points[i - 1].x + (points[i].x - points[i - 1].x) * t,
+                           y: points[i - 1].y + (points[i].y - points[i - 1].y) * t)
+        }
+        let riderAt = points.indices.min {
+            hypot(points[$0].x - rider.x, points[$0].y - rider.y) < hypot(points[$1].x - rider.x, points[$1].y - rider.y)
+        } ?? 0
+
+        var drawnUpTo = lengths[riderAt]
+        var drawn = 0
+        for i in points.indices.dropFirst().dropLast() where drawn < 2 && lengths[i] > drawnUpTo {
+            let s = lengths[i]
+            let before = point(at: s - 14), corner = points[i], after = point(at: s + 14)
+            let turn = atan2(after.y - corner.y, after.x - corner.x) - atan2(corner.y - before.y, corner.x - before.x)
+            guard abs(atan2(sin(turn), cos(turn))) > .pi / 5 else { continue }
+
+            let start = s - 26, end = s + 22
+            var shaft = [point(at: start)]
+            shaft += points.indices.filter { lengths[$0] > start && lengths[$0] < end }.map { points[$0] }
+            shaft.append(point(at: end))
+            let tip = shaft[shaft.count - 1]
+            let neck = point(at: end - 6)
+            let angle = atan2(tip.y - neck.y, tip.x - neck.x)
+            func head(_ distance: CGFloat, _ offset: CGFloat) -> CGPoint {
+                CGPoint(x: tip.x + distance * cos(angle + offset), y: tip.y + distance * sin(angle + offset))
+            }
+
+            let line = UIBezierPath()
+            line.move(to: shaft[0])
+            shaft.dropFirst().forEach { line.addLine(to: $0) }
+            let arrowHead = UIBezierPath()
+            arrowHead.move(to: head(10, 0))
+            arrowHead.addLine(to: head(9, .pi * 0.62))
+            arrowHead.addLine(to: head(9, -.pi * 0.62))
+            arrowHead.close()
+
+            cg.setLineJoin(.round)
+            cg.setLineCap(.round)
+            // Dark outline first, then white on top, so the arrow reads against the teal route.
+            for (color, width, outline) in [(UIColor(red: 4/255, green: 47/255, blue: 46/255, alpha: 1), CGFloat(8), CGFloat(3)),
+                                            (UIColor.white, CGFloat(4), CGFloat(0))] {
+                cg.setStrokeColor(color.cgColor)
+                cg.setFillColor(color.cgColor)
+                cg.setLineWidth(width)
+                cg.addPath(line.cgPath); cg.strokePath()
+                if outline > 0 {
+                    cg.setLineWidth(outline)
+                    cg.addPath(arrowHead.cgPath); cg.drawPath(using: .fillStroke)
+                } else {
+                    cg.addPath(arrowHead.cgPath); cg.fillPath()
+                }
+            }
+            drawnUpTo = end + 8
+            drawn += 1
+        }
+    }
+
+    /// Rider marker. The map is heading-up, so it always points to the top.
+    private static func drawRider(_ cg: CGContext, at p: CGPoint) {
+        cg.setFillColor(UIColor.white.cgColor)
+        cg.fillEllipse(in: CGRect(x: p.x - 12, y: p.y - 12, width: 24, height: 24))
+        cg.setFillColor(UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 1).cgColor)
+        cg.move(to: CGPoint(x: p.x, y: p.y - 8))
+        cg.addLine(to: CGPoint(x: p.x + 7, y: p.y + 7))
+        cg.addLine(to: CGPoint(x: p.x, y: p.y + 3))
+        cg.addLine(to: CGPoint(x: p.x - 7, y: p.y + 7))
+        cg.closePath()
+        cg.fillPath()
     }
 }

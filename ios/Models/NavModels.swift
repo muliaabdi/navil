@@ -34,29 +34,6 @@ enum TurnManeuver: String, Codable {
         case .arrive: return "ARRIVE"
         }
     }
-
-    static func infer(from instruction: String) -> TurnManeuver {
-        let lower = instruction.lowercased()
-        if lower.contains("u-turn") || lower.contains("putar balik") {
-            return .uTurn
-        }
-        if lower.contains("arrive") || lower.contains("destination") || lower.contains("tiba") {
-            return .arrive
-        }
-        if lower.contains("slight left") || lower.contains("agak kiri") {
-            return .slightLeft
-        }
-        if lower.contains("slight right") || lower.contains("agak kanan") {
-            return .slightRight
-        }
-        if lower.contains("left") || lower.contains("kiri") {
-            return .turnLeft
-        }
-        if lower.contains("right") || lower.contains("kanan") {
-            return .turnRight
-        }
-        return .straight
-    }
 }
 
 struct NavStepInfo: Identifiable, Equatable {
@@ -64,7 +41,6 @@ struct NavStepInfo: Identifiable, Equatable {
     let maneuver: TurnManeuver
     let distanceMeters: CLLocationDistance
     let streetName: String
-    let instruction: String
 
     var formattedDistance: String {
         if distanceMeters >= 1000 {

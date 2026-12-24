@@ -82,6 +82,7 @@ class BandNavApplication : Application() {
         var wasStreaming = false
         appScope.launch {
             while (true) {
+                var mapSent = false
                 val state = navigationRepository.state.value
                 val step = state.currentStep
                 val ext = _externalNavState.value
@@ -163,16 +164,10 @@ class BandNavApplication : Application() {
                             maneuver = step.maneuver.name,
                             orientation = preferences.bandOrientation
                         )
-                        // A map upload takes over a second, so cues go out ahead of it, and it is
-                        // skipped while the repeating buzz needs every tick. Otherwise the map goes
-                        // first so the arrow never jumps ahead of an old map.
-                        if (vibMode.isEmpty()) {
-                            sendMap()
-                            sendVector()
-                        } else {
-                            sendVector()
-                            if (vibMode != "long") sendMap()
-                        }
+                        // The HUD goes first so it never waits on a map upload, which takes over a
+                        // second and is skipped while the repeating buzz needs every tick.
+                        sendVector()
+                        if (vibMode != "long") mapSent = sendMap()
                         if (serviceRunning) {
                             NavilForegroundService.updateText(
                                 this@BandNavApplication,
@@ -206,13 +201,14 @@ class BandNavApplication : Application() {
                     _latestDarkMap.value = null
                 }
 
-                delay(BandConstants.STREAM_INTERVAL_MS)
+                // An upload already filled this interval, so refresh the HUD right away.
+                if (!mapSent) delay(BandConstants.STREAM_INTERVAL_MS)
             }
         }
     }
 
     /**
-     * Uploads the zoomed dark-mode segment map synchronously (before the matching HUD arrow packet)
+     * Uploads the zoomed dark-mode segment map synchronously (after the matching HUD packet)
      * on start, maneuver change, heading turn >= 15 deg, move >= 25 m, orientation change, or every 12 s.
      */
     private suspend fun sendDarkMapIfNeeded(
@@ -221,12 +217,12 @@ class BandNavApplication : Application() {
         route: com.bandnav.android.model.RouteData?,
         maneuver: String,
         orientation: String
-    ) {
-        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return
+    ): Boolean {
+        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return false
         val due = darkMapPolicy.shouldSend(
             System.currentTimeMillis(), center, headingDegrees, route, maneuver, orientation
         )
-        if (!due) return
+        if (!due) return false
 
         val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
         val frame = kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -242,5 +238,6 @@ class BandNavApplication : Application() {
         if (!sppClient.isInstallingRpk && sppClient.isAuthenticated) {
             sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
         }
+        return true
     }
 }

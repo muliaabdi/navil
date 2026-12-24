@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.RouteData
 import java.io.ByteArrayOutputStream
@@ -14,8 +15,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.tan
@@ -52,7 +56,8 @@ object MapFrameRenderer {
         val drawW = if (landscape) 224 else BAND_WIDTH
         val drawH = if (landscape) BAND_WIDTH else 345
         val anchorX = drawW * 0.5f
-        val anchorY = if (landscape) drawH * 0.62f else 220f
+        // The rider sits below the middle so more of the road ahead shows.
+        val anchorY = if (landscape) 132f else 236f
         val zoom = 17
 
         val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
@@ -107,6 +112,7 @@ object MapFrameRenderer {
             val rad = -headingDegrees * PI / 180.0
             val cosR = cos(rad)
             val sinR = sin(rad)
+            val screen = ArrayList<PointF>(geom.size)
             for (pt in geom) {
                 val dx = (pt.longitude + 180.0) / 360.0 * scale - centerPxX
                 val dy = mercatorY(pt.latitude) * scale - centerPxY
@@ -114,6 +120,7 @@ object MapFrameRenderer {
                 val ry = dx * sinR + dy * cosR
                 val px = (anchorX + rx).toFloat()
                 val py = (anchorY + ry).toFloat()
+                screen.add(PointF(px, py))
                 if (!started) {
                     path.moveTo(px, py)
                     started = true
@@ -134,6 +141,7 @@ object MapFrameRenderer {
                     style = Paint.Style.STROKE; color = Color.argb(225, 204, 251, 241); strokeWidth = 3f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
+                drawTurnArrows(canvas, screen, PointF(anchorX, anchorY))
             }
         }
 
@@ -150,6 +158,8 @@ object MapFrameRenderer {
             canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
         }
 
+        drawRider(canvas, anchorX, anchorY)
+
         val finalBmp = if (landscape) {
             val m = android.graphics.Matrix().apply { postRotate(90f) }
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true).also {
@@ -162,6 +172,95 @@ object MapFrameRenderer {
         val out = ByteArrayOutputStream()
         finalBmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(28, 80), out)
         return RenderedFrame(bitmap = finalBmp, jpegBytes = out.toByteArray())
+    }
+
+    /** White arrows that follow the route through the next two turns ahead of the rider. */
+    internal fun drawTurnArrows(canvas: Canvas, points: List<PointF>, rider: PointF) {
+        val lengths = FloatArray(points.size)
+        for (i in 1 until points.size) {
+            lengths[i] = lengths[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        }
+        fun pointAt(s: Float): PointF {
+            val i = lengths.indexOfFirst { it >= s }
+            if (i <= 0) return if (s <= 0f) points.first() else points.last()
+            val span = lengths[i] - lengths[i - 1]
+            val t = if (span > 0f) (s - lengths[i - 1]) / span else 0f
+            val a = points[i - 1]
+            val b = points[i]
+            return PointF(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        }
+        val riderAt = points.indices.minByOrNull { hypot(points[it].x - rider.x, points[it].y - rider.y) } ?: 0
+
+        var drawnUpTo = lengths[riderAt]
+        var drawn = 0
+        for (i in 1 until points.size - 1) {
+            val s = lengths[i]
+            if (drawn >= 2) break
+            if (s <= drawnUpTo) continue
+            val before = pointAt(s - 14f)
+            val corner = points[i]
+            val after = pointAt(s + 14f)
+            val turn = atan2(after.y - corner.y, after.x - corner.x) -
+                atan2(corner.y - before.y, corner.x - before.x)
+            if (abs(atan2(sin(turn), cos(turn))) <= PI / 5) continue
+
+            val start = s - 26f
+            val end = s + 22f
+            val shaft = mutableListOf(pointAt(start))
+            points.indices.filter { lengths[it] > start && lengths[it] < end }.forEach { shaft.add(points[it]) }
+            shaft.add(pointAt(end))
+            val tip = shaft.last()
+            val neck = pointAt(end - 6f)
+            val angle = atan2(tip.y - neck.y, tip.x - neck.x)
+
+            val line = Path().apply {
+                moveTo(shaft[0].x, shaft[0].y)
+                shaft.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            val head = Path().apply {
+                moveTo(tip.x + 10f * cos(angle), tip.y + 10f * sin(angle))
+                for (side in listOf(0.62f, -0.62f)) {
+                    val a = angle + side * PI.toFloat()
+                    lineTo(tip.x + 9f * cos(a), tip.y + 9f * sin(a))
+                }
+                close()
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+            }
+            // Dark outline first, then white on top, so the arrow reads against the teal route.
+            paint.color = Color.rgb(4, 47, 46)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 8f
+            canvas.drawPath(line, paint)
+            paint.style = Paint.Style.FILL_AND_STROKE
+            paint.strokeWidth = 3f
+            canvas.drawPath(head, paint)
+            paint.color = Color.WHITE
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f
+            canvas.drawPath(line, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawPath(head, paint)
+
+            drawnUpTo = end + 8f
+            drawn++
+        }
+    }
+
+    /** Rider marker pointing to the top of the canvas. */
+    internal fun drawRider(canvas: Canvas, x: Float, y: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawCircle(x, y, 12f, paint)
+        paint.color = Color.rgb(15, 118, 110)
+        canvas.drawPath(Path().apply {
+            moveTo(x, y - 8f)
+            lineTo(x + 7f, y + 7f)
+            lineTo(x, y + 3f)
+            lineTo(x - 7f, y + 7f)
+            close()
+        }, paint)
     }
 
     private fun fetchGoogleDarkTile(z: Int, x: Int, y: Int): Bitmap? =

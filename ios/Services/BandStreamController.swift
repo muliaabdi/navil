@@ -9,6 +9,7 @@ final class BandStreamController {
     private let bleManager: MiBandBLEManager
 
     private var wasStreaming = false
+    private var mapSent = false
     private var lastShortVibrateKey: String?
     private var lastLongVibrateKey: String?
     private var lastMapLocation: CLLocation?
@@ -29,8 +30,12 @@ final class BandStreamController {
 
     func run() async {
         while !Task.isCancelled {
+            mapSent = false
             await tick()
-            try? await Task.sleep(nanoseconds: NavilConstants.streamIntervalNanoseconds)
+            // An upload already filled this interval, so refresh the HUD right away.
+            if !mapSent {
+                try? await Task.sleep(nanoseconds: NavilConstants.streamIntervalNanoseconds)
+            }
         }
     }
 
@@ -66,16 +71,11 @@ final class BandStreamController {
             return
         }
         await launchBandAppIfNeeded()
-        guard let approaching = navEngine.currentStep else { return }
-        // A map upload takes over a second, so cues go out ahead of it, and it is skipped while the
-        // repeating buzz needs every tick. Otherwise the map goes first so the arrow never jumps
-        // ahead of an old map.
-        let mode = vibrateMode(for: approaching)
-        if mode == nil {
-            await sendDarkMapIfNeeded()
-        }
-        // Navigation may have been stopped while the frame was uploading.
+        // Navigation may have been stopped while the band app was opening.
         guard navEngine.isNavigating, let step = navEngine.currentStep else { return }
+        let mode = vibrateMode(for: step)
+        // The HUD goes first so it never waits on a map upload, which takes over a second and is
+        // skipped while the repeating buzz needs every tick.
         bleManager.sendNavVector(
             speedKmh: navEngine.speedKmh,
             distance: step.formattedDistance,
@@ -85,7 +85,7 @@ final class BandStreamController {
             vibrateMode: mode,
             orientation: orientation
         )
-        if mode == "short" {
+        if mode != "long" {
             await sendDarkMapIfNeeded()
         }
     }
@@ -173,6 +173,7 @@ final class BandStreamController {
         ) {
             bleManager.latestDarkMapImage = UIImage(data: jpeg)
             await bleManager.sendNavFrame(jpegData: jpeg)
+            mapSent = true
         }
     }
 }

@@ -8,6 +8,7 @@ struct NavigationTabView: View {
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
     @State private var query: String = ""
+    @State private var mapHeading: CLLocationDirection = 0
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var bandFrameImage: UIImage?
     @State private var bandFrameData: Data?
@@ -103,11 +104,28 @@ struct NavigationTabView: View {
                         if let route = navEngine.activeRoute {
                             MapPolyline(route.polyline)
                                 .stroke(.blue, lineWidth: 6)
+                            if let here = navEngine.userLocation?.coordinate {
+                                ForEach(route.turnArrows(from: here)) { arrow in
+                                    MapPolyline(coordinates: arrow.shaft)
+                                        .stroke(.white, lineWidth: 5)
+                                    Annotation("", coordinate: arrow.shaft[arrow.shaft.count - 1]) {
+                                        Image(systemName: "arrowtriangle.up.fill")
+                                            .foregroundStyle(.white)
+                                            .shadow(color: .black, radius: 1)
+                                            .rotationEffect(.degrees(arrow.bearing - mapHeading))
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                            }
                         }
                     }
                     .mapControls {
                         MapUserLocationButton()
                         MapCompass()
+                    }
+                    // Arrowheads are screen views, so they counter the map's rotation.
+                    .onMapCameraChange(frequency: .continuous) { context in
+                        mapHeading = context.camera.heading
                     }
 
                     VStack(spacing: 8) {

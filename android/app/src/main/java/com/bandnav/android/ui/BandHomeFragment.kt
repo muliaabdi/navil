@@ -503,6 +503,12 @@ class BandHomeFragment : Fragment() {
         app.bleManager.logExternal(if (isError) "ERR: $text" else text)
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        // A shared place can turn the bridge off while this tab is hidden.
+        if (!hidden) _binding?.googleMapsSwitch?.isChecked = app.preferences.googleMapsBridge
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null

@@ -40,6 +40,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var pendingAuthKey: Data?
     private var txSeq: UInt8 = 2
     private var handshakeTimeout: Task<Void, Never>?
+    /// Overrides the "Identify as Android" setting while revealing a freshly installed app.
+    private var forceAndroid = false
     private var authStage: AuthStage = .idle
     // Persisted: Mi Band 9 does not answer the app list (20/0) while we identify as
     // Android, so streaming in that mode relies on fingerprints learned as iOS.
@@ -127,7 +129,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             return
         }
         // The stream loop calls this every tick: do not restart an attempt that is already running.
-        if let p = activePeripheral, p.state == .connecting || p.state == .connected { return }
+        if let p = activePeripheral, p.state != .disconnected { return }
         if pendingAuthKey == nil, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
             if let info = try? MiFitnessKeyReader.scanFolder(url: url),
                let keyHex = info.encryptKeyHex,
@@ -300,6 +302,41 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     func installBundledRpk() async {
         await installer.install()
+        if rpkStatus?.hasPrefix("RPK OK") == true {
+            await revealBandApp()
+        }
+    }
+
+    /// Mi Band 9 FW 2.3.98 does not open an app installed by an "iOS" phone until it has seen
+    /// one Android session, so authenticate as Android once and then switch back.
+    private func revealBandApp() async {
+        guard !UserDefaults.standard.bool(forKey: "identify_as_android") else { return }
+        rpkStatus = "Activating Navil on band..."
+        forceAndroid = true
+        let seenAsAndroid = await reauthenticate()
+        if seenAsAndroid { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+        forceAndroid = false
+        let restored = await reauthenticate()
+        guard seenAsAndroid, restored else {
+            rpkStatus = "RPK installed, but activation failed. Toggle Identify as Android once."
+            appendLog(rpkStatus ?? "")
+            return
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        launchBandApp()
+        rpkStatus = "RPK OK, Navil activated"
+    }
+
+    /// Drops the link and waits for `didDisconnectPeripheral` to bring up a new session.
+    private func reauthenticate() async -> Bool {
+        guard let peripheral = activePeripheral else { return false }
+        isAuthenticated = false
+        centralManager.cancelPeripheralConnection(peripheral)
+        for _ in 0..<200 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if isAuthenticated { return true }
+        }
+        return false
     }
 
     func installBundledWatchface() async {
@@ -416,7 +453,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             }
             sessionKeys = keys
             // Experiment: once the iOS bond exists, try identifying as Android (0).
-            let asAndroid = UserDefaults.standard.bool(forKey: "identify_as_android")
+            let asAndroid = forceAndroid || UserDefaults.standard.bool(forKey: "identify_as_android")
             appendLog("BLE V2: identifying as \(asAndroid ? "Android" : "iOS")")
             let step2 = MiWearProtocol.buildAuthStep2(
                 keys: keys,
