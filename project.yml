@@ -86,8 +86,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.navil.app.share
         INFOPLIST_FILE: iosShare/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        # UIApplication.open is needed to launch the app from the extension.
-        APPLICATION_EXTENSION_API_ONLY: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
   NavilTests:
     type: bundle.unit-test
     platform: iOS

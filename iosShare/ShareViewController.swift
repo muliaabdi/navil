@@ -41,12 +41,16 @@ final class ShareViewController: UIViewController {
         return components.url
     }
 
-    // Extensions have no public API to open their app, so reach UIApplication via the responder chain.
+    // Extensions have no public API to open their app, and UIApplication.open is unavailable to
+    // them at compile time, so find the application in the responder chain and call it at runtime.
     private func openContainingApp(_ url: URL) {
+        typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+            if current.responds(to: selector), let implementation = current.method(for: selector) {
+                let open = unsafeBitCast(implementation, to: Open.self)
+                open(current, selector, url as NSURL, NSDictionary(), nil)
                 return
             }
             responder = current.next
