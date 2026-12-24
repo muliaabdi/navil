@@ -100,7 +100,19 @@ struct NavigationTabView: View {
 
                 ZStack(alignment: .bottom) {
                     Map(position: $cameraPosition) {
-                        UserAnnotation()
+                        // UserAnnotation follows the phone's GPS, so a simulated rider needs its own marker.
+                        if navEngine.isSimulating, let rider = navEngine.userLocation?.coordinate {
+                            Annotation("", coordinate: rider, anchor: .center) {
+                                Image(systemName: "location.north.fill")
+                                    .foregroundStyle(.white)
+                                    .padding(8)
+                                    .background(.blue, in: Circle())
+                                    .rotationEffect(.degrees(navEngine.headingDegrees - mapHeading))
+                                    .accessibilityLabel("Simulated position")
+                            }
+                        } else {
+                            UserAnnotation()
+                        }
                         if let route = navEngine.activeRoute {
                             MapPolyline(route.polyline)
                                 .stroke(.blue, lineWidth: 6)
@@ -126,6 +138,19 @@ struct NavigationTabView: View {
                     // Arrowheads are screen views, so they counter the map's rotation.
                     .onMapCameraChange(frequency: .continuous) { context in
                         mapHeading = context.camera.heading
+                    }
+                    .onChange(of: navEngine.userLocation) { _, location in
+                        guard navEngine.isSimulating, let location else { return }
+                        cameraPosition = .camera(MapCamera(
+                            centerCoordinate: location.coordinate,
+                            distance: 900,
+                            heading: navEngine.headingDegrees
+                        ))
+                    }
+                    .onChange(of: navEngine.isSimulating) { _, simulating in
+                        if !simulating {
+                            cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+                        }
                     }
 
                     VStack(spacing: 8) {
