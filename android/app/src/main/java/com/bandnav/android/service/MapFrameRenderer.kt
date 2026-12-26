@@ -1,20 +1,16 @@
 package com.bandnav.android.service
 
-import com.bandnav.android.BandConstants
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import com.bandnav.android.BandConstants
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.RouteData
 import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -33,19 +29,15 @@ data class RenderedFrame(
 /** Offscreen renderer for the dark map segment shown behind the turn arrow on Mi Band 9. */
 object MapFrameRenderer {
     private const val BAND_WIDTH = 192
-    private val tileCache = ConcurrentHashMap<String, Bitmap>()
-    private val breaker = HostCircuitBreaker()
 
-    /** Set by the application; false skips tile downloads and draws the route on a plain background. */
+    /** Set by the application; false skips network tile downloads and renders from disk cache or plain canvas. */
     @Volatile
     var isOnline: () -> Boolean = { true }
 
     /**
-     * Renders a zoomed-in dark-mode segment map behind the large turn arrow:
-     * - Portrait: 192x345 (heading-up, anchor slightly below arrow center).
-     * - Landscape: 192x224 (drawn horizontal 224x192, rotated -90deg CW for band hardware).
-     * Uses Google night tiles (fallback OSM, then ArcGIS, colour-inverted), glowing teal route,
-     * and top/bottom dark vignettes for high AMOLED arrow contrast.
+     * Renders a zoomed-in dark-mode segment map behind the turn arrow:
+     * - Portrait: 192x345 (heading-up, rider anchor below center).
+     * - Landscape: 192x224 (drawn horizontal 224x192, rotated 90deg CW for band hardware).
      */
     fun renderDarkSegmentMap(
         center: GeoCoord,
@@ -57,7 +49,7 @@ object MapFrameRenderer {
         val drawW = if (landscape) 224 else BAND_WIDTH
         val drawH = if (landscape) BAND_WIDTH else 345
         val anchorX = drawW * 0.5f
-        // The rider sits below the middle so more of the road ahead shows.
+        // Place the rider below the vertical midpoint so more upcoming road stays visible.
         val anchorY = if (landscape) 132f else 236f
         val zoom = 17
 
@@ -75,35 +67,29 @@ object MapFrameRenderer {
         canvas.save()
         canvas.translate(anchorX, anchorY)
         canvas.rotate(-headingDegrees)
-        val rawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val fallbackDarkMatrix = android.graphics.ColorMatrix(floatArrayOf(
-            -0.68f,  0.0f,  0.0f, 0f, 200f,
-             0.0f,  -0.68f, 0.0f, 0f, 205f,
-             0.0f,   0.0f, -0.62f, 0f, 208f,
-             0.0f,   0.0f,  0.0f, 1f,   0f
-        ))
-        val fallbackDarkPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = android.graphics.ColorMatrixColorFilter(fallbackDarkMatrix)
+        val darkTilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = TileRepository.createDarkColorFilter()
         }
+        val allowNet = isOnline()
         for (dx in -1..1) {
             for (dy in -1..1) {
                 val tx = centerTileX + dx
                 val ty = centerTileY + dy
                 if (ty < 0 || ty >= n) continue
                 val wrappedX = ((tx % n) + n) % n
+                val tile = TileRepository.getOrFetchTileBitmap(
+                    z = zoom,
+                    x = wrappedX,
+                    y = ty,
+                    allowNetwork = allowNet
+                ) ?: continue
                 val left = (tx * 256.0 - centerPxX).toFloat()
                 val top = (ty * 256.0 - centerPxY).toFloat()
-                val googleDark = fetchGoogleDarkTile(zoom, wrappedX, ty)
-                if (googleDark != null) {
-                    canvas.drawBitmap(googleDark, left, top, rawPaint)
-                } else {
-                    val osmTile = fetchTile(zoom, wrappedX, ty) ?: continue
-                    canvas.drawBitmap(osmTile, left, top, fallbackDarkPaint)
-                }
+                canvas.drawBitmap(tile, left, top, darkTilePaint)
             }
         }
         canvas.restore()
-        // Light dark wash so the white turn arrow & teal route line pop cleanly on AMOLED.
+        // Dim tile labels slightly so the white turn arrow and teal route line stay legible on AMOLED.
         canvas.drawColor(Color.argb(45, 9, 12, 18))
 
         val geom = route?.geometry?.takeIf { it.size >= 2 }
@@ -146,7 +132,6 @@ object MapFrameRenderer {
             }
         }
 
-        // Top & bottom subtle vignette so the white turn arrow stays crisp.
         val vigPaint = Paint()
         for (y in 0 until 54) {
             val a = (165 * (1f - y / 54f)).toInt()
@@ -162,7 +147,7 @@ object MapFrameRenderer {
         drawRider(canvas, anchorX, anchorY)
 
         val finalBmp = if (landscape) {
-            val m = android.graphics.Matrix().apply { postRotate(90f) }
+            val m = Matrix().apply { postRotate(90f) }
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true).also {
                 bitmap.recycle()
             }
@@ -268,51 +253,6 @@ object MapFrameRenderer {
             lineTo(x - 7f, y + 7f)
             close()
         }, paint)
-    }
-
-    private fun fetchGoogleDarkTile(z: Int, x: Int, y: Int): Bitmap? =
-        cachedTile("gdark_$z/$x/$y", GoogleTileSources.bandDarkTileUrl(z, x, y), timeoutMs = 4_000)
-
-    /** OpenStreetMap first, then ArcGIS World_Street_Map (note the {z}/{y}/{x} order). */
-    private fun fetchTile(z: Int, x: Int, y: Int): Bitmap? {
-        val key = "$z/$x/$y"
-        return cachedTile(key, "https://tile.openstreetmap.org/$z/$x/$y.png", timeoutMs = 5_000)
-            ?: cachedTile(
-                key,
-                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
-                timeoutMs = 5_000
-            )
-    }
-
-    /** Serves from cache even when offline; only a cache miss touches the network. */
-    private fun cachedTile(key: String, url: String, timeoutMs: Int): Bitmap? {
-        tileCache[key]?.let { return it }
-        if (!isOnline()) return null
-        val target = URL(url)
-        if (!breaker.allows(target.host)) return null
-        val bmp = try {
-            val conn = (target.openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "Mozilla/5.0 Navil/0.9.30")
-            }
-            try {
-                val ok = conn.responseCode == 200
-                val decoded = if (ok) BitmapFactory.decodeStream(conn.inputStream) else null
-                breaker.recordSuccess(target.host)
-                decoded
-            } finally {
-                conn.disconnect()
-            }
-        } catch (e: IOException) {
-            breaker.recordFailure(target.host)
-            null
-        }
-        if (bmp != null) {
-            if (tileCache.size > 48) tileCache.clear()
-            tileCache[key] = bmp
-        }
-        return bmp
     }
 
     private fun mercatorY(latDeg: Double): Double {

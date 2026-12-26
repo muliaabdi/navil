@@ -7,25 +7,81 @@ import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.TurnManeuver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
-class RoutingService {
+class RoutingService(
+    private val httpPost: (url: String, jsonBody: String) -> String = { url, body ->
+        HttpJsonClient.postJson(url, body)
+    },
+    private val httpGet: (url: String) -> String = { url ->
+        HttpJsonClient.get(url)
+    }
+) {
     suspend fun calculateRoute(
         origin: GeoCoord,
         destination: GeoCoord,
         destinationName: String,
-        mode: TravelMode
+        mode: TravelMode,
+        avoidTolls: Boolean = false,
+        viaPoints: List<GeoCoord> = emptyList()
     ): RouteData = withContext(Dispatchers.IO) {
+        val valhallaRequest = ValhallaRoute.buildRequestJson(
+            origin = origin,
+            destination = destination,
+            mode = mode,
+            avoidTolls = avoidTolls,
+            viaPoints = viaPoints
+        )
+
+        // Never fall back to car OSRM for motorcycles, which would silently route onto tollways.
         if (mode == TravelMode.MOTOR) {
-            val body = HttpJsonClient.get(ValhallaRoute.url(origin, destination))
-            return@withContext ValhallaRoute.parse(body, destinationName)
+            val response = httpPost(ValhallaRoute.ENDPOINT, valhallaRequest)
+            return@withContext ValhallaRoute.parse(response, destinationName)
         }
 
-        val url = routeBaseUrl(mode) +
-            "${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}" +
-            "?overview=full&geometries=geojson&steps=true"
+        val valhallaResult = runCatching {
+            ValhallaRoute.parse(httpPost(ValhallaRoute.ENDPOINT, valhallaRequest), destinationName)
+        }.getOrNull()
+        if (valhallaResult != null) return@withContext valhallaResult
 
-        val root = JSONObject(HttpJsonClient.get(url))
+        calculateOsrmFallback(origin, destination, destinationName, mode, viaPoints)
+    }
+
+    private fun calculateOsrmFallback(
+        origin: GeoCoord,
+        destination: GeoCoord,
+        destinationName: String,
+        mode: TravelMode,
+        viaPoints: List<GeoCoord>
+    ): RouteData {
+        val coordsPath = buildList(2 + viaPoints.size) {
+            add(origin)
+            addAll(viaPoints)
+            add(destination)
+        }.joinToString(";") { "${it.longitude},${it.latitude}" }
+
+        val baseUrls = if (mode == TravelMode.WALK) {
+            listOf("https://routing.openstreetmap.de/routed-foot/route/v1/driving/")
+        } else {
+            listOf(
+                "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+                "https://router.project-osrm.org/route/v1/driving/"
+            )
+        }
+
+        var lastError: Throwable? = null
+        for (baseUrl in baseUrls) {
+            val url = "$baseUrl$coordsPath?overview=full&geometries=geojson&steps=true"
+            val result = runCatching { parseOsrmResponse(httpGet(url), destinationName) }
+            if (result.isSuccess) return result.getOrThrow()
+            lastError = result.exceptionOrNull()
+        }
+        throw lastError ?: IllegalStateException("No route available.")
+    }
+
+    private fun parseOsrmResponse(body: String, destinationName: String): RouteData {
+        val root = JSONObject(body)
         val routes = root.optJSONArray("routes")
             ?: throw IllegalStateException("No route available.")
         if (routes.length() == 0) {
@@ -34,10 +90,9 @@ class RoutingService {
 
         val route = routes.getJSONObject(0)
         val geometry = parseGeometry(route.getJSONObject("geometry"))
-        val legs = route.getJSONArray("legs")
-        val steps = if (legs.length() > 0) parseSteps(legs.getJSONObject(0), destinationName) else emptyList()
+        val steps = parseLegsSteps(route.optJSONArray("legs"), destinationName)
 
-        RouteData(
+        return RouteData(
             destinationName = destinationName,
             geometry = geometry,
             steps = steps,
@@ -45,14 +100,6 @@ class RoutingService {
             totalDurationSeconds = route.optDouble("duration", 0.0)
         )
     }
-
-    // The OSRM demo server only has the car profile, so walking uses the FOSSGIS foot server.
-    private fun routeBaseUrl(mode: TravelMode): String =
-        if (mode == TravelMode.WALK) {
-            "https://routing.openstreetmap.de/routed-foot/route/v1/driving/"
-        } else {
-            "https://router.project-osrm.org/route/v1/driving/"
-        }
 
     private fun parseGeometry(geometryObj: JSONObject): List<GeoCoord> {
         val coords = geometryObj.optJSONArray("coordinates") ?: return emptyList()
@@ -64,24 +111,31 @@ class RoutingService {
         }
     }
 
-    private fun parseSteps(leg: JSONObject, destinationName: String): List<NavStep> {
-        val rawSteps = leg.optJSONArray("steps") ?: return emptyList()
-        return buildList(rawSteps.length()) {
-            for (i in 0 until rawSteps.length()) {
-                val step = rawSteps.getJSONObject(i)
-                val maneuverObj = step.getJSONObject("maneuver")
-                val loc = maneuverObj.getJSONArray("location")
-                val type = maneuverObj.optString("type")
-                val modifier = maneuverObj.optString("modifier")
-                val street = step.optString("name").ifBlank { destinationName }
-                add(
-                    NavStep(
-                        maneuver = TurnManeuver.fromOsrm(type, modifier),
-                        distanceMeters = step.optDouble("distance", 0.0),
-                        streetName = street,
-                        endCoord = GeoCoord(latitude = loc.getDouble(1), longitude = loc.getDouble(0))
+    private fun parseLegsSteps(legs: JSONArray?, destinationName: String): List<NavStep> {
+        if (legs == null || legs.length() == 0) return emptyList()
+        return buildList {
+            for (legIndex in 0 until legs.length()) {
+                val isFinalLeg = legIndex == legs.length() - 1
+                val rawSteps = legs.getJSONObject(legIndex).optJSONArray("steps") ?: continue
+                for (i in 0 until rawSteps.length()) {
+                    val step = rawSteps.getJSONObject(i)
+                    val maneuverObj = step.getJSONObject("maneuver")
+                    val maneuver = TurnManeuver.fromOsrm(
+                        maneuverObj.optString("type"),
+                        maneuverObj.optString("modifier")
                     )
-                )
+                    if (!isFinalLeg && maneuver == TurnManeuver.ARRIVE) continue
+                    val loc = maneuverObj.getJSONArray("location")
+                    val street = step.optString("name").ifBlank { destinationName }
+                    add(
+                        NavStep(
+                            maneuver = maneuver,
+                            distanceMeters = step.optDouble("distance", 0.0),
+                            streetName = street,
+                            endCoord = GeoCoord(latitude = loc.getDouble(1), longitude = loc.getDouble(0))
+                        )
+                    )
+                }
             }
         }
     }
