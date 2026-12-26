@@ -258,6 +258,7 @@ final class NavilParityTests: XCTestCase {
         ))
     }
 
+    @MainActor
     func testTurnProgressAndStreamerPayloadContract() {
         var progress = TurnProgressPolicy()
         XCTAssertEqual(progress.progress(stepKey: "1_TURN_RIGHT_Braga", remainingMeters: 200), 5)
