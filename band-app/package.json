@@ -1,6 +1,6 @@
 {
   "name": "bandnav-band",
-  "version": "0.1.0",
+  "version": "0.9.31",
   "description": "BandNav Xiaomi Vela Quick App for Mi Band 9",
   "scripts": {
     "build": "aiot build",

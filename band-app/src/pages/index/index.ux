@@ -1,6 +1,5 @@
 <template>
   <stack class="root">
-    <!-- Default Standby screen when navigation is not active -->
     <div if="{{isIdle}}" class="idle-wrap">
       <div class="idle-logo-wrap">
         <image class="idle-logo" src="/common/icon.png"></image>
@@ -13,7 +12,7 @@
       </div>
     </div>
 
-    <!-- Portrait 2-segment layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
+    <!-- Vela FW 2.3.98 <stack>: position direct children with margin-left/top and hex colors only -->
     <stack if="{{showPortrait}}" class="portrait-wrap">
       <div class="p-bg-wrap">
         <image if="{{mapSrc}}" class="top-map-portrait" src="{{mapSrc}}"></image>
@@ -22,6 +21,9 @@
         <text class="clock">{{clock}}</text>
       </div>
       <div class="p-bottom-card">
+        <div if="{{showProgress}}" class="progress-track">
+          <div class="progress-fill" style="width:{{progressWidth}}px;background-color:{{progressColor}};"></div>
+        </div>
         <div class="turn-row">
           <image class="arrow-img" src="{{arrowSrc}}"></image>
           <text class="distance">{{distance}}</text>
@@ -31,11 +33,10 @@
           <div class="unit-gap"></div>
           <text class="unit">km/h</text>
         </div>
-        <text class="status">{{status}}</text>
+        <text class="status" style="color:{{statusColor}};">{{status}}</text>
       </div>
     </stack>
 
-    <!-- True Landscape layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
     <stack if="{{showLandscape}}" class="landscape-wrap">
       <div class="l-bg-wrap">
         <image if="{{mapSrc}}" class="top-map-landscape" src="{{mapSrc}}"></image>
@@ -55,6 +56,10 @@
         </div>
       </div>
     </stack>
+
+    <div if="{{isSleeping}}" class="sleep-curtain" onclick="wakePeek">
+      <text class="sleep-hint">Tap to wake</text>
+    </div>
   </stack>
 </template>
 
@@ -138,6 +143,16 @@ export default {
     arrowSrc: ARROWS.STRAIGHT,
     landArrowSrc: LAND_ARROWS.STRAIGHT,
     status: 'Standby',
+    lastNavStatus: 'Live',
+    statusColor: '#5eead4',
+    offRoute: false,
+    showProgress: false,
+    progressWidth: 8,
+    progressColor: '#14b8a6',
+    isSleeping: false,
+    serverSleep: false,
+    peekUntil: 0,
+    appShown: true,
     isIdle: true,
     isPortrait: true,
     isLandscape: false,
@@ -153,6 +168,8 @@ export default {
     clockSprites: toSprites('--:--', 'c', 22, C_H)
   },
   onInit() {
+    this.peekTimer = null
+    this.keepOnState = null
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
     this.purgeMapFiles()
@@ -169,9 +186,20 @@ export default {
       if (!msg) return
 
       if (msg.type === 'idle') {
+        this.clearPeekTimer()
+        this.serverSleep = false
+        this.isSleeping = false
+        if (this.appShown) this.setScreenKeepOn(true)
         this.isIdle = true
         this.showPortrait = false
         this.showLandscape = false
+        this.showProgress = false
+        if (this.offRoute) {
+          this.offRoute = false
+          this.statusColor = '#5eead4'
+          this.progressColor = '#14b8a6'
+        }
+        this.lastNavStatus = 'Live'
         const old = this.mapSrc
         this.mapSrc = ''
         this.rxId = -1
@@ -212,8 +240,37 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
-        if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
-          this.status = 'Live'
+        const nextOffRoute = (msg.offRoute === true)
+        if (this.offRoute !== nextOffRoute) {
+          this.offRoute = nextOffRoute
+          this.statusColor = nextOffRoute ? '#f87171' : '#5eead4'
+          this.progressColor = nextOffRoute ? '#ef4444' : '#14b8a6'
+        }
+        if (typeof msg.progress === 'number' && isFinite(msg.progress) && msg.progress >= 0) {
+          const pct = Math.min(100, Math.max(0, msg.progress))
+          const nextW = Math.max(8, Math.round((152 * pct) / 100))
+          if (!this.showProgress) this.showProgress = true
+          if (this.progressWidth !== nextW) this.progressWidth = nextW
+        } else if (this.showProgress) {
+          this.showProgress = false
+        }
+        const nextStatus = (typeof msg.statusText === 'string' && msg.statusText.length > 0) ? msg.statusText : 'Live'
+        this.lastNavStatus = nextStatus
+        if (this.status !== nextStatus && !this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
+          this.status = nextStatus
+        }
+        // Dropping keepScreenOn with a pure-black overlay lets Vela turn off the AMOLED backlight.
+        if (msg.vibrate || msg.sleep === false) {
+          this.clearPeekTimer()
+          this.serverSleep = false
+          if (this.isSleeping) this.isSleeping = false
+          this.setScreenKeepOn(true)
+        } else if (msg.sleep === true) {
+          this.serverSleep = true
+          if (Date.now() >= this.peekUntil) {
+            if (!this.isSleeping) this.isSleeping = true
+            this.setScreenKeepOn(false)
+          }
         }
         if (msg.vibrate === 'long') {
           vibrator.vibrate({ mode: 'long' })
@@ -232,12 +289,12 @@ export default {
       }
     }
     conn.onopen = () => {
-      if (this.status !== 'Live') {
+      if (this.isIdle) {
         this.status = 'Connected'
       }
     }
     conn.onclose = () => {
-      if (this.status !== 'Live') {
+      if (this.isIdle) {
         this.status = 'Standby'
       }
     }
@@ -260,7 +317,9 @@ export default {
           }
           const prevUri = this.mapSrc
           this.mapSrc = uri
-          this.status = 'Live'
+          if (this.status !== this.lastNavStatus) {
+            this.status = this.lastNavStatus
+          }
           if (prevUri) {
             setTimeout(() => {
               try { file.delete({ uri: prevUri }) } catch (e) {}
@@ -275,14 +334,38 @@ export default {
       this.status = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
     }
   },
-  onShow() {
+  wakePeek() {
+    this.clearPeekTimer()
+    this.isSleeping = false
+    this.peekUntil = Date.now() + 8000
     this.setScreenKeepOn(true)
+    this.peekTimer = setTimeout(() => {
+      this.peekTimer = null
+      this.peekUntil = 0
+      if (this.serverSleep && !this.isIdle) {
+        this.isSleeping = true
+        this.setScreenKeepOn(false)
+      }
+    }, 8000)
+  },
+  clearPeekTimer() {
+    if (this.peekTimer) {
+      clearTimeout(this.peekTimer)
+      this.peekTimer = null
+    }
+    this.peekUntil = 0
+  },
+  onShow() {
+    this.appShown = true
+    this.setScreenKeepOn(!this.isSleeping, true)
   },
   onHide() {
-    this.setScreenKeepOn(false)
+    this.appShown = false
+    this.setScreenKeepOn(false, true)
   },
   onDestroy() {
-    this.setScreenKeepOn(false)
+    this.clearPeekTimer()
+    this.setScreenKeepOn(false, true)
     this.purgeMapFiles()
   },
   purgeMapFiles() {
@@ -304,7 +387,9 @@ export default {
       })
     } catch (e) {}
   },
-  setScreenKeepOn(keepOn) {
+  setScreenKeepOn(keepOn, force) {
+    if (!force && this.keepOnState === keepOn) return
+    this.keepOnState = keepOn
     try {
       brightness.setKeepScreenOn({ keepScreenOn: keepOn })
     } catch (e) {}
@@ -418,11 +503,24 @@ export default {
   background-color: #18181b;
   padding-left: 8px;
   padding-right: 8px;
-  padding-top: 18px;
-  padding-bottom: 22px;
+  padding-top: 14px;
+  padding-bottom: 20px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+}
+.progress-track {
+  width: 152px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: #27272a;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+.progress-fill {
+  height: 4px;
+  border-radius: 2px;
 }
 .turn-row {
   flex-direction: row;
@@ -430,8 +528,8 @@ export default {
   justify-content: center;
 }
 .arrow-img {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   margin-right: 4px;
 }
 .speed-row {
@@ -462,6 +560,23 @@ export default {
 }
 .status {
   color: #5eead4;
+  font-size: 12px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.sleep-curtain {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 490px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.sleep-hint {
+  color: #3f3f46;
   font-size: 12px;
   text-align: center;
 }
