@@ -5,6 +5,8 @@ import Foundation
 final class MiBandNavStreamer {
     private unowned let link: MiBandBLEManager
     private var frameCounter: Int = 1
+    private var lastVector = ""
+    private var lastVectorDate = Date.distantPast
     private var isSendingFrame: Bool = false
 
     init(link: MiBandBLEManager) {
@@ -31,10 +33,16 @@ final class MiBandNavStreamer {
             return
         }
 
+        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
+        // Unchanged HUDs are skipped to spare the band; the periodic resend covers a reopened app.
+        let state = "\(speedKmh)|\(distance)|\(street)|\(maneuver)|\(orientation)"
+        if !vibrate && state == lastVector && Date().timeIntervalSince(lastVectorDate) < 5 { return }
+        lastVector = state
+        lastVectorDate = Date()
+
         let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
         link.sendEncryptedCommand(statusCmd)
 
-        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
         let obj: [String: Any] = [
             "type": "vec",
             "speed": speedKmh,
@@ -51,6 +59,7 @@ final class MiBandNavStreamer {
 
     func sendNavIdle(packageName: String = NavilConstants.bandPackage) {
         link.latestDarkMapImage = nil
+        lastVector = ""
         guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
         guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
@@ -82,7 +91,7 @@ final class MiBandNavStreamer {
         }
 
         sendJson(["type": "jb", "id": id, "n": total])
-        try? await Task.sleep(nanoseconds: 140_000_000)
+        try? await Task.sleep(nanoseconds: 40_000_000)
 
         let chars = Array(b64)
         for i in 0..<total {
@@ -90,13 +99,13 @@ final class MiBandNavStreamer {
             let start = i * chunkSize
             let end = min(start + chunkSize, chars.count)
             sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
-            try? await Task.sleep(nanoseconds: 110_000_000)
+            try? await Task.sleep(nanoseconds: 40_000_000)
             // Sleeping alone lets chunks pile up on a slow link and reach the band in a burst.
             while link.hasPendingWrites && link.isAuthenticated && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000)
             }
         }
-        try? await Task.sleep(nanoseconds: 220_000_000)
+        try? await Task.sleep(nanoseconds: 60_000_000)
         link.appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks, \(String(format: "%.1f", Date().timeIntervalSince(started))) s)")
     }
 }

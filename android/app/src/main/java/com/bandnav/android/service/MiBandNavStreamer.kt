@@ -9,6 +9,8 @@ import org.json.JSONObject
  */
 internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
     private var frameCounter: Int = 1
+    private var lastVector = ""
+    private var lastVectorMs = 0L
 
     fun sendVector(
         keys: MiWearProtocol.SessionKeys,
@@ -24,6 +26,12 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         return try {
+            // Unchanged HUDs are skipped to spare the band; the periodic resend covers a reopened app.
+            val state = "$speedKmh|$distance|$street|$maneuver|$orientation"
+            val now = System.currentTimeMillis()
+            if (!vibrate && state == lastVector && now - lastVectorMs < 5_000L) {
+                return MiBandSppClient.AuthReport(true, "HUD unchanged")
+            }
             markAppConnected(keys, packageName, fingerprint)
 
             val vibrateValue: Any = if (vibrateMode.isNotEmpty()) vibrateMode else false
@@ -39,6 +47,8 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 .toByteArray(Charsets.UTF_8)
 
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
+            lastVector = state
+            lastVectorMs = now
             val msg = "Vector/HUD sent (${payload.size}B, $maneuver, $orientation)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
@@ -56,7 +66,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
     ): MiBandSppClient.AuthReport {
         return try {
             val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-            // Keep chunks 480B (safe under Mi Band 9 MTU) with 90ms pacing for faster sync.
+            // Keep chunks 480B (safe under Mi Band 9 MTU) the band only buffers them, so pacing is short.
             val chunkSize = 480
             val total = (b64.length + chunkSize - 1) / chunkSize
             val id = frameCounter++
@@ -67,7 +77,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
             }
 
             sendJson(JSONObject().put("type", "jb").put("id", id).put("n", total))
-            Thread.sleep(140)
+            Thread.sleep(40)
 
             for (i in 0 until total) {
                 val start = i * chunkSize
@@ -79,10 +89,10 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                         .put("i", i)
                         .put("d", b64.substring(start, end))
                 )
-                Thread.sleep(110)
+                Thread.sleep(40)
             }
             // Let Mi Band 9 finish flushing the final writeArrayBuffer chunk before HUD arrow swaps.
-            Thread.sleep(220)
+            Thread.sleep(60)
 
             val msg = "Frame #$id sent (${jpegBytes.size}B JPEG, $total chunks)"
             onLog(msg)
@@ -99,6 +109,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         return try {
+            lastVector = ""
             val payload = JSONObject().put("type", "idle").toString().toByteArray(Charsets.UTF_8)
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
             onLog("Band set to standby.")
