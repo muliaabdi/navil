@@ -93,7 +93,13 @@ enum MapFrameRenderer {
         } else {
             finalImg = baseImg
         }
-        return finalImg.jpegData(compressionQuality: jpegQuality)
+        var quality = jpegQuality
+        var jpeg = finalImg.jpegData(compressionQuality: quality)
+        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.15 {
+            quality -= 0.07
+            jpeg = finalImg.jpegData(compressionQuality: quality)
+        }
+        return jpeg
     }
 
     /// White arrows that follow the route through the next two turns ahead of the rider.

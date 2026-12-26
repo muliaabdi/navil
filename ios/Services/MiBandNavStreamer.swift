@@ -73,6 +73,7 @@ final class MiBandNavStreamer {
         let chunkSize = 480
         let total = (b64.count + chunkSize - 1) / chunkSize
         let id = frameCounter
+        let started = Date()
         frameCounter += 1
 
         func sendJson(_ obj: [String: Any]) {
@@ -92,6 +93,6 @@ final class MiBandNavStreamer {
             try? await Task.sleep(nanoseconds: 110_000_000)
         }
         try? await Task.sleep(nanoseconds: 220_000_000)
-        link.appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks)")
+        link.appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks, \(String(format: "%.1f", Date().timeIntervalSince(started))) s)")
     }
 }
