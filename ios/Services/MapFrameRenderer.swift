@@ -95,7 +95,7 @@ enum MapFrameRenderer {
         }
         var quality = jpegQuality
         var jpeg = finalImg.jpegData(compressionQuality: quality)
-        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.15 {
+        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.05 {
             quality -= 0.07
             jpeg = finalImg.jpegData(compressionQuality: quality)
         }

@@ -91,6 +91,10 @@ final class MiBandNavStreamer {
             let end = min(start + chunkSize, chars.count)
             sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
             try? await Task.sleep(nanoseconds: 110_000_000)
+            // Sleeping alone lets chunks pile up on a slow link and reach the band in a burst.
+            while link.hasPendingWrites && link.isAuthenticated && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
         }
         try? await Task.sleep(nanoseconds: 220_000_000)
         link.appendLog("Frame #\(id) sent (\(jpegData.count)B JPEG, \(total) chunks, \(String(format: "%.1f", Date().timeIntervalSince(started))) s)")

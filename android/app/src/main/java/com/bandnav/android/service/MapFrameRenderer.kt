@@ -1,5 +1,6 @@
 package com.bandnav.android.service
 
+import com.bandnav.android.BandConstants
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -170,7 +171,13 @@ object MapFrameRenderer {
         }
 
         val out = ByteArrayOutputStream()
-        finalBmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(28, 80), out)
+        var quality = jpegQuality.coerceIn(28, 80)
+        finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        while (out.size() > BandConstants.MAP_MAX_BYTES && quality > 5) {
+            quality -= 5
+            out.reset()
+            finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        }
         return RenderedFrame(bitmap = finalBmp, jpegBytes = out.toByteArray())
     }
 

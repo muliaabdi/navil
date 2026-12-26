@@ -209,7 +209,7 @@ class BandNavApplication : Application() {
 
     /**
      * Uploads the zoomed dark-mode segment map synchronously (after the matching HUD packet)
-     * on start, maneuver change, heading turn >= 15 deg, move >= 10 m, orientation change, or every 12 s.
+     * on start, maneuver change, heading turn >= 15 deg, move >= 25 m, orientation change, or every 12 s.
      */
     private suspend fun sendDarkMapIfNeeded(
         center: GeoCoord?,
