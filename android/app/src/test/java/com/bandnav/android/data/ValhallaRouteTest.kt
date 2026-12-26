@@ -1,5 +1,6 @@
 package com.bandnav.android.data
 
+import kotlinx.coroutines.runBlocking
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.TurnManeuver
@@ -222,7 +223,7 @@ class ValhallaRouteTest {
             destination = dest,
             destinationName = "Monas",
             mode = TravelMode.CAR,
-            avoidTolls = true,
+            avoidTolls = false,
             viaPoints = listOf(via)
         )
         assertEquals(1, fallbackUrls.size)
@@ -268,4 +269,29 @@ class ValhallaRouteTest {
         }
         return sb.toString()
     }
+
+    @Test
+    fun bikeAndHikeUseTheirOwnCostingAndAskForAnAlternate() {
+        val from = GeoCoord(-6.2, 106.8)
+        val to = GeoCoord(-6.3, 106.9)
+        val bike = JSONObject(ValhallaRoute.buildRequestJson(from, to, TravelMode.BIKE))
+        assertEquals("bicycle", bike.getString("costing"))
+        assertEquals(1, bike.getInt("alternates"))
+        assertEquals("id-ID", bike.getJSONObject("directions_options").getString("language"))
+        val hike = JSONObject(ValhallaRoute.buildRequestJson(from, to, TravelMode.HIKE))
+        assertEquals("pedestrian", hike.getString("costing"))
+        assertEquals(1.0, hike.getJSONObject("costing_options").getJSONObject("pedestrian").getDouble("use_tracks"), 0.0)
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun tollFreeCarRouteDoesNotFallBackToOsrm() {
+        val service = RoutingService(
+            httpPost = { _, _ -> throw java.io.IOException("down") },
+            httpGet = { error("OSRM must not be called") }
+        )
+        runBlocking {
+            service.calculateRoute(GeoCoord(-6.2, 106.8), GeoCoord(-6.3, 106.9), "x", TravelMode.CAR, avoidTolls = true)
+        }
+    }
 }
+

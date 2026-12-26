@@ -53,6 +53,7 @@ class NavigationRepository(
     }
     private var activeDestination: PlaceResult? = null
     private var rerouteJob: Job? = null
+    private var prefetchJob: Job? = null
     // Bumped on every new route request and on stop, so a slow response cannot overwrite a newer one.
     private var routeRequestId = 0
     private var stepIndex = 0
@@ -128,7 +129,7 @@ class NavigationRepository(
     private fun onCompassHeading(azimuthDeg: Float) {
         compassAzimuth = azimuthDeg
         if (_isSimulating.value || preferences.northUpLocked) return
-        if (currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode == TravelMode.WALK) {
+        if (currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode.isOnFoot) {
             _state.update { it.copy(headingDegrees = azimuthDeg) }
         }
     }
@@ -170,12 +171,64 @@ class NavigationRepository(
     suspend fun setTravelMode(mode: TravelMode) {
         if (mode == preferences.travelMode) return
         preferences.travelMode = mode
+        recalculateActiveRoute()
+    }
+
+    val avoidTolls: Boolean get() = preferences.avoidTolls
+
+    suspend fun setAvoidTolls(avoid: Boolean) {
+        if (avoid == preferences.avoidTolls) return
+        preferences.avoidTolls = avoid
+        if (preferences.travelMode == TravelMode.CAR) recalculateActiveRoute()
+    }
+
+    private suspend fun recalculateActiveRoute() {
         val destination = activeDestination ?: return
         if (!_state.value.isNavigating) return
         stopSimulation()
         rerouteJob?.cancel()
         startRouteTo(destination)
     }
+
+    /** Swaps the active route with the next alternative the router offered. */
+    fun useAlternativeRoute() {
+        val current = _state.value.activeRoute ?: return
+        val next = current.alternatives.firstOrNull() ?: return
+        val origin = _state.value.location ?: return
+        stopSimulation()
+        offRouteTracker.resetAll()
+        applyRoute(next.copy(alternatives = current.alternatives.drop(1) + current.copy(alternatives = emptyList())), origin)
+    }
+
+    private fun applyRoute(route: RouteData, position: GeoCoord) {
+        turnProgressPolicy.reset()
+        stepIndex = if (route.steps.size > 1) 1 else 0
+        val step = resolveCurrentStep(route, position)
+        val proj = RouteProgressProjector.project(route, position)
+        _state.update {
+            it.copy(
+                activeRoute = route,
+                isNavigating = true,
+                isRerouting = false,
+                errorMessage = null,
+                currentStep = step,
+                headingDegrees = resolveEffectiveHeading(position, route, proj.segmentBearingDegrees),
+                remainingDistanceMeters = proj.remainingDistanceMeters,
+                etaSeconds = proj.etaSeconds,
+                turnProgress = computeTurnProgress(step),
+                isOffRoute = false,
+                offRouteMeters = 0,
+                northUpLocked = preferences.northUpLocked
+            )
+        }
+        prefetchJob?.cancel()
+        prefetchJob = repoScope.launch { TileRepository.prefetchRouteCorridor(route.geometry) }
+    }
+
+    private suspend fun requestRoute(origin: GeoCoord, destination: PlaceResult): RouteData =
+        routingService.calculateRoute(
+            origin, destination.coord, destination.name, preferences.travelMode, preferences.avoidTolls
+        )
 
     suspend fun startRouteTo(place: PlaceResult) {
         val origin = _state.value.location
@@ -186,30 +239,12 @@ class NavigationRepository(
         _state.update { it.copy(searchResults = emptyList(), errorMessage = null, isRerouting = false) }
         val requestId = ++routeRequestId
         runCatching {
-            routingService.calculateRoute(origin, place.coord, place.name, preferences.travelMode)
+            requestRoute(origin, place)
         }.onSuccess { route ->
             if (requestId != routeRequestId) return@onSuccess
             activeDestination = place
             offRouteTracker.resetAll()
-            turnProgressPolicy.reset()
-            stepIndex = if (route.steps.size > 1) 1 else 0
-            val step = resolveCurrentStep(route, origin)
-            val proj = RouteProgressProjector.project(route, origin)
-            _state.update {
-                it.copy(
-                    activeRoute = route,
-                    isNavigating = true,
-                    isRerouting = false,
-                    currentStep = step,
-                    headingDegrees = resolveEffectiveHeading(origin, route, proj.segmentBearingDegrees),
-                    remainingDistanceMeters = proj.remainingDistanceMeters,
-                    etaSeconds = proj.etaSeconds,
-                    turnProgress = computeTurnProgress(step),
-                    isOffRoute = false,
-                    offRouteMeters = 0,
-                    northUpLocked = preferences.northUpLocked
-                )
-            }
+            applyRoute(route, origin)
         }.onFailure { err ->
             if (requestId != routeRequestId) return@onFailure
             _state.update { it.copy(errorMessage = "Route calculation failed: ${err.message}") }
@@ -221,6 +256,8 @@ class NavigationRepository(
         stopSimulation()
         rerouteJob?.cancel()
         rerouteJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
         activeDestination = null
         offRouteTracker.resetAll()
         turnProgressPolicy.reset()
@@ -285,7 +322,7 @@ class NavigationRepository(
                     val fromCoord = route.geometry[stepIdx]
                     val toCoord = step.endCoord
                     val segBearing = if (distanceMeters(fromCoord, toCoord) > 1.0) {
-                        bearingDegrees(fromCoord, toCoord)
+                        geoBearingDegrees(fromCoord, toCoord)
                     } else {
                         _state.value.headingDegrees
                     }
@@ -340,7 +377,7 @@ class NavigationRepository(
                             from.latitude + (to.latitude - from.latitude) * fraction,
                             from.longitude + (to.longitude - from.longitude) * fraction
                         ),
-                        bearingDegrees(from, to),
+                        geoBearingDegrees(from, to),
                         SIMULATION_SPEED_KMH
                     )
                     delay(SIMULATION_TICK_MS)
@@ -405,16 +442,6 @@ class NavigationRepository(
             totalDistanceMeters = 915.0,
             totalDurationSeconds = 120.0
         )
-    }
-
-    private fun bearingDegrees(from: GeoCoord, to: GeoCoord): Float {
-        val lat1 = Math.toRadians(from.latitude)
-        val lat2 = Math.toRadians(to.latitude)
-        val dLon = Math.toRadians(to.longitude - from.longitude)
-        val y = kotlin.math.sin(dLon) * kotlin.math.cos(lat2)
-        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) -
-            kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
-        return ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
     }
 
     fun clearError() {
@@ -498,32 +525,14 @@ class NavigationRepository(
         onLog("Off-route detected (>45 m). Rerouting to ${destination.name}...")
         rerouteJob = repoScope.launch {
             runCatching {
-                routingService.calculateRoute(origin, destination.coord, destination.name, preferences.travelMode)
+                requestRoute(origin, destination)
             }.onSuccess { newRoute ->
                 if (!_state.value.isNavigating || activeDestination != destination) {
                     _state.update { it.copy(isRerouting = false) }
                     return@onSuccess
                 }
-                val latestLoc = _state.value.location ?: origin
-                stepIndex = if (newRoute.steps.size > 1) 1 else 0
                 offRouteTracker.reset()
-                turnProgressPolicy.reset()
-                val step = resolveCurrentStep(newRoute, latestLoc)
-                val proj = RouteProgressProjector.project(newRoute, latestLoc)
-                _state.update {
-                    it.copy(
-                        activeRoute = newRoute,
-                        currentStep = step,
-                        headingDegrees = resolveEffectiveHeading(latestLoc, newRoute, proj.segmentBearingDegrees),
-                        remainingDistanceMeters = proj.remainingDistanceMeters,
-                        etaSeconds = proj.etaSeconds,
-                        turnProgress = computeTurnProgress(step),
-                        isOffRoute = false,
-                        offRouteMeters = 0,
-                        isRerouting = false,
-                        errorMessage = null
-                    )
-                }
+                applyRoute(newRoute, _state.value.location ?: origin)
                 onLog("Rerouted (${formatDistance(newRoute.totalDistanceMeters)} remaining).")
             }.onFailure { err ->
                 // Keep existing activeRoute alive when offline so navigation does not blank out.
@@ -540,7 +549,7 @@ class NavigationRepository(
     ): Float {
         if (preferences.northUpLocked) return 0f
         val compass = compassAzimuth ?: compassTracker.latestAzimuthDegrees
-        if ((currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode == TravelMode.WALK) && compass != null) {
+        if ((currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode.isOnFoot) && compass != null) {
             return compass
         }
         lastGpsBearing?.let { return it }

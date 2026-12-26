@@ -265,8 +265,11 @@ final class NavilParityTests: XCTestCase {
         XCTAssertEqual(progress.progress(stepKey: "1_TURN_RIGHT_Braga", remainingMeters: 0), 100)
 
         XCTAssertEqual(
-            HudFormatter.formatStatus(etaSeconds: 840, remainingMeters: 4200, isOffRoute: false, offRouteMeters: 0),
-            "14m · 4.2 km"
+            HudFormatter.formatStatus(
+                etaSeconds: 840, remainingMeters: 4200, isOffRoute: false, offRouteMeters: 0,
+                now: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: 0)!
+            ),
+            "00:14 · 4.2 km"
         )
         XCTAssertEqual(
             HudFormatter.formatStatus(etaSeconds: 840, remainingMeters: 4200, isOffRoute: true, offRouteMeters: 62),

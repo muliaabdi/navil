@@ -22,12 +22,13 @@ import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
 import com.bandnav.android.model.TravelMode
 import com.bandnav.android.model.TurnManeuver
+import com.bandnav.android.model.formatDistanceMeters
 import com.bandnav.android.model.formatHudStatus
 import com.bandnav.android.service.BandPreferences
 import com.bandnav.android.service.CompassMath
-import com.bandnav.android.service.GoogleTileSources
 import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.RenderedFrame
+import com.bandnav.android.service.SharedTileModuleProvider
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,10 +64,7 @@ class NavigationFragment : Fragment() {
     }
 
     private fun setupMap() {
-        binding.mapView.setTileSource(
-            if (app.preferences.darkMode) GoogleTileSources.NIGHT else GoogleTileSources.DAY
-        )
-        binding.mapView.overlayManager.tilesOverlay.setColorFilter(null)
+        SharedTileModuleProvider.attachTo(binding.mapView, app.preferences.darkMode)
         binding.mapView.setMultiTouchControls(true)
         binding.mapView.controller.setZoom(16.0)
         // Default center (Indonesia) until GPS fix arrives
@@ -98,6 +96,13 @@ class NavigationFragment : Fragment() {
             val locked = !app.navigationRepository.state.value.northUpLocked
             app.navigationRepository.setNorthUpLocked(locked)
         }
+        renderTollPill()
+        binding.tollPill.setOnClickListener {
+            val avoid = !app.navigationRepository.avoidTolls
+            app.appScope.launch { app.navigationRepository.setAvoidTolls(avoid) }
+            renderTollPill(avoid)
+        }
+        binding.altRouteButton.setOnClickListener { app.navigationRepository.useAlternativeRoute() }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.simulateButton.setOnClickListener {
             val navRepo = app.navigationRepository
@@ -141,6 +146,8 @@ class NavigationFragment : Fragment() {
     private fun modeButtons() = listOf(
         TravelMode.MOTOR to binding.modeMotorPill,
         TravelMode.CAR to binding.modeCarPill,
+        TravelMode.BIKE to binding.modeBikePill,
+        TravelMode.HIKE to binding.modeHikePill,
         TravelMode.WALK to binding.modeWalkPill
     )
 
@@ -154,6 +161,11 @@ class NavigationFragment : Fragment() {
         modeButtons().forEach { (mode, button) ->
             button.isSelected = mode == selected
         }
+        binding.tollPill.visibility = if (selected == TravelMode.CAR) View.VISIBLE else View.GONE
+    }
+
+    private fun renderTollPill(avoid: Boolean = app.navigationRepository.avoidTolls) {
+        binding.tollPill.setText(if (avoid) R.string.tolls_avoided else R.string.tolls_allowed)
     }
 
     private fun runSearch() {
@@ -251,6 +263,17 @@ class NavigationFragment : Fragment() {
         val routeDest = state.activeRoute?.destinationName
         if (!routeDest.isNullOrBlank() && binding.searchInput.text.isNullOrBlank()) {
             binding.searchInput.setText(routeDest)
+        }
+
+        val alternative = state.activeRoute?.alternatives?.firstOrNull()
+        binding.altRouteButton.visibility =
+            if (alternative != null && state.isNavigating) View.VISIBLE else View.GONE
+        alternative?.let {
+            binding.altRouteButton.text = getString(
+                R.string.alt_route,
+                (it.totalDurationSeconds / 60).toInt(),
+                formatDistanceMeters(it.totalDistanceMeters)
+            )
         }
 
         val step = state.currentStep

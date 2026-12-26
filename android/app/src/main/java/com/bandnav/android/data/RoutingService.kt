@@ -34,16 +34,12 @@ class RoutingService(
             viaPoints = viaPoints
         )
 
-        // Never fall back to car OSRM for motorcycles, which would silently route onto tollways.
-        if (mode == TravelMode.MOTOR) {
-            val response = httpPost(ValhallaRoute.ENDPOINT, valhallaRequest)
-            return@withContext ValhallaRoute.parse(response, destinationName)
-        }
-
-        val valhallaResult = runCatching {
+        val valhalla = runCatching {
             ValhallaRoute.parse(httpPost(ValhallaRoute.ENDPOINT, valhallaRequest), destinationName)
-        }.getOrNull()
-        if (valhallaResult != null) return@withContext valhallaResult
+        }
+        // OSRM cannot exclude tolls and has no two-wheeler or hiking profile, so only these may fall back.
+        val canFallBack = mode == TravelMode.WALK || (mode == TravelMode.CAR && !avoidTolls)
+        if (valhalla.isSuccess || !canFallBack) return@withContext valhalla.getOrThrow()
 
         calculateOsrmFallback(origin, destination, destinationName, mode, viaPoints)
     }

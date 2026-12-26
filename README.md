@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Mi%20Band%209-Vela%20RPK%20v0.9.30-0F766E?style=flat-square" alt="Vela RPK v0.9.30" />
+    <img src="https://img.shields.io/badge/Mi%20Band%209-Vela%20RPK%20v0.9.31-0F766E?style=flat-square" alt="Vela RPK v0.9.31" />
     <img src="https://img.shields.io/badge/Android-Kotlin%20%7C%20SPP%20ch.5-18181B?style=flat-square" alt="Android Kotlin SPP" />
     <img src="https://img.shields.io/badge/iOS%2018-SwiftUI%20%7C%20BLE%20V2-18181B?style=flat-square" alt="iOS 18 SwiftUI BLE V2" />
     <img src="https://img.shields.io/badge/License-MIT-71717A?style=flat-square" alt="MIT License" />
@@ -43,21 +43,21 @@
 
 ## Arsitektur
 
-Navil terdiri dari Quick App Xiaomi Vela di Mi Band 9 dan aplikasi pendamping di HP (Android & iOS). Cari lokasi, hitung rute, dan render peta semuanya pakai layanan publik gratis tanpa API key (Nominatim, OSRM, OpenStreetMap, plus fallback ArcGIS).
+Navil terdiri dari Quick App Xiaomi Vela di Mi Band 9 dan aplikasi pendamping di HP (Android & iOS). Cari lokasi, hitung rute, dan render peta semuanya pakai layanan publik gratis tanpa API key (Photon, Nominatim, Valhalla, OSRM, serta tile OpenStreetMap, Carto, dan ArcGIS).
 
 ```mermaid
 flowchart LR
   A["Android (Kotlin)"] -- "SPP RFCOMM ch.5" --> C["Xiaomi Smart Band 9<br/>Navil RPK 192x490"]
   B["iOS 18 (SwiftUI)"] -- "BLE V2 (005E / 005F)" --> C
-  D["Nominatim · OSRM · OSM Tiles"] --> A
+  D["Photon · Valhalla · OSRM · OSM/Carto Tiles"] --> A
   D --> B
 ```
 
 | Komponen | Direktori | Transport | Versi / Build |
 | :--- | :--- | :--- | :--- |
 | Android app | `android/` | Classic BT SPP (channel 5) | `gradle assembleDebug` |
-| iOS 18 app | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.9.30-unsigned.ipa` (GitHub Actions) |
-| Vela Quick App | `band-app/` | `system.interconnect` | `v0.9.30` (`aiot build`, sudah dibundle di app) |
+| iOS 18 app | `ios/`, `project.yml` | BLE V2 (`005E` / `005F`) | `Navil-0.9.31-unsigned.ipa` (GitHub Actions) |
+| Vela Quick App | `band-app/` | `system.interconnect` | `v0.9.31` (`aiot build`, sudah dibundle di app) |
 
 ## Fitur
 
@@ -66,7 +66,12 @@ flowchart LR
 - **Getar 2 tahap sebelum belok:** band getar pendek waktu jarak `<= 50 m`, lalu getar panjang waktu `<= 25 m` (sekali di tiap belokan).
 - **Google Maps Mode:** di Android, Navil bisa langsung ambil arah belokan dan jarak dari notifikasi Google Maps yang sedang aktif. Di iOS, tinggal paste link atau koordinat Google Maps untuk dihitung lewat MapKit.
 - **Simulasi rute & jalan di background:** ada tombol **Simulate** buat tes semua arah panah, peta, dan getaran tanpa harus jalan keluar, plus foreground service di Android supaya update tetap jalan waktu layar HP mati.
-- **Rute Bike & Car tanpa API key:** cari tempat lewat Nominatim dan hitung rute lewat OSRM, dengan layar band otomatis tetap menyala selama Navil dibuka.
+- **5 mode rute tanpa API key:** Motor (tanpa tol), Car (opsi hindari tol), Cycle, Hike, dan Walk lewat Valhalla, plus satu rute alternatif. OSRM hanya jadi cadangan untuk Walk dan Car yang mengizinkan tol.
+- **Pencarian saat mengetik:** Photon dengan bias lokasi, cadangan Nominatim (Indonesia dulu, lalu global).
+- **Peta offline (Android):** satu cache tile di disk (maks. 200 MB) dipakai peta HP dan peta band. Koridor rute diunduh duluan supaya peta band tetap jalan waktu sinyal hilang.
+- **Layar band hemat baterai:** waktu belokan masih lebih dari 120 m, layar band digelapkan dan peta tidak dikirim. Bangun lagi menjelang belokan atau saat keluar rute.
+- **HUD tambahan:** jam tiba dan sisa jarak, banner keluar rute, dan progress bar menuju belokan.
+- **Kompas saat berhenti:** arah peta mengikuti magnetometer waktu pelan atau jalan kaki, dengan opsi North-up.
 
 ## Cara Pakai di Android
 
@@ -99,7 +104,7 @@ Setup ini cukup sekali. Waktu app dibuka lagi, Navil otomatis konek ulang pakai 
 
 ### 4. Install Quick App (`.rpk`) ke band
 
-File `navil.rpk` (`v0.9.30`) sudah langsung ikut di dalam aplikasi. Di tab **Band**, cukup tap **Install / Update RPK** dan tunggu proses upload chunk selesai.
+File `navil.rpk` (`v0.9.31`) sudah langsung ikut di dalam aplikasi. Di tab **Band**, cukup tap **Install / Update RPK** dan tunggu proses upload chunk selesai.
 
 Kalau mau build ulang `.rpk` sendiri dari source:
 
@@ -108,13 +113,13 @@ cd band-app
 ./node_modules/.bin/aiot build
 ```
 
-Hasilnya ada di `band-app/dist/com.bandnav.band.debug.0.9.30.rpk`. Copy ke `android/app/src/main/assets/navil.rpk` dan `ios/Resources/navil.rpk` sebelum build ulang app.
+Hasilnya ada di `band-app/dist/com.bandnav.band.debug.0.9.31.rpk`. Copy ke `android/app/src/main/assets/navil.rpk` dan `ios/Resources/navil.rpk` sebelum build ulang app.
 
 ### 5. Mulai navigasi
 
-1. Buka app **Navil** di Mi Band 9 (layar band otomatis tetap nyala selama dibuka).
+1. Buka app **Navil** di Mi Band 9 (layar menyala selama navigasi, kecuali saat auto screen-off aktif di jalan lurus panjang).
 2. Kalau mau pakai rute langsung dari Google Maps, aktifkan toggle **Google Maps Mode** di tab **Band** (izinkan Notification Access sekali), lalu mulai navigasi seperti biasa di Google Maps.
-3. Kalau mau pakai peta bawaan Navil, buka tab **Navigate**, pilih **Bike** atau **Car**, cari tujuan di kolom **B**, lalu mulai jalan (atau tap **Simulate** buat tes).
+3. Kalau mau pakai peta bawaan Navil, buka tab **Navigate**, pilih mode (**Motor**, **Car**, **Cycle**, **Hike**, atau **Walk**), cari tujuan di kolom **B**, lalu mulai jalan (atau tap **Simulate** buat tes).
 4. Tap **Stop** kalau sudah selesai supaya tampilan band balik ke layar **Standby**.
 
 ## Troubleshooting
@@ -133,9 +138,9 @@ Hasilnya ada di `band-app/dist/com.bandnav.band.debug.0.9.30.rpk`. Copy ke `andr
 | `android/.../service/MiBandSppClient.kt` | Koneksi RFCOMM channel 5, handshake auth 3 tahap, plus delegasi installer `.rpk` dan streamer HUD/peta |
 | `android/.../service/GoogleMapsNotificationListener.kt` | Pembaca arah belokan & jarak langsung dari notifikasi navigasi Google Maps |
 | `android/.../service/MapFrameRenderer.kt` | Renderer dark map heading-up untuk segmen atas Mi Band 9 |
-| `android/.../data/` | Klien pencarian tempat (Nominatim) dan routing (OSRM) tanpa API key |
+| `android/.../data/` | Klien pencarian tempat (Photon, Nominatim) dan routing (Valhalla, OSRM) tanpa API key |
 | `android/.../ui/` | UI Android (`BandHomeFragment`, `NavigationFragment`, `BandSetupFragment`, `MainActivity`) |
-| `band-app/` | Xiaomi Vela Quick App (`v0.9.30`, package `com.bandnav.band`, panah & sprite landscape di `src/common/`) |
+| `band-app/` | Xiaomi Vela Quick App (`v0.9.31`, package `com.bandnav.band`, panah & sprite landscape di `src/common/`) |
 | `ios/` dan `project.yml` | Aplikasi iOS 18 (SwiftUI, XcodeGen, BLE V2 `005E` / `005F`, installer RPK via Mass channel) |
 | `.github/workflows/build-ios.yml` | Workflow GitHub Actions buat build unsigned `.ipa` (manual atau via tag `v*`) |
 

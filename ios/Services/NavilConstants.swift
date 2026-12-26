@@ -7,7 +7,7 @@ enum NavilConstants {
     static let rpkResourceName = "navil"
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
-    static let httpUserAgent = "Navil-iOS/0.9.31 (+https://github.com/bandnav)"
+    static let httpUserAgent = "Navil-iOS/0.9.31 (com.bandnav)"
 
     static let vibrateShortMeters = 50.0
     static let vibrateLongMeters = 30.0

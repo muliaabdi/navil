@@ -6,13 +6,15 @@ import org.osmdroid.tileprovider.modules.CantContinueException
 import org.osmdroid.tileprovider.modules.MapTileModuleProviderBase
 import org.osmdroid.tileprovider.tilesource.BitmapTileSourceBase
 import org.osmdroid.tileprovider.tilesource.ITileSource
+import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.tileprovider.util.SimpleRegisterReceiver
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.CopyrightOverlay
 import java.io.ByteArrayInputStream
 
 class SharedTileModuleProvider(
-    initialTileSource: ITileSource = GoogleTileSources.DAY
+    initialTileSource: ITileSource = SOURCE
 ) : MapTileModuleProviderBase(4, 32) {
 
     @Volatile
@@ -59,41 +61,23 @@ class SharedTileModuleProvider(
     }
 
     companion object {
-        @JvmStatic
+        /** Zoom range and attribution only; tile URLs come from [TileRepository]. */
+        private val SOURCE = XYTileSource(
+            "NavilShared", 0, 20, 256, ".png", arrayOf(""),
+            "© OpenStreetMap contributors, © CARTO"
+        )
+
         fun attachTo(mapView: MapView, darkMode: Boolean) {
-            val appContext = mapView.context.applicationContext
-            TileRepository.init(appContext)
-
-            val existing = mapView.tileProvider
-            val alreadyAttached = existing is MapTileProviderArray &&
-                existing.tileSource == GoogleTileSources.DAY &&
-                existing.hasSharedProvider()
-
-            if (!alreadyAttached) {
-                val source = GoogleTileSources.DAY
-                val module = SharedTileModuleProvider(source)
-                mapView.tileProvider = InspectableArray(
-                    source,
-                    SimpleRegisterReceiver(appContext),
-                    arrayOf(module)
-                )
-            }
-
+            val context = mapView.context.applicationContext
+            mapView.tileProvider = MapTileProviderArray(
+                SOURCE,
+                SimpleRegisterReceiver(context),
+                arrayOf<MapTileModuleProviderBase>(SharedTileModuleProvider())
+            )
             mapView.overlayManager.tilesOverlay.setColorFilter(
                 if (darkMode) TileRepository.createDarkColorFilter() else null
             )
-            mapView.invalidate()
+            mapView.overlays.add(CopyrightOverlay(mapView.context))
         }
-
-        private class InspectableArray(
-            source: ITileSource,
-            receiver: SimpleRegisterReceiver,
-            providers: Array<MapTileModuleProviderBase>
-        ) : MapTileProviderArray(source, receiver, providers) {
-            fun containsShared(): Boolean = mTileProviderList.any { it is SharedTileModuleProvider }
-        }
-
-        private fun MapTileProviderArray.hasSharedProvider(): Boolean =
-            this is InspectableArray && containsShared()
     }
 }

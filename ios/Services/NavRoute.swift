@@ -16,6 +16,7 @@ final class NavRoute {
     let steps: [NavRouteStep]
     let totalDistanceMeters: CLLocationDistance
     let totalDurationSeconds: TimeInterval
+    var alternatives: [NavRoute] = []
 
     fileprivate lazy var points: [MKMapPoint] = Array(
         UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
@@ -86,6 +87,8 @@ final class NavRoute {
         switch mode {
         case .motor: nominalSpeedMs = 9.7
         case .car: nominalSpeedMs = 11.1
+        case .bike: nominalSpeedMs = 4.2
+        case .hike: nominalSpeedMs = 1.2
         case .walk: nominalSpeedMs = 1.4
         }
         return clamped / nominalSpeedMs
@@ -136,11 +139,15 @@ extension NavRoute {
     }
 }
 
-/// Primary Valhalla POST router supporting `motor_scooter` (no tolls), `auto` (`avoidTolls`), and `pedestrian`.
+/// Primary Valhalla POST router supporting `motor_scooter` (no tolls), `auto` (`avoidTolls`), `bicycle`, and `pedestrian`.
 enum ValhallaRouter {
     static let endpoint = URL(string: "https://valhalla1.openstreetmap.de/route")!
 
-    private struct Response: Decodable { let trip: Trip }
+    private struct Response: Decodable {
+        let trip: Trip
+        let alternates: [Alternate]?
+    }
+    private struct Alternate: Decodable { let trip: Trip }
     private struct Trip: Decodable {
         let legs: [Leg]
         let summary: Summary?
@@ -217,13 +224,20 @@ enum ValhallaRouter {
                 "use_ferry": 0.0
             ]
             costingOptions = ["pedestrian": pedOpts]
+        case .bike:
+            costing = "bicycle"
+            costingOptions = ["bicycle": ["use_roads": 0.3]]
+        case .hike:
+            costing = "pedestrian"
+            costingOptions = ["pedestrian": ["use_tracks": 1.0]]
         }
 
         return [
             "locations": locations,
             "costing": costing,
             "costing_options": costingOptions,
-            "directions_options": ["units": "kilometers"]
+            "directions_options": ["units": "kilometers", "language": "id-ID"],
+            "alternates": 1
         ]
     }
 
@@ -245,7 +259,15 @@ enum ValhallaRouter {
     }
 
     static func parseResponse(_ data: Data, destinationName: String) throws -> NavRoute {
-        let trip = try JSONDecoder().decode(Response.self, from: data).trip
+        let response = try JSONDecoder().decode(Response.self, from: data)
+        let primary = try route(from: response.trip, destinationName: destinationName)
+        primary.alternatives = (response.alternates ?? []).compactMap {
+            try? self.route(from: $0.trip, destinationName: destinationName)
+        }
+        return primary
+    }
+
+    private static func route(from trip: Trip, destinationName: String) throws -> NavRoute {
         guard !trip.legs.isEmpty else {
             throw URLError(.cannotParseResponse)
         }

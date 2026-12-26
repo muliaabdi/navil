@@ -46,8 +46,8 @@ enum NavRouter {
                 viaPoints: viaPoints
             )
         } catch {
-            // Motorcycles must never silently fall back to a car profile that allows toll highways.
-            if mode == .motor {
+            // OSRM cannot exclude tolls and has no scooter, cycle or hiking profile.
+            guard mode == .walk || (mode == .car && !avoidTolls) else {
                 throw error
             }
             return try await OsrmRouter.route(
@@ -99,7 +99,7 @@ enum OsrmRouter {
                 "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
                 "https://router.project-osrm.org/route/v1/driving/"
             ]
-        case .motor:
+        case .motor, .bike, .hike:
             throw URLError(.unsupportedURL)
         }
 

@@ -64,7 +64,8 @@ data class RouteData(
     val geometry: List<GeoCoord>,
     val steps: List<NavStep>,
     val totalDistanceMeters: Double,
-    val totalDurationSeconds: Double
+    val totalDurationSeconds: Double,
+    val alternatives: List<RouteData> = emptyList()
 )
 
 data class NavUiState(
@@ -127,7 +128,9 @@ fun formatHudStatus(
     etaSeconds: Double,
     remainingMeters: Double,
     isOffRoute: Boolean,
-    offRouteMeters: Int
+    offRouteMeters: Int,
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()
 ): String {
     if (isOffRoute) {
         val dist = if (offRouteMeters >= 1000) {
@@ -138,11 +141,8 @@ fun formatHudStatus(
         return "Off route · $dist"
     }
     if (remainingMeters <= 0.0 && etaSeconds <= 0.0) return ""
-    val totalMinutes = (etaSeconds.coerceAtLeast(0.0) / 60.0).roundToInt()
-    val etaLabel = if (totalMinutes >= 60) {
-        String.format(java.util.Locale.US, "%dh %02dm", totalMinutes / 60, totalMinutes % 60)
-    } else {
-        "${totalMinutes}m"
-    }
-    return "$etaLabel · ${formatDistanceMeters(remainingMeters.coerceAtLeast(0.0))}"
+    val arrival = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        .apply { this.timeZone = timeZone }
+        .format(java.util.Date(nowMillis + (etaSeconds.coerceAtLeast(0.0) * 1000).toLong()))
+    return "$arrival · ${formatDistanceMeters(remainingMeters.coerceAtLeast(0.0))}"
 }

@@ -94,9 +94,11 @@ class ScreenSleepAndCompassTest {
     }
 
     @Test
-    fun formatHudStatusFormatsMinutesHoursAndOffRoute() {
-        assertEquals("14m · 4.2 km", formatHudStatus(etaSeconds = 14 * 60.0, remainingMeters = 4_200.0, isOffRoute = false, offRouteMeters = 0))
-        assertEquals("1h 05m · 32.0 km", formatHudStatus(etaSeconds = 65 * 60.0, remainingMeters = 32_000.0, isOffRoute = false, offRouteMeters = 0))
+    fun formatHudStatusShowsArrivalTimeOrOffRoute() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val at1421 = (14 * 60 + 21) * 60_000L
+        assertEquals("14:35 · 4.2 km", formatHudStatus(etaSeconds = 14 * 60.0, remainingMeters = 4_200.0, isOffRoute = false, offRouteMeters = 0, nowMillis = at1421, timeZone = utc))
+        assertEquals("15:26 · 32.0 km", formatHudStatus(etaSeconds = 65 * 60.0, remainingMeters = 32_000.0, isOffRoute = false, offRouteMeters = 0, nowMillis = at1421, timeZone = utc))
         assertEquals("Off route · 60 m", formatHudStatus(etaSeconds = 300.0, remainingMeters = 900.0, isOffRoute = true, offRouteMeters = 60))
         assertEquals("", formatHudStatus(etaSeconds = 0.0, remainingMeters = 0.0, isOffRoute = false, offRouteMeters = 0))
     }

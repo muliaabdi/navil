@@ -59,13 +59,24 @@ internal object ValhallaRoute {
                     .put("walking_speed", 5.1)
                     .put("use_ferry", 0.0)
             )
+            TravelMode.BIKE -> Triple(
+                "bicycle",
+                "bicycle",
+                JSONObject().put("use_roads", 0.3)
+            )
+            TravelMode.HIKE -> Triple(
+                "pedestrian",
+                "pedestrian",
+                JSONObject().put("use_tracks", 1.0)
+            )
         }
 
         return JSONObject()
             .put("locations", locations)
             .put("costing", costing)
             .put("costing_options", JSONObject().put(optionsKey, optionsBody))
-            .put("directions_options", JSONObject().put("units", "kilometers"))
+            .put("directions_options", JSONObject().put("units", "kilometers").put("language", "id-ID"))
+            .put("alternates", 1)
             .toString()
     }
 
@@ -76,7 +87,15 @@ internal object ValhallaRoute {
             .put("type", "break")
 
     fun parse(body: String, destinationName: String): RouteData {
-        val trip = JSONObject(body).getJSONObject("trip")
+        val root = JSONObject(body)
+        val alternates = root.optJSONArray("alternates")
+        val alternatives = (0 until (alternates?.length() ?: 0)).map { i ->
+            parseTrip(alternates!!.getJSONObject(i).getJSONObject("trip"), destinationName)
+        }
+        return parseTrip(root.getJSONObject("trip"), destinationName).copy(alternatives = alternatives)
+    }
+
+    private fun parseTrip(trip: JSONObject, destinationName: String): RouteData {
         val legs = trip.getJSONArray("legs")
         if (legs.length() == 0) {
             throw IllegalStateException("Valhalla returned no route legs.")

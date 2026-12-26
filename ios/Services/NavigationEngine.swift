@@ -4,25 +4,31 @@ import Foundation
 import MapKit
 
 enum TravelMode: String, CaseIterable, Identifiable {
-    case motor, car, walk
+    case motor, car, bike, hike, walk
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .motor: return "Bike"
+        case .motor: return "Motor"
         case .car: return "Car"
+        case .bike: return "Cycle"
+        case .hike: return "Hike"
         case .walk: return "Walk"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .motor: return "bicycle"
+        case .motor: return "scooter"
         case .car: return "car"
+        case .bike: return "bicycle"
+        case .hike: return "figure.hiking"
         case .walk: return "figure.walk"
         }
     }
+
+    var isOnFoot: Bool { self == .walk || self == .hike }
 }
 
 @MainActor
@@ -109,7 +115,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             headingDegrees = 0
             return
         }
-        if (currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode == .walk),
+        if (currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode.isOnFoot),
            let compass = smoothedCompassHeading {
             headingDegrees = compass
         } else if let course = lastGpsCourse {
@@ -350,6 +356,18 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
+    func useAlternativeRoute() {
+        guard let current = activeRoute, let next = current.alternatives.first else { return }
+        next.alternatives = Array(current.alternatives.dropFirst()) + [current]
+        // Cleared so the swapped routes never retain each other.
+        current.alternatives = []
+        activeRoute = next
+        stepIndex = Self.firstStepIndex(of: next)
+        offRouteStreak = 0
+        turnProgressPolicy.reset()
+        updateCurrentStep()
+    }
+
     private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute {
         let target = destination.placemark.coordinate
         let name = destination.name ?? "Destination"
@@ -547,7 +565,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
             currentSpeedMs = rawSpeed
             speedKmh = Int((rawSpeed * 3.6).rounded())
 
-            if latest.course >= 0 && rawSpeed >= NavilConstants.compassMaxSpeedMs && travelMode != .walk {
+            if latest.course >= 0 && rawSpeed >= NavilConstants.compassMaxSpeedMs && !travelMode.isOnFoot {
                 lastGpsCourse = latest.course
                 hasCourse = true
                 headingDegrees = northUpLocked ? 0 : latest.course
@@ -575,7 +593,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
 
             if northUpLocked {
                 headingDegrees = 0
-            } else if currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode == .walk || !hasCourse {
+            } else if currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode.isOnFoot || !hasCourse {
                 headingDegrees = smoothedCompassHeading ?? raw
             }
         }

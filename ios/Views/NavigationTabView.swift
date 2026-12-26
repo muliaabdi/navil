@@ -307,9 +307,12 @@ struct NavigationTabView: View {
                         await refreshBandFrame()
                     }
                 } label: {
-                    Label(mode.label, systemImage: mode.symbolName)
+                    VStack(spacing: 2) {
+                        Image(systemName: mode.symbolName)
+                        Text(mode.label)
+                    }
                         .font(.caption.weight(isSelected ? .semibold : .medium))
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(isSelected ? palette.onInk : palette.ink)
                         .background(isSelected ? palette.teal : palette.surface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? palette.teal : palette.muted))
@@ -368,6 +371,27 @@ struct NavigationTabView: View {
                     .frame(minHeight: 34)
                     .foregroundStyle(palette.teal)
                     .background(palette.tealSoft, in: Capsule())
+            }
+
+            if let other = navEngine.activeRoute?.alternatives.first {
+                Button {
+                    navEngine.useAlternativeRoute()
+                    Task { await refreshBandFrame() }
+                } label: {
+                    Label(
+                        "Other route: \(Int((other.totalDurationSeconds / 60).rounded())) min, "
+                            + String(format: "%.1f km", other.totalDistanceMeters / 1000),
+                        systemImage: "arrow.triangle.swap"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .foregroundStyle(palette.ink)
+                    .background(palette.surface, in: Capsule())
+                    .overlay(Capsule().stroke(palette.border))
+                }
+                .buttonStyle(.plain)
             }
 
             Spacer()

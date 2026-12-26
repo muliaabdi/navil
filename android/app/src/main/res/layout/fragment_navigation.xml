@@ -81,6 +81,26 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/modeBikePill"
+            style="@style/Widget.Navil.ModeButton"
+            android:layout_marginStart="6dp">
+
+            <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_bike" />
+
+            <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_bike" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/modeHikePill"
+            style="@style/Widget.Navil.ModeButton"
+            android:layout_marginStart="6dp">
+
+            <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_hike" />
+
+            <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_hike" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/modeWalkPill"
             style="@style/Widget.Navil.ModeButton"
             android:layout_marginStart="6dp">
@@ -227,12 +247,39 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/tollPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="12dp"
+            android:background="@drawable/bg_pill_outline"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minHeight="44dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/navil_ink"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:orientation="vertical"
             android:padding="14dp">
+
+            <Button
+                android:id="@+id/altRouteButton"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginBottom="8dp"
+                android:backgroundTint="@color/navil_ink"
+                android:textAllCaps="false"
+                android:textColor="@color/navil_on_ink"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/hudCard"

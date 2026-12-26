@@ -92,7 +92,9 @@ enum HudFormatter {
         etaSeconds: TimeInterval,
         remainingMeters: Double,
         isOffRoute: Bool,
-        offRouteMeters: Int
+        offRouteMeters: Int,
+        now: Date = Date(),
+        timeZone: TimeZone = .current
     ) -> String {
         if isOffRoute {
             return "Off route · \(max(1, offRouteMeters)) m"
@@ -100,13 +102,11 @@ enum HudFormatter {
         guard remainingMeters > 0 || etaSeconds > 0 else {
             return "Live"
         }
-        let totalMinutes = max(1, Int((max(0.0, etaSeconds) / 60.0).rounded()))
-        let etaText: String
-        if totalMinutes >= 60 {
-            etaText = String(format: "%dh %02dm", totalMinutes / 60, totalMinutes % 60)
-        } else {
-            etaText = "\(totalMinutes)m"
-        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        let arrival = formatter.string(from: now.addingTimeInterval(max(0.0, etaSeconds)))
 
         let distText: String
         if remainingMeters >= 1000.0 {
@@ -115,6 +115,6 @@ enum HudFormatter {
             let rounded = max(0, Int((remainingMeters / 5.0).rounded() * 5.0))
             distText = "\(rounded) m"
         }
-        return "\(etaText) · \(distText)"
+        return "\(arrival) · \(distText)"
     }
 }

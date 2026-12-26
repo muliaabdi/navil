@@ -11,7 +11,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 internal object HttpJsonClient {
-    const val USER_AGENT = "Navil-Android/0.9.31 (+https://github.com/bandnav)"
+    const val USER_AGENT = "Navil-Android/0.9.31 (com.bandnav.android)"
 
     fun get(urlString: String, timeoutMs: Int = 10_000): String {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {

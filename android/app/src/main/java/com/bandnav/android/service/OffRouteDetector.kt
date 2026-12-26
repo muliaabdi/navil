@@ -1,5 +1,6 @@
 package com.bandnav.android.service
 
+import com.bandnav.android.BandConstants
 import com.bandnav.android.model.GeoCoord
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -55,7 +56,7 @@ object OffRouteDetector {
 }
 
 class OffRouteTracker(
-    private val thresholdMeters: Double = 45.0,
+    private val thresholdMeters: Double = BandConstants.OFF_ROUTE_ALERT_METERS,
     private val maxGpsAccuracyMeters: Float = 40f,
     private val requiredStreak: Int = 2,
     private val cooldownMs: Long = 12_000L

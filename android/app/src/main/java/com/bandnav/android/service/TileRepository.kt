@@ -44,6 +44,10 @@ object TileRepository {
     private const val MAX_MEMORY_BITMAPS = 96
     private const val PREFETCH_DELAY_MS = 75L
     private const val CORRIDOR_STEP_METERS = 150.0
+    // Zoom 17 is what the band renderer draws, so it is planned first.
+    private val CORRIDOR_ZOOMS = listOf(17, 16, 15)
+    private const val MAX_PREFETCH_TILES = 1_500
+    private const val MAX_DISK_BYTES = 200L * 1024 * 1024
 
     private val BAN_HTTP_CODES = setOf(403, 418, 429)
     private val CARTO_SUBDOMAINS = charArrayOf('a', 'b', 'c', 'd')
@@ -104,6 +108,17 @@ object TileRepository {
         setDiskRoot(dir)
     }
 
+    /** Deletes the oldest tiles until the cache fits in [maxBytes]. */
+    fun trimDiskCache(maxBytes: Long = MAX_DISK_BYTES) {
+        val files = diskRoot.walkTopDown().filter { it.isFile }.toList()
+        var total = files.sumOf { it.length() }
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (total <= maxBytes) return
+            val size = file.length()
+            if (file.delete()) total -= size
+        }
+    }
+
     fun createDarkColorFilter(): ColorMatrixColorFilter = ColorMatrixColorFilter(
         ColorMatrix(
             floatArrayOf(
@@ -119,7 +134,8 @@ object TileRepository {
         z: Int,
         x: Int,
         y: Int,
-        allowNetwork: Boolean = MapFrameRenderer.isOnline()
+        allowNetwork: Boolean = MapFrameRenderer.isOnline(),
+        bulk: Boolean = false
     ): ByteArray? {
         if (z < 0 || z > 20) return null
         val n = 1 shl z
@@ -132,7 +148,7 @@ object TileRepository {
         networkSemaphore.acquire()
         return try {
             readValidDiskTile(z, wrappedX, y)?.let { return it }
-            fetchFromMirrorsAndPersist(z, wrappedX, y)
+            fetchFromMirrorsAndPersist(z, wrappedX, y, bulk)
         } finally {
             networkSemaphore.release()
         }
@@ -170,23 +186,23 @@ object TileRepository {
 
     suspend fun prefetchRouteCorridor(
         geometry: List<GeoCoord>,
-        zooms: List<Int> = listOf(15, 16, 17),
-        maxTiles: Int = 240
+        zooms: List<Int> = CORRIDOR_ZOOMS,
+        maxTiles: Int = MAX_PREFETCH_TILES
     ) = withContext(Dispatchers.IO) {
         val planned = planCorridorTiles(geometry, zooms, maxTiles)
         for (tile in planned) {
             coroutineContext.ensureActive()
             if (readValidDiskTile(tile.z, tile.x, tile.y) != null) continue
             if (!MapFrameRenderer.isOnline()) break
-            getOrFetchTileBytes(tile.z, tile.x, tile.y, allowNetwork = true)
+            getOrFetchTileBytes(tile.z, tile.x, tile.y, allowNetwork = true, bulk = true)
             delay(PREFETCH_DELAY_MS)
         }
     }
 
     internal fun planCorridorTiles(
         geometry: List<GeoCoord>,
-        zooms: List<Int> = listOf(15, 16, 17),
-        maxTiles: Int = 240
+        zooms: List<Int> = CORRIDOR_ZOOMS,
+        maxTiles: Int = MAX_PREFETCH_TILES
     ): List<TileKey> {
         if (geometry.isEmpty() || zooms.isEmpty() || maxTiles <= 0) return emptyList()
         val validZooms = zooms.filter { it in 0..20 }
@@ -255,9 +271,11 @@ object TileRepository {
         return null
     }
 
-    private fun fetchFromMirrorsAndPersist(z: Int, x: Int, y: Int): ByteArray? {
+    private fun fetchFromMirrorsAndPersist(z: Int, x: Int, y: Int, bulk: Boolean): ByteArray? {
         for (url in candidateUrls(z, x, y)) {
             val host = URL(url).host
+            // The OSM tile usage policy forbids bulk prefetching.
+            if (bulk && host == OSM_PRIMARY_HOST) continue
             if (host == OSM_PRIMARY_HOST && !osmBanBreaker.allows(host)) continue
             if (!ioBreaker.allows(host)) continue
 

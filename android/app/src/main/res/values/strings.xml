@@ -6,7 +6,12 @@
     <string name="nav_home">Band</string>
     <string name="nav_map">Navigate</string>
     <string name="nav_settings">Settings</string>
-    <string name="mode_motor">Bike</string>
+    <string name="mode_motor">Motor</string>
+    <string name="mode_bike">Cycle</string>
+    <string name="mode_hike">Hike</string>
+    <string name="tolls_allowed">Tolls allowed</string>
+    <string name="tolls_avoided">Avoiding tolls</string>
+    <string name="alt_route">Other route: %1$d min, %2$s</string>
     <string name="mode_car">Car</string>
     <string name="mode_walk">Walk</string>
     <string name="origin_default">Current location</string>

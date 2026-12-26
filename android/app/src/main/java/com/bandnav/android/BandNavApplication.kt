@@ -1,5 +1,6 @@
 package com.bandnav.android
 
+import com.bandnav.android.service.TileRepository
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -58,6 +59,8 @@ class BandNavApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Configuration.getInstance().userAgentValue = "$packageName/0.1.0"
+        TileRepository.init(this)
+        appScope.launch(Dispatchers.IO) { TileRepository.trimDiskCache() }
         preferences = BandPreferences(this)
         preferences.applyAppTheme()
         bleManager = MiBandBleManager(this)

@@ -12,7 +12,7 @@ class GeocodingServiceTest {
 
     @Test
     fun compliantUserAgentIdentifiesNavilWithoutFakeBrowserPrefix() {
-        assertEquals("Navil-Android/0.9.31 (+https://github.com/bandnav)", HttpJsonClient.USER_AGENT)
+        assertEquals("Navil-Android/0.9.31 (com.bandnav.android)", HttpJsonClient.USER_AGENT)
         assertFalse(HttpJsonClient.USER_AGENT.startsWith("Mozilla/"))
     }
 
