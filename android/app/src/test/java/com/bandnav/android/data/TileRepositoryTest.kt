@@ -1,10 +1,8 @@
 package com.bandnav.android.data
 
-import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.TileHttpResponse
 import com.bandnav.android.service.TileRepository
-import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,21 +51,9 @@ class TileRepositoryTest {
     }
 
     @Test
-    fun candidateMirrorsFollowOrderAndRespectOsmZoom19Cap() {
-        val z17 = TileRepository.candidateUrls(17, 104437, 67710)
-        assertEquals(4, z17.size)
-        assertEquals("https://tile.openstreetmap.org/17/104437/67710.png", z17[0])
-        assertTrue(z17[1].matches(Regex("https://[abcd]\\.basemaps\\.cartocdn\\.com/rastertiles/voyager/17/104437/67710\\.png")))
-        assertEquals("https://tile.openstreetmap.de/17/104437/67710.png", z17[2])
-        assertEquals(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/67710/104437",
-            z17[3]
-        )
-
-        val z20 = TileRepository.candidateUrls(20, 835496, 541680)
-        assertEquals(3, z20.size)
-        assertFalse(z20.any { it.contains("tile.openstreetmap.org") })
-        assertTrue(z20[0].contains("basemaps.cartocdn.com/rastertiles/voyager/20/"))
+    fun tilesComeOnlyFromOpenStreetMap() {
+        assertEquals("https://tile.openstreetmap.org/17/104437/67710.png", TileRepository.tileUrl(17, 104437, 67710))
+        assertNull(TileRepository.getOrFetchTileBytes(20, 0, 0, allowNetwork = true))
     }
 
     @Test
@@ -99,81 +85,38 @@ class TileRepositoryTest {
     }
 
     @Test
-    fun osmCircuitBreakerCoolsDownFiveMinutesOnHttp403Or429Or418() {
-        val requestedUrls = ArrayList<String>()
-        val png = validPngBytes(150)
-
-        TileRepository.httpFetcher = { url ->
-            requestedUrls.add(url)
-            if (url.contains("tile.openstreetmap.org")) {
-                TileHttpResponse(429, null)
-            } else {
-                TileHttpResponse(200, png)
-            }
+    fun banResponseStopsRequestsForFiveMinutes() {
+        var calls = 0
+        TileRepository.httpFetcher = {
+            calls++
+            TileHttpResponse(429, null)
         }
 
-        val first = TileRepository.getOrFetchTileBytes(17, 104437, 67710, allowNetwork = true)
-        assertNotNull(first)
-        assertEquals(2, requestedUrls.size)
-        assertTrue(requestedUrls[0].contains("tile.openstreetmap.org"))
-        assertTrue(requestedUrls[1].contains("basemaps.cartocdn.com"))
-
-        requestedUrls.clear()
+        assertNull(TileRepository.getOrFetchTileBytes(17, 104437, 67710, allowNetwork = true))
         nowMs += 120_000L
-        val second = TileRepository.getOrFetchTileBytes(17, 104438, 67710, allowNetwork = true)
-        assertNotNull(second)
-        assertEquals(1, requestedUrls.size)
-        assertFalse(requestedUrls[0].contains("tile.openstreetmap.org"))
-        assertTrue(requestedUrls[0].contains("basemaps.cartocdn.com"))
+        assertNull(TileRepository.getOrFetchTileBytes(17, 104438, 67710, allowNetwork = true))
+        assertEquals(1, calls)
 
-        requestedUrls.clear()
         nowMs += 180_001L
-        val third = TileRepository.getOrFetchTileBytes(17, 104439, 67710, allowNetwork = true)
-        assertNotNull(third)
-        assertTrue(requestedUrls[0].contains("tile.openstreetmap.org"))
+        assertNull(TileRepository.getOrFetchTileBytes(17, 104439, 67710, allowNetwork = true))
+        assertEquals(2, calls)
     }
 
     @Test
-    fun corridorPrefetchPlans3x3NeighborhoodAndSkipsAlreadyCachedTiles() = runTest {
-        val geometry = listOf(
-            GeoCoord(-6.2088, 106.8456),
-            GeoCoord(-6.1950, 106.8350)
-        )
-        val planned = TileRepository.planCorridorTiles(
-            geometry = geometry,
-            zooms = listOf(15, 16, 17),
-            maxTiles = 30
-        )
-        assertEquals(30, planned.size)
-        assertEquals(30, planned.toSet().size)
-        assertTrue(planned.any { it.z == 15 })
-        assertTrue(planned.any { it.z == 16 })
-        assertTrue(planned.any { it.z == 17 })
-
-        val smallPlan = TileRepository.planCorridorTiles(
-            geometry = listOf(GeoCoord(-6.2088, 106.8456)),
-            zooms = listOf(17),
-            maxTiles = 9
-        )
-        assertEquals(9, smallPlan.size)
-
-        val preCached = smallPlan.first()
-        val cachedFile = TileRepository.tileFile(preCached.z, preCached.x, preCached.y)
-        cachedFile.parentFile?.mkdirs()
-        cachedFile.writeBytes(validPngBytes(128))
-
-        var fetchedCount = 0
+    fun staleTileIsRefreshedAndKeptWhenRefreshFails() {
+        val old = validPngBytes(150)
+        val file = TileRepository.tileFile(17, 104437, 67710)
+        file.parentFile?.mkdirs()
+        file.writeBytes(old)
+        nowMs = file.lastModified() + 31L * 24 * 60 * 60_000
+        var calls = 0
         TileRepository.httpFetcher = {
-            fetchedCount++
-            TileHttpResponse(200, validPngBytes(128))
+            calls++
+            TileHttpResponse(500, null)
         }
 
-        TileRepository.prefetchRouteCorridor(
-            geometry = listOf(GeoCoord(-6.2088, 106.8456)),
-            zooms = listOf(17),
-            maxTiles = 9
-        )
-        assertEquals(8, fetchedCount)
+        assertArrayEquals(old, TileRepository.getOrFetchTileBytes(17, 104437, 67710, allowNetwork = true))
+        assertEquals(1, calls)
     }
 
     private fun validPngBytes(size: Int): ByteArray = ByteArray(size).apply {

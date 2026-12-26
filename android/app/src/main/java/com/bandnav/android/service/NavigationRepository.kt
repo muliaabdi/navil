@@ -53,7 +53,6 @@ class NavigationRepository(
     }
     private var activeDestination: PlaceResult? = null
     private var rerouteJob: Job? = null
-    private var prefetchJob: Job? = null
     // Bumped on every new route request and on stop, so a slow response cannot overwrite a newer one.
     private var routeRequestId = 0
     private var stepIndex = 0
@@ -221,8 +220,6 @@ class NavigationRepository(
                 northUpLocked = preferences.northUpLocked
             )
         }
-        prefetchJob?.cancel()
-        prefetchJob = repoScope.launch { TileRepository.prefetchRouteCorridor(route.geometry) }
     }
 
     private suspend fun requestRoute(origin: GeoCoord, destination: PlaceResult): RouteData =
@@ -256,8 +253,6 @@ class NavigationRepository(
         stopSimulation()
         rerouteJob?.cancel()
         rerouteJob = null
-        prefetchJob?.cancel()
-        prefetchJob = null
         activeDestination = null
         offRouteTracker.resetAll()
         turnProgressPolicy.reset()

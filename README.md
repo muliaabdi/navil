@@ -43,13 +43,13 @@
 
 ## Arsitektur
 
-Navil terdiri dari Quick App Xiaomi Vela di Mi Band 9 dan aplikasi pendamping di HP (Android & iOS). Cari lokasi, hitung rute, dan render peta semuanya pakai layanan publik gratis tanpa API key (Photon, Nominatim, Valhalla, OSRM, serta tile OpenStreetMap, Carto, dan ArcGIS).
+Navil terdiri dari Quick App Xiaomi Vela di Mi Band 9 dan aplikasi pendamping di HP (Android & iOS). Cari lokasi, hitung rute, dan render peta semuanya pakai layanan publik gratis tanpa API key (Photon, Nominatim, Valhalla, OSRM, dan tile OpenStreetMap).
 
 ```mermaid
 flowchart LR
   A["Android (Kotlin)"] -- "SPP RFCOMM ch.5" --> C["Xiaomi Smart Band 9<br/>Navil RPK 192x490"]
   B["iOS 18 (SwiftUI)"] -- "BLE V2 (005E / 005F)" --> C
-  D["Photon · Valhalla · OSRM · OSM/Carto Tiles"] --> A
+  D["Photon · Valhalla · OSRM · OSM Tiles"] --> A
   D --> B
 ```
 
@@ -68,10 +68,23 @@ flowchart LR
 - **Simulasi rute & jalan di background:** ada tombol **Simulate** buat tes semua arah panah, peta, dan getaran tanpa harus jalan keluar, plus foreground service di Android supaya update tetap jalan waktu layar HP mati.
 - **5 mode rute tanpa API key:** Motor (tanpa tol), Car (opsi hindari tol), Cycle, Hike, dan Walk lewat Valhalla, plus satu rute alternatif. OSRM hanya jadi cadangan untuk Walk dan Car yang mengizinkan tol.
 - **Pencarian saat mengetik:** Photon dengan bias lokasi, cadangan Nominatim (Indonesia dulu, lalu global).
-- **Peta offline (Android):** satu cache tile di disk (maks. 200 MB) dipakai peta HP dan peta band. Koridor rute diunduh duluan supaya peta band tetap jalan waktu sinyal hilang.
+- **Cache peta (Android):** tile yang pernah dilihat disimpan di disk (maks. 200 MB) dan dipakai bersama peta HP dan peta band. Area yang belum pernah dilihat tetap butuh sinyal.
 - **Layar band hemat baterai:** waktu belokan masih lebih dari 120 m, layar band digelapkan dan peta tidak dikirim. Bangun lagi menjelang belokan atau saat keluar rute.
 - **HUD tambahan:** jam tiba dan sisa jarak, banner keluar rute, dan progress bar menuju belokan.
 - **Kompas saat berhenti:** arah peta mengikuti magnetometer waktu pelan atau jalan kaki, dengan opsi North-up.
+
+## Data & Layanan Publik
+
+Semua layanan di bawah ini gratis, tanpa SLA, dan bisa membatasi atau memblokir pemakaian. Data peta © [kontributor OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
+
+| Layanan | Dipakai untuk | Aturan yang dipatuhi Navil |
+| :--- | :--- | :--- |
+| [tile.openstreetmap.org](https://operations.osmfoundation.org/policies/tiles/) | Tile peta Android | Hanya tile yang sedang dilihat, di-cache, tanpa prefetch atau paket offline |
+| [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) | Cadangan pencarian | Hanya saat pencarian dikirim, bukan per ketikan |
+| [Photon](https://photon.komoot.io/) | Pencarian | Pemakaian wajar |
+| [Valhalla & OSRM FOSSGIS](https://routing.openstreetmap.de/about.html), [OSRM demo](https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy) | Rute | Sekitar 1 permintaan per detik, User-Agent beridentitas |
+
+Kalau Navil akan disebarkan ke banyak pengguna, hubungi pengelola server atau pakai server sendiri.
 
 ## Cara Pakai di Android
 

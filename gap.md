@@ -15,7 +15,8 @@ Daftar temuan audit Clean Code, DRY, Scalability, Resilience, dan `antislop-code
 - [x] `NavilPalette` di `ios/Views/NavilTheme.swift`. *Belum dikompilasi.*
 - [x] Offline guard tile: `NET_CAPABILITY_VALIDATED` + `HostCircuitBreaker` per host.
 - [x] `TurnVibrationPolicy` & `DarkMapSyncPolicy` sebagai pure class, plus unit test dan test builder protokol.
-- [x] Sumber tile Google diganti cache disk bersama + mirror tanpa key (Android).
+- [x] Sumber tile Google diganti OpenStreetMap + cache disk bersama (Android).
+- [x] Audit kebijakan server publik (2026-12-26): Carto (butuh key, melarang navigasi turn-by-turn), openstreetmap.de (melarang app tanpa izin), ArcGIS, dan prefetch koridor dihapus.
 - [x] TomTom diganti Photon + Nominatim (Android & iOS; iOS belum dikompilasi).
 - [x] Valhalla POST untuk semua mode, BIKE/HIKE, rute alternatif, opsi hindari tol (iOS belum dikompilasi).
 - [x] Auto screen-off, kompas, HUD jam tiba/progress/keluar rute (belum diuji di band).
@@ -34,7 +35,8 @@ Daftar temuan audit Clean Code, DRY, Scalability, Resilience, dan `antislop-code
 
 ### Prioritas Menengah
 
-- [ ] **Kebijakan server publik.** Photon, Valhalla/OSRM FOSSGIS, serta tile OSM/Carto/ArcGIS tidak punya SLA dan punya batas pemakaian. Prefetch koridor sengaja tidak memakai `tile.openstreetmap.org`; ketentuan prefetch dan cache di Carto, openstreetmap.de, dan ArcGIS belum diverifikasi.
+- [ ] **Peta offline.** Tidak ada sumber tile tanpa key yang mengizinkan unduhan duluan. Perlu penyedia dengan izin offline atau tile server sendiri.
+- [ ] **Sebelum distribusi publik.** Layanan FOSSGIS, Photon, dan OSM tidak punya SLA; kabari pengelola atau pakai server sendiri. Halaman ketentuan FOSSGIS belum terbaca langsung (diblokir proteksi bot).
 - [ ] **Cache tile bersama di iOS.** Peta band iOS masih memakai MapKit, jadi belum ada mode offline.
 
 ### Prioritas Rendah

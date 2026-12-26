@@ -63,8 +63,8 @@ class SharedTileModuleProvider(
     companion object {
         /** Zoom range and attribution only; tile URLs come from [TileRepository]. */
         private val SOURCE = XYTileSource(
-            "NavilShared", 0, 20, 256, ".png", arrayOf(""),
-            "© OpenStreetMap contributors, © CARTO"
+            "NavilShared", 0, 19, 256, ".png", arrayOf(""),
+            "© OpenStreetMap contributors"
         )
 
         fun attachTo(mapView: MapView, darkMode: Boolean) {

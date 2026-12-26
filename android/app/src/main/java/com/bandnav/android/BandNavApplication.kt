@@ -60,7 +60,10 @@ class BandNavApplication : Application() {
         super.onCreate()
         Configuration.getInstance().userAgentValue = "$packageName/0.1.0"
         TileRepository.init(this)
-        appScope.launch(Dispatchers.IO) { TileRepository.trimDiskCache() }
+        appScope.launch(Dispatchers.IO) {
+            TileRepository.deleteLegacyCache(this@BandNavApplication)
+            TileRepository.trimDiskCache()
+        }
         preferences = BandPreferences(this)
         preferences.applyAppTheme()
         bleManager = MiBandBleManager(this)
