@@ -28,6 +28,7 @@ enum PhotonSearch {
                 let name: String?
                 let street: String?
                 let housenumber: String?
+                let locality: String?
                 let district: String?
                 let city: String?
                 let state: String?
@@ -85,16 +86,20 @@ enum PhotonSearch {
             }
         }
 
+        // nil means the last service was unreachable, an empty list means nothing matched.
+        var lastResult: [MKMapItem]?
         for countryCodes in ["id", nil] as [String?] {
+            lastResult = nil
             if let url = buildNominatimURL(query: trimmed, near: near, countryCodes: countryCodes),
                let data = await fetch(url: url) {
-                let places = parseNominatimJSON(data)
+                let places = parseNominatimJSON(data).map { $0.toMapItem() }
                 if !places.isEmpty {
-                    return places.map { $0.toMapItem() }
+                    return places
                 }
+                lastResult = places
             }
         }
-        return nil
+        return lastResult
     }
 
     static func buildPhotonURL(query: String, near: CLLocationCoordinate2D?) -> URL? {
@@ -144,12 +149,13 @@ enum PhotonSearch {
                 .filter { !$0.isEmpty }
                 .joined(separator: " ")
             let rawName = props.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let city = props.city?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let title = !rawName.isEmpty ? rawName : (!streetLine.isEmpty ? streetLine : (!city.isEmpty ? city : "Location"))
+            let title = [rawName, streetLine, props.locality, props.district, props.city]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? "Location"
 
             var seen = Set([title])
             var parts: [String] = []
-            for candidate in [streetLine, props.district, props.city, props.state, props.country] {
+            for candidate in [streetLine, props.locality, props.district, props.city, props.state, props.country] {
                 guard let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !text.isEmpty,
                       seen.insert(text).inserted else { continue }

@@ -199,12 +199,12 @@ struct NavigationTabView: View {
                                             Text(step.formattedDistance)
                                                 .font(.title3.bold())
                                                 .foregroundStyle(.white)
-                                            Text("· \(hudStatus)")
+                                            Text(hudStatus.isEmpty ? "" : "· \(hudStatus)")
                                                 .font(.caption.bold())
                                                 .foregroundStyle(navEngine.isOffRoute ? Color.red : Color.teal)
                                                 .lineLimit(1)
                                         }
-                                        Text(navEngine.isRerouting ? "Rerouting... · \(step.streetName)" : step.streetName)
+                                        Text("\(navEngine.isRerouting ? "Rerouting..." : step.maneuver.label) · \(step.streetName)")
                                             .font(.caption)
                                             .foregroundStyle(.white.opacity(0.9))
                                             .lineLimit(1)
@@ -232,13 +232,15 @@ struct NavigationTabView: View {
                             }
                             .buttonStyle(.borderedProminent)
 
-                            if !navEngine.isSimulating {
-                                Button("Simulate") {
+                            Button(navEngine.isSimulating ? "Stop Sim" : "Simulate") {
+                                if navEngine.isSimulating {
+                                    navEngine.stopSimulation()
+                                } else {
                                     navEngine.startSimulation()
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.gray)
                             }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.gray)
 
                             if navEngine.isNavigating {
                                 Button(role: .destructive) {
@@ -353,7 +355,7 @@ struct NavigationTabView: View {
                     }
                 } label: {
                     Label(
-                        "Avoid tolls",
+                        navEngine.avoidTolls ? "Avoiding tolls" : "Tolls allowed",
                         systemImage: navEngine.avoidTolls ? "checkmark.circle.fill" : "circle"
                     )
                     .font(.caption.weight(.semibold))
@@ -364,23 +366,16 @@ struct NavigationTabView: View {
                     .overlay(Capsule().stroke(navEngine.avoidTolls ? palette.teal : palette.border))
                 }
                 .buttonStyle(.plain)
-            } else if navEngine.travelMode == .motor {
-                Label("No tolls", systemImage: "checkmark.shield.fill")
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 34)
-                    .foregroundStyle(palette.teal)
-                    .background(palette.tealSoft, in: Capsule())
             }
 
-            if let other = navEngine.activeRoute?.alternatives.first {
+            if navEngine.isNavigating, let other = navEngine.activeRoute?.alternatives.first {
                 Button {
                     navEngine.useAlternativeRoute()
                     Task { await refreshBandFrame() }
                 } label: {
                     Label(
-                        "Other route: \(Int((other.totalDurationSeconds / 60).rounded())) min, "
-                            + String(format: "%.1f km", other.totalDistanceMeters / 1000),
+                        "Other route: \(Int(other.totalDurationSeconds / 60)) min, "
+                            + NavStepInfo(maneuver: .straight, distanceMeters: other.totalDistanceMeters, streetName: "").formattedDistance,
                         systemImage: "arrow.triangle.swap"
                     )
                     .font(.caption.weight(.semibold))

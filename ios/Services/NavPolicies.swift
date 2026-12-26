@@ -77,7 +77,7 @@ struct TurnProgressPolicy {
             initialDistanceMeters = clamped
         }
         let fraction = 1.0 - (clamped / initialDistanceMeters)
-        let pct = Int((5.0 + fraction * 95.0).rounded())
+        let pct = Int((fraction * 100.0).rounded())
         return min(100, max(5, pct))
     }
 
@@ -97,10 +97,11 @@ enum HudFormatter {
         timeZone: TimeZone = .current
     ) -> String {
         if isOffRoute {
-            return "Off route · \(max(1, offRouteMeters)) m"
+            let meters = max(0, offRouteMeters)
+            return "Off route · \(meters >= 1000 ? formatDistance(Double(meters)) : "\(meters) m")"
         }
         guard remainingMeters > 0 || etaSeconds > 0 else {
-            return "Live"
+            return ""
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -108,13 +109,13 @@ enum HudFormatter {
         formatter.dateFormat = "HH:mm"
         let arrival = formatter.string(from: now.addingTimeInterval(max(0.0, etaSeconds)))
 
-        let distText: String
-        if remainingMeters >= 1000.0 {
-            distText = String(format: "%.1f km", remainingMeters / 1000.0)
-        } else {
-            let rounded = max(0, Int((remainingMeters / 5.0).rounded() * 5.0))
-            distText = "\(rounded) m"
+        return "\(arrival) · \(formatDistance(max(0.0, remainingMeters)))"
+    }
+
+    private static func formatDistance(_ meters: Double) -> String {
+        if meters >= 1000.0 {
+            return String(format: "%.1f km", meters / 1000.0)
         }
-        return "\(arrival) · \(distText)"
+        return "\(max(0, Int((meters / 5.0).rounded() * 5.0))) m"
     }
 }

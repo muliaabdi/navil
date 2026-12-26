@@ -287,6 +287,7 @@ struct BandHomeTabView: View {
                 offRouteMeters: navEngine.offRouteMeters
             )
             : (bleManager.isAuthenticated ? "Connected" : "Standby")
+        let statusLine = status.isEmpty ? "Live" : status
         let statusColor = (navEngine.isNavigating && navEngine.isOffRoute)
             ? Color(red: 0xF8 / 255, green: 0x71 / 255, blue: 0x71 / 255)
             : bandMint
@@ -382,7 +383,7 @@ struct BandHomeTabView: View {
                             Text(dist)
                                 .font(.system(size: 24, weight: .bold))
                                 .foregroundStyle(.white)
-                            Text(status)
+                            Text(statusLine)
                                 .font(.system(size: 9))
                                 .foregroundStyle(statusColor)
                                 .lineLimit(1)
@@ -446,7 +447,7 @@ struct BandHomeTabView: View {
                         isOffRoute: navEngine.isOffRoute,
                         offRouteMeters: navEngine.offRouteMeters
                     )
-                    : "Free ride"
+                    : ""
                 bleManager.sendNavVector(
                     speedKmh: navEngine.speedKmh,
                     distance: navEngine.currentStep?.formattedDistance ?? "-- m",

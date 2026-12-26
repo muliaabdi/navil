@@ -190,29 +190,12 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     private func searchByName(_ trimmed: String) async {
-        if let found = await PhotonSearch.search(trimmed, near: userLocation?.coordinate), !found.isEmpty {
-            searchResults = found
-            errorMessage = nil
+        guard let found = await PhotonSearch.search(trimmed, near: userLocation?.coordinate) else {
+            errorMessage = "Search failed: place services unreachable"
             return
         }
-
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = trimmed
-        if let loc = userLocation {
-            request.region = MKCoordinateRegion(
-                center: loc.coordinate,
-                latitudinalMeters: 20_000,
-                longitudinalMeters: 20_000
-            )
-        }
-
-        do {
-            let response = try await MKLocalSearch(request: request).start()
-            searchResults = Array(response.mapItems.prefix(8))
-            errorMessage = nil
-        } catch {
-            errorMessage = "Search failed: \(error.localizedDescription)"
-        }
+        searchResults = found
+        errorMessage = nil
     }
 
     func setTravelMode(_ mode: TravelMode) async {
@@ -285,6 +268,10 @@ final class NavigationEngine: NSObject, ObservableObject {
         isOffRoute = false
         offRouteMeters = 0
         updateCurrentStep()
+    }
+
+    func stopSimulation() {
+        endSimulation()
     }
 
     private func endSimulation() {
@@ -361,9 +348,13 @@ final class NavigationEngine: NSObject, ObservableObject {
         next.alternatives = Array(current.alternatives.dropFirst()) + [current]
         // Cleared so the swapped routes never retain each other.
         current.alternatives = []
+        endSimulation()
         activeRoute = next
         stepIndex = Self.firstStepIndex(of: next)
         offRouteStreak = 0
+        lastRerouteDate = .distantPast
+        isOffRoute = false
+        offRouteMeters = 0
         turnProgressPolicy.reset()
         updateCurrentStep()
     }
@@ -462,8 +453,12 @@ final class NavigationEngine: NSObject, ObservableObject {
         guard isNavigating,
               let route = activeRoute,
               route.polyline.pointCount >= 2,
-              location.horizontalAccuracy >= 0,
-              location.horizontalAccuracy <= 40 else {
+              location.horizontalAccuracy >= 0 else {
+            return
+        }
+        guard location.horizontalAccuracy <= 40 else {
+            isOffRoute = false
+            offRouteMeters = 0
             return
         }
 

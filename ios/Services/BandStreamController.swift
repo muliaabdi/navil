@@ -63,8 +63,7 @@ final class BandStreamController {
                 street: "Free ride",
                 maneuver: "STRAIGHT",
                 vibrate: false,
-                orientation: orientation,
-                statusText: "Free ride"
+                orientation: orientation
             )
         } else {
             enterStandby()
@@ -85,7 +84,7 @@ final class BandStreamController {
             now: Date(),
             autoScreenOff: autoScreenOff,
             distanceToTurnMeters: step.distanceMeters,
-            maneuverKey: step.maneuver.velaKey,
+            maneuverKey: "\(step.maneuver.velaKey)_\(step.streetName)",
             isArrival: step.maneuver == .arrive,
             isOffRoute: navEngine.isOffRoute,
             vibrateMode: mode

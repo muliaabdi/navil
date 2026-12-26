@@ -11,8 +11,8 @@ android {
         applicationId = "com.bandnav.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 57
+        versionName = "0.9.31"
     }
 
     buildTypes {

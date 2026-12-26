@@ -10,6 +10,18 @@ enum TurnManeuver: String, Codable {
     case uTurn
     case arrive
 
+    var label: String {
+        switch self {
+        case .straight: return "Straight"
+        case .turnLeft: return "Turn left"
+        case .turnRight: return "Turn right"
+        case .slightLeft: return "Slight left"
+        case .slightRight: return "Slight right"
+        case .uTurn: return "U-turn"
+        case .arrive: return "Arrive"
+        }
+    }
+
     var systemImageName: String {
         switch self {
         case .straight: return "arrow.up"
