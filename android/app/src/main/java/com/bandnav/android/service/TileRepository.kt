@@ -141,6 +141,21 @@ object TileRepository {
         }
     }
 
+    fun needsFetch(z: Int, x: Int, y: Int): Boolean {
+        val file = tileFile(z, x, y)
+        return !file.isFile || isStale(file)
+    }
+
+    /** Returns true when a tile that was not cached before is now available. */
+    fun fetchTiles(tiles: List<Triple<Int, Int, Int>>): Boolean {
+        var added = false
+        for ((z, x, y) in tiles) {
+            val wasCached = tileFile(z, x, y).isFile
+            if (getOrFetchTileBytes(z, x, y) != null && !wasCached) added = true
+        }
+        return added
+    }
+
     fun getOrFetchTileBitmap(
         z: Int,
         x: Int,

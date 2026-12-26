@@ -6,6 +6,7 @@ import UIKit
 @MainActor
 enum MapFrameRenderer {
     static let bandSize = CGSize(width: 192, height: 490)
+    private static let snapshotTimeout: TimeInterval = 4
 
     /// Renders a zoomed-in dark-mode segment map behind the large turn arrow (portrait 192x345 / landscape 192x224).
     static func renderDarkSegmentMap(
@@ -33,44 +34,35 @@ enum MapFrameRenderer {
             heading: headingDegrees
         )
 
-        let snapshot: MKMapSnapshotter.Snapshot? = await withCheckedContinuation { cont in
-            MKMapSnapshotter(options: options).start { snap, _ in
-                cont.resume(returning: snap)
-            }
-        }
+        // The band keeps its previous map rather than receiving a blank one.
+        guard let snapshot = await takeSnapshot(options) else { return nil }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = true
         let baseImg = UIGraphicsImageRenderer(size: drawSize, format: format).image { ctx in
             let cg = ctx.cgContext
-            let rect = CGRect(origin: .zero, size: drawSize)
-            if let snapshot {
-                snapshot.image.draw(in: CGRect(origin: .zero, size: snapshotSize))
-                if let poly = route?.polyline, poly.pointCount >= 2 {
-                    let pts = poly.points()
-                    let path = UIBezierPath()
-                    for i in 0..<poly.pointCount {
-                        let p = snapshot.point(for: pts[i].coordinate)
-                        if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                    }
-                    path.lineJoinStyle = .round
-                    path.lineCapStyle = .round
-                    cg.setStrokeColor(UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 0.47).cgColor)
-                    cg.setLineWidth(14)
-                    cg.addPath(path.cgPath); cg.strokePath()
-                    cg.setStrokeColor(UIColor(red: 20/255, green: 184/255, blue: 166/255, alpha: 1.0).cgColor)
-                    cg.setLineWidth(8)
-                    cg.addPath(path.cgPath); cg.strokePath()
-                    cg.setStrokeColor(UIColor(red: 204/255, green: 251/255, blue: 241/255, alpha: 0.88).cgColor)
-                    cg.setLineWidth(3)
-                    cg.addPath(path.cgPath); cg.strokePath()
-                    let screen = (0..<poly.pointCount).map { snapshot.point(for: pts[$0].coordinate) }
-                    drawTurnArrows(cg, along: screen, rider: puck)
+            snapshot.image.draw(in: CGRect(origin: .zero, size: snapshotSize))
+            if let poly = route?.polyline, poly.pointCount >= 2 {
+                let pts = poly.points()
+                let path = UIBezierPath()
+                for i in 0..<poly.pointCount {
+                    let p = snapshot.point(for: pts[i].coordinate)
+                    if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 }
-            } else {
-                UIColor(red: 13/255, green: 17/255, blue: 23/255, alpha: 1.0).setFill()
-                cg.fill(rect)
+                path.lineJoinStyle = .round
+                path.lineCapStyle = .round
+                cg.setStrokeColor(UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 0.47).cgColor)
+                cg.setLineWidth(14)
+                cg.addPath(path.cgPath); cg.strokePath()
+                cg.setStrokeColor(UIColor(red: 20/255, green: 184/255, blue: 166/255, alpha: 1.0).cgColor)
+                cg.setLineWidth(8)
+                cg.addPath(path.cgPath); cg.strokePath()
+                cg.setStrokeColor(UIColor(red: 204/255, green: 251/255, blue: 241/255, alpha: 0.88).cgColor)
+                cg.setLineWidth(3)
+                cg.addPath(path.cgPath); cg.strokePath()
+                let screen = (0..<poly.pointCount).map { snapshot.point(for: pts[$0].coordinate) }
+                drawTurnArrows(cg, along: screen, rider: puck)
             }
             // Subtle dark vignettes for high turn-arrow contrast
             let colors = [UIColor(red: 9/255, green: 9/255, blue: 11/255, alpha: 0.65).cgColor, UIColor.clear.cgColor] as CFArray
@@ -100,6 +92,23 @@ enum MapFrameRenderer {
             jpeg = finalImg.jpegData(compressionQuality: quality)
         }
         return jpeg
+    }
+
+    /// A cancelled snapshotter may never call back, so the timeout resumes the caller itself.
+    private static func takeSnapshot(_ options: MKMapSnapshotter.Options) async -> MKMapSnapshotter.Snapshot? {
+        let snapshotter = MKMapSnapshotter(options: options)
+        return await withCheckedContinuation { cont in
+            var pending: CheckedContinuation<MKMapSnapshotter.Snapshot?, Never>? = cont
+            let finish: (MKMapSnapshotter.Snapshot?) -> Void = { snapshot in
+                pending?.resume(returning: snapshot)
+                pending = nil
+            }
+            snapshotter.start(with: .main) { snapshot, _ in finish(snapshot) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + snapshotTimeout) {
+                snapshotter.cancel()
+                finish(nil)
+            }
+        }
     }
 
     /// White arrows that follow the route through the next two turns ahead of the rider.

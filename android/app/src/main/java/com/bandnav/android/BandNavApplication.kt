@@ -19,6 +19,7 @@ import com.bandnav.android.service.NavilForegroundService
 import com.bandnav.android.service.TurnVibrationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ class BandNavApplication : Application() {
     private val vibrationPolicy = TurnVibrationPolicy()
     private val darkMapPolicy = DarkMapSyncPolicy()
     private val sleepPolicy = BandScreenSleepPolicy()
+    private var tileFetchJob: Job? = null
     private val _externalNavState = MutableStateFlow(ExternalNavState())
     val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
     private val _latestDarkMap = MutableStateFlow<android.graphics.Bitmap?>(null)
@@ -91,8 +93,8 @@ class BandNavApplication : Application() {
         var wasStreaming = false
         var wasSleeping = false
         appScope.launch {
+            var mapJob: Job? = null
             while (true) {
-                var mapSent = false
                 val state = navigationRepository.state.value
                 val step = state.currentStep
                 val ext = _externalNavState.value
@@ -206,7 +208,10 @@ class BandNavApplication : Application() {
                         )
                         // Skip JPEG render and chunked SPP map upload while sleeping or repeating the 30 m buzz.
                         sendVector()
-                        if (!shouldSleep && vibMode != "long") mapSent = sendMap()
+                        // The map runs beside this loop so it never holds back arrows and distance.
+                        if (!shouldSleep && vibMode != "long" && mapJob?.isActive != true) {
+                            mapJob = launch { sendMap() }
+                        }
                         if (serviceRunning) {
                             NavilForegroundService.updateText(
                                 this@BandNavApplication,
@@ -235,6 +240,7 @@ class BandNavApplication : Application() {
                     )
                     wasStreaming = true
                 } else {
+                    mapJob?.cancel()
                     if (wasStreaming && sppClient.isAuthenticated) {
                         sppClient.sendNavIdle { msg -> bleManager.logExternal(msg) }
                     }
@@ -246,14 +252,13 @@ class BandNavApplication : Application() {
                     _latestDarkMap.value = null
                 }
 
-                // An upload already filled this interval, so refresh the HUD right away.
-                if (!mapSent) delay(BandConstants.STREAM_INTERVAL_MS)
+                delay(BandConstants.STREAM_INTERVAL_MS)
             }
         }
     }
 
     /**
-     * Uploads the zoomed dark-mode segment map synchronously (after the matching HUD packet)
+     * Uploads the zoomed dark-mode segment map
      * on start, maneuver change, heading turn >= 15 deg, move >= 25 m, orientation change, or every 12 s.
      */
     private suspend fun sendDarkMapIfNeeded(
@@ -262,27 +267,36 @@ class BandNavApplication : Application() {
         route: com.bandnav.android.model.RouteData?,
         maneuver: String,
         orientation: String
-    ): Boolean {
-        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return false
+    ) {
+        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return
         val due = darkMapPolicy.shouldSend(
             System.currentTimeMillis(), center, headingDegrees, route, maneuver, orientation
         )
-        if (!due) return false
+        if (!due) return
 
         val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val missingTiles = mutableListOf<Triple<Int, Int, Int>>()
         val frame = kotlinx.coroutines.withContext(Dispatchers.IO) {
             MapFrameRenderer.renderDarkSegmentMap(
                 center = center,
                 headingDegrees = headingDegrees,
                 route = route,
                 landscape = isLandscape,
-                jpegQuality = 36
+                jpegQuality = 36,
+                onTileNeeded = { z, x, y -> missingTiles.add(Triple(z, x, y)) }
             )
         }
+        fetchTilesInBackground(missingTiles)
         _latestDarkMap.value = frame.bitmap
         if (!sppClient.isInstallingRpk && sppClient.isAuthenticated) {
             sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
         }
-        return true
+    }
+
+    private fun fetchTilesInBackground(tiles: List<Triple<Int, Int, Int>>) {
+        if (tiles.isEmpty() || tileFetchJob?.isActive == true) return
+        tileFetchJob = appScope.launch(Dispatchers.IO) {
+            if (TileRepository.fetchTiles(tiles)) darkMapPolicy.reset()
+        }
     }
 }

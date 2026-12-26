@@ -9,7 +9,7 @@ final class BandStreamController {
 
     private var wasStreaming = false
     private var wasSleeping = false
-    private var mapSent = false
+    private var mapTask: Task<Void, Never>?
     private var sleepPolicy = BandScreenSleepPolicy()
     private var lastShortVibrateKey: String?
     private var lastLongVibrateKey: String?
@@ -35,12 +35,8 @@ final class BandStreamController {
 
     func run() async {
         while !Task.isCancelled {
-            mapSent = false
             await tick()
-            // An upload already filled this interval, so refresh the HUD right away.
-            if !mapSent {
-                try? await Task.sleep(nanoseconds: NavilConstants.streamIntervalNanoseconds)
-            }
+            try? await Task.sleep(nanoseconds: NavilConstants.streamIntervalNanoseconds)
         }
     }
 
@@ -116,7 +112,16 @@ final class BandStreamController {
             offRoute: navEngine.isOffRoute
         )
         if !shouldSleep && mode != "long" {
+            startMapUpdate()
+        }
+    }
+
+    /// Runs beside the HUD loop so a slow snapshot or upload never holds back arrows and distance.
+    private func startMapUpdate() {
+        guard mapTask == nil else { return }
+        mapTask = Task {
             await sendDarkMapIfNeeded()
+            mapTask = nil
         }
     }
 
@@ -137,6 +142,7 @@ final class BandStreamController {
     }
 
     private func enterStandby() {
+        mapTask?.cancel()
         if wasStreaming {
             bleManager.sendNavIdle()
         }
@@ -198,15 +204,18 @@ final class BandStreamController {
         lastMapRouteId = routeId
         let isLandscape = orientation == "landscape"
 
-        if let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
+        let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
             center: loc.coordinate,
             headingDegrees: heading,
             route: route,
             landscape: isLandscape
-        ) {
-            bleManager.latestDarkMapImage = UIImage(data: jpeg)
-            await bleManager.sendNavFrame(jpegData: jpeg)
-            mapSent = true
+        )
+        guard !Task.isCancelled else { return }
+        guard let jpeg else {
+            resetMapCache()
+            return
         }
+        bleManager.latestDarkMapImage = UIImage(data: jpeg)
+        await bleManager.sendNavFrame(jpegData: jpeg)
     }
 }

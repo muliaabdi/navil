@@ -44,7 +44,8 @@ object MapFrameRenderer {
         headingDegrees: Float,
         route: RouteData?,
         landscape: Boolean = false,
-        jpegQuality: Int = 46
+        jpegQuality: Int = 46,
+        onTileNeeded: (z: Int, x: Int, y: Int) -> Unit = { _, _, _ -> }
     ): RenderedFrame {
         val drawW = if (landscape) 224 else BAND_WIDTH
         val drawH = if (landscape) BAND_WIDTH else 345
@@ -77,11 +78,13 @@ object MapFrameRenderer {
                 val ty = centerTileY + dy
                 if (ty < 0 || ty >= n) continue
                 val wrappedX = ((tx % n) + n) % n
+                if (allowNet && TileRepository.needsFetch(zoom, wrappedX, ty)) onTileNeeded(zoom, wrappedX, ty)
+                // Cache only: a download here would delay the frame by seconds on a weak signal.
                 val tile = TileRepository.getOrFetchTileBitmap(
                     z = zoom,
                     x = wrappedX,
                     y = ty,
-                    allowNetwork = allowNet
+                    allowNetwork = false
                 ) ?: continue
                 val left = (tx * 256.0 - centerPxX).toFloat()
                 val top = (ty * 256.0 - centerPxY).toFloat()

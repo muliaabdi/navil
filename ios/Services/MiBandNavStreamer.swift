@@ -75,7 +75,7 @@ final class MiBandNavStreamer {
         sleep: Bool = false,
         offRoute: Bool = false
     ) {
-        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else {
+        guard link.isAuthenticated, !link.isInstallingRpk else {
             if !link.isAuthenticated { link.connectDirectly() }
             return
         }
@@ -160,7 +160,7 @@ final class MiBandNavStreamer {
 
         let chars = Array(b64)
         for i in 0..<total {
-            guard link.isAuthenticated, !link.isInstallingRpk else { return }
+            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled else { return }
             let start = i * chunkSize
             let end = min(start + chunkSize, chars.count)
             sendJson(["type": "jc", "id": id, "i": i, "d": String(chars[start..<end])])
