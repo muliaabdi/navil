@@ -1,16 +1,7 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-
-val localProperties = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
-}
-val tomtomApiKey: String =
-    localProperties.getProperty("tomtom.apiKey") ?: System.getenv("TOMTOM_API_KEY").orEmpty()
 
 android {
     namespace = "com.bandnav.android"
@@ -22,7 +13,6 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "TOMTOM_API_KEY", "\"${tomtomApiKey.trim()}\"")
     }
 
     buildTypes {
@@ -61,4 +51,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }
