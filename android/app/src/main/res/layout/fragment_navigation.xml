@@ -36,7 +36,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="· Rute &amp; Band"
+            android:text="@string/header_subtitle"
             android:textColor="@color/navil_muted"
             android:textSize="13sp" />
 
@@ -169,7 +169,7 @@
                 android:background="@drawable/bg_pill_outline"
                 android:gravity="center"
                 android:paddingHorizontal="12dp"
-                android:text="Cari"
+                android:text="@string/search_button"
                 android:textColor="@color/navil_ink"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -210,6 +210,22 @@
             android:id="@+id/mapView"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/compassLockPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="12dp"
+            android:background="@drawable/bg_pill_teal"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:text="@string/compass_heading_up"
+            android:textColor="@android:color/white"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -260,6 +276,18 @@
                         android:maxLines="1"
                         android:textColor="@color/navil_muted"
                         android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/hudMeta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/navil_teal"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
@@ -295,7 +323,7 @@
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
                     android:backgroundTint="@color/navil_teal"
-                    android:text="Simulate"
+                    android:text="@string/simulate_nav"
                     android:textAllCaps="false"
                     android:textColor="@android:color/white"
                     android:textStyle="bold" />

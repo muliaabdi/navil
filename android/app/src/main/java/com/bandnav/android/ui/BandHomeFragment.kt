@@ -21,6 +21,7 @@ import com.bandnav.android.BandNavApplication
 import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentBandHomeBinding
 import com.bandnav.android.model.TurnManeuver
+import com.bandnav.android.model.formatHudStatus
 import com.bandnav.android.service.BandPreferences
 import com.bandnav.android.service.GoogleMapsNotificationListener
 import kotlinx.coroutines.flow.combine
@@ -48,6 +49,7 @@ class BandHomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         binding.hudNoRouteSwitch.isChecked = app.preferences.hudWithoutRoute
         binding.googleMapsSwitch.isChecked = app.preferences.googleMapsBridge
+        binding.autoScreenOffSwitch.isChecked = app.preferences.autoScreenOff
         updateOrientationPills(app.preferences.bandOrientation)
         setupListeners()
         observeState()
@@ -81,6 +83,10 @@ class BandHomeFragment : Fragment() {
 
         binding.hudNoRouteSwitch.setOnCheckedChangeListener { _, checked ->
             app.preferences.hudWithoutRoute = checked
+        }
+
+        binding.autoScreenOffSwitch.setOnCheckedChangeListener { _, checked ->
+            app.preferences.autoScreenOff = checked
         }
 
         binding.googleMapsSwitch.setOnCheckedChangeListener { _, checked ->
@@ -153,6 +159,12 @@ class BandHomeFragment : Fragment() {
         if (streaming && spp.isAuthenticated && !spp.isInstallingRpk) {
             val nav = app.navigationRepository.state.value
             val step = nav.currentStep
+            val hudStatus = formatHudStatus(
+                etaSeconds = nav.etaSeconds,
+                remainingMeters = nav.remainingDistanceMeters,
+                isOffRoute = nav.isOffRoute,
+                offRouteMeters = nav.offRouteMeters
+            )
             viewLifecycleOwner.lifecycleScope.launch {
                 spp.sendNavVector(
                     speedKmh = nav.speedKmh,
@@ -161,6 +173,9 @@ class BandHomeFragment : Fragment() {
                     maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
                     vibrate = false,
                     orientation = orientation,
+                    statusText = hudStatus,
+                    progress = nav.turnProgress,
+                    offRoute = nav.isOffRoute,
                     onLog = { msg -> ble.logExternal(msg) }
                 )
             }
@@ -280,7 +295,13 @@ class BandHomeFragment : Fragment() {
 
         val distanceText = if (useExt) ext.distance else (step?.formattedDistance() ?: "-- m")
         val speedText = "${nav.speedKmh} km/h"
-        val statusText = if (useExt) "GMaps" else if (nav.isNavigating) "Live" else if (connected) "Connected" else "Ready"
+        val liveHud = formatHudStatus(nav.etaSeconds, nav.remainingDistanceMeters, nav.isOffRoute, nav.offRouteMeters)
+        val statusText = when {
+            useExt -> "GMaps"
+            nav.isNavigating -> liveHud.ifEmpty { "Live" }
+            connected -> "Connected"
+            else -> "Ready"
+        }
         val maneuver = if (useExt) ext.maneuver else (step?.maneuver ?: TurnManeuver.STRAIGHT)
         val clockText = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
@@ -506,7 +527,10 @@ class BandHomeFragment : Fragment() {
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
         // A shared place can turn the bridge off while this tab is hidden.
-        if (!hidden) _binding?.googleMapsSwitch?.isChecked = app.preferences.googleMapsBridge
+        if (!hidden) {
+            _binding?.googleMapsSwitch?.isChecked = app.preferences.googleMapsBridge
+            _binding?.autoScreenOffSwitch?.isChecked = app.preferences.autoScreenOff
+        }
     }
 
     override fun onDestroyView() {

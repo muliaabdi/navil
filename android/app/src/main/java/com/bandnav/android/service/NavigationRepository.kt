@@ -6,6 +6,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import com.bandnav.android.BandConstants
 import com.bandnav.android.data.GeocodingService
 import com.bandnav.android.data.RoutingService
 import com.bandnav.android.data.SharedPlaceResolver
@@ -39,13 +40,17 @@ class NavigationRepository(
     private val onLog: (String) -> Unit = {}
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    private val _state = MutableStateFlow(NavUiState())
+    private val _state = MutableStateFlow(NavUiState(northUpLocked = preferences.northUpLocked))
     val state: StateFlow<NavUiState> = _state.asStateFlow()
 
     private val _isSimulating = MutableStateFlow(false)
     val isSimulating: StateFlow<Boolean> = _isSimulating.asStateFlow()
 
     private val offRouteTracker = OffRouteTracker()
+    private val turnProgressPolicy = TurnProgressPolicy()
+    private val compassTracker = CompassHeadingTracker(context) { azimuthDeg ->
+        onCompassHeading(azimuthDeg)
+    }
     private var activeDestination: PlaceResult? = null
     private var rerouteJob: Job? = null
     // Bumped on every new route request and on stop, so a slow response cannot overwrite a newer one.
@@ -54,6 +59,9 @@ class NavigationRepository(
     private val turnPassDetector = TurnPassDetector()
     private var listening = false
     private var simulationJob: Job? = null
+    private var currentSpeedMs = 0f
+    private var lastGpsBearing: Float? = null
+    private var compassAzimuth: Float? = null
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -70,6 +78,7 @@ class NavigationRepository(
     fun startLocationUpdates() {
         if (listening) return
         listening = true
+        compassTracker.start()
         runCatching {
             val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
@@ -99,7 +108,29 @@ class NavigationRepository(
     fun stopLocationUpdates() {
         if (!listening) return
         listening = false
+        compassTracker.stop()
+        compassAzimuth = null
         runCatching { locationManager.removeUpdates(locationListener) }
+    }
+
+    fun setNorthUpLocked(locked: Boolean) {
+        preferences.northUpLocked = locked
+        _state.update { current ->
+            val nextHeading = if (locked) {
+                0f
+            } else {
+                resolveEffectiveHeading(current.location, current.activeRoute)
+            }
+            current.copy(northUpLocked = locked, headingDegrees = nextHeading)
+        }
+    }
+
+    private fun onCompassHeading(azimuthDeg: Float) {
+        compassAzimuth = azimuthDeg
+        if (_isSimulating.value || preferences.northUpLocked) return
+        if (currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode == TravelMode.WALK) {
+            _state.update { it.copy(headingDegrees = azimuthDeg) }
+        }
     }
 
     suspend fun searchPlaces(query: String) = showSearchResults {
@@ -160,13 +191,23 @@ class NavigationRepository(
             if (requestId != routeRequestId) return@onSuccess
             activeDestination = place
             offRouteTracker.resetAll()
+            turnProgressPolicy.reset()
             stepIndex = if (route.steps.size > 1) 1 else 0
+            val step = resolveCurrentStep(route, origin)
+            val proj = RouteProgressProjector.project(route, origin)
             _state.update {
                 it.copy(
                     activeRoute = route,
                     isNavigating = true,
                     isRerouting = false,
-                    currentStep = resolveCurrentStep(route, origin)
+                    currentStep = step,
+                    headingDegrees = resolveEffectiveHeading(origin, route, proj.segmentBearingDegrees),
+                    remainingDistanceMeters = proj.remainingDistanceMeters,
+                    etaSeconds = proj.etaSeconds,
+                    turnProgress = computeTurnProgress(step),
+                    isOffRoute = false,
+                    offRouteMeters = 0,
+                    northUpLocked = preferences.northUpLocked
                 )
             }
         }.onFailure { err ->
@@ -182,9 +223,20 @@ class NavigationRepository(
         rerouteJob = null
         activeDestination = null
         offRouteTracker.resetAll()
+        turnProgressPolicy.reset()
         stepIndex = 0
         _state.update {
-            it.copy(activeRoute = null, currentStep = null, isNavigating = false, isRerouting = false)
+            it.copy(
+                activeRoute = null,
+                currentStep = null,
+                isNavigating = false,
+                isRerouting = false,
+                remainingDistanceMeters = 0.0,
+                etaSeconds = 0.0,
+                turnProgress = -1,
+                isOffRoute = false,
+                offRouteMeters = 0
+            )
         }
     }
 
@@ -203,12 +255,22 @@ class NavigationRepository(
         }
 
         stepIndex = 0
+        turnProgressPolicy.reset()
+        val startCoord = route.geometry.first()
+        val initialStep = resolveCurrentStep(route, startCoord)
+        val initialProj = RouteProgressProjector.project(route, startCoord)
         _state.update {
             it.copy(
                 activeRoute = route,
                 isNavigating = true,
                 errorMessage = null,
-                currentStep = resolveCurrentStep(route, route.geometry.first())
+                currentStep = initialStep,
+                remainingDistanceMeters = initialProj.remainingDistanceMeters,
+                etaSeconds = initialProj.etaSeconds,
+                turnProgress = computeTurnProgress(initialStep),
+                isOffRoute = false,
+                offRouteMeters = 0,
+                northUpLocked = preferences.northUpLocked
             )
         }
 
@@ -218,6 +280,7 @@ class NavigationRepository(
                 var idx = 0
                 while (isActive) {
                     val stepIdx = idx % route.steps.size
+                    stepIndex = stepIdx
                     val step = route.steps[stepIdx]
                     val fromCoord = route.geometry[stepIdx]
                     val toCoord = step.endCoord
@@ -235,13 +298,21 @@ class NavigationRepository(
                             fromCoord.latitude + (toCoord.latitude - fromCoord.latitude) * f,
                             fromCoord.longitude + (toCoord.longitude - fromCoord.longitude) * f
                         )
+                        val simStep = step.copy(distanceMeters = dists[j])
+                        val proj = RouteProgressProjector.project(route, interp)
                         _state.update {
                             it.copy(
                                 location = interp,
-                                headingDegrees = segBearing,
+                                headingDegrees = if (preferences.northUpLocked) 0f else segBearing,
                                 speedKmh = if (step.maneuver == TurnManeuver.ARRIVE) 0 else SIMULATION_SPEED_KMH,
                                 isNavigating = true,
-                                currentStep = step.copy(distanceMeters = dists[j])
+                                currentStep = simStep,
+                                remainingDistanceMeters = proj.remainingDistanceMeters,
+                                etaSeconds = proj.etaSeconds,
+                                turnProgress = computeTurnProgress(simStep),
+                                isOffRoute = false,
+                                offRouteMeters = 0,
+                                northUpLocked = preferences.northUpLocked
                             )
                         }
                         delay(1_500L)
@@ -285,13 +356,20 @@ class NavigationRepository(
 
     private fun publishSimulatedPosition(route: RouteData, coord: GeoCoord, heading: Float, speedKmh: Int) {
         val step = resolveCurrentStep(route, coord)
+        val proj = RouteProgressProjector.project(route, coord)
         _state.update {
             it.copy(
                 location = coord,
                 speedKmh = speedKmh,
-                headingDegrees = heading,
+                headingDegrees = if (preferences.northUpLocked) 0f else heading,
                 isNavigating = true,
-                currentStep = step
+                currentStep = step,
+                remainingDistanceMeters = proj.remainingDistanceMeters,
+                etaSeconds = proj.etaSeconds,
+                turnProgress = computeTurnProgress(step),
+                isOffRoute = false,
+                offRouteMeters = 0,
+                northUpLocked = preferences.northUpLocked
             )
         }
     }
@@ -318,10 +396,10 @@ class NavigationRepository(
             NavStep(TurnManeuver.TURN_LEFT, 133.0, "Jl. Tamblong", p4),
             NavStep(TurnManeuver.SLIGHT_LEFT, 133.0, "Jl. Lembong", p5),
             NavStep(TurnManeuver.U_TURN, 140.0, "Jl. Merdeka", p6),
-            NavStep(TurnManeuver.ARRIVE, 110.0, "Tujuan Simulasi", p7)
+            NavStep(TurnManeuver.ARRIVE, 110.0, "Demo Destination", p7)
         )
         return RouteData(
-            destinationName = "Simulasi Rute (Demo)",
+            destinationName = "Demo Route",
             geometry = listOf(origin, p1, p2, p3, p4, p5, p6, p7),
             steps = steps,
             totalDistanceMeters = 915.0,
@@ -346,36 +424,70 @@ class NavigationRepository(
     private fun onNewLocation(location: Location) {
         if (_isSimulating.value) return
         val coord = GeoCoord(location.latitude, location.longitude)
-        val speedKmh = (location.speed.coerceAtLeast(0f) * 3.6f).roundToInt()
-        val heading = if (location.hasBearing()) location.bearing else _state.value.headingDegrees
+        currentSpeedMs = location.speed.coerceAtLeast(0f)
+        if (location.hasBearing()) {
+            lastGpsBearing = location.bearing
+        }
+        val speedKmh = (currentSpeedMs * 3.6f).roundToInt()
         val current = _state.value
         val route = current.activeRoute
-        val step = if (route != null && current.isNavigating) {
-            resolveCurrentStep(route, coord)
-        } else {
-            null
-        }
-        _state.update {
-            it.copy(
-                location = coord,
-                speedKmh = speedKmh,
-                headingDegrees = heading,
-                currentStep = step
-            )
-        }
+        val acc = if (location.hasAccuracy()) location.accuracy else null
 
-        val dest = activeDestination
-        if (route != null && dest != null && current.isNavigating) {
-            val acc = if (location.hasAccuracy()) location.accuracy else null
-            val shouldReroute = offRouteTracker.shouldTriggerReroute(
-                point = coord,
-                polyline = route.geometry,
-                accuracyMeters = acc,
-                nowMs = System.currentTimeMillis(),
-                isRerouting = _state.value.isRerouting
-            )
-            if (shouldReroute) {
-                triggerReroute(origin = coord, destination = dest)
+        if (route != null && current.isNavigating) {
+            val step = resolveCurrentStep(route, coord)
+            val proj = RouteProgressProjector.project(route, coord)
+            val polyDist = if (route.geometry.size >= 2) {
+                OffRouteDetector.distanceToPolylineMeters(coord, route.geometry)
+            } else {
+                0.0
+            }
+            val offRoute = (acc == null || acc <= MAX_OFF_ROUTE_ACCURACY_M) &&
+                polyDist > BandConstants.OFF_ROUTE_ALERT_METERS
+            val offRouteM = if (offRoute) polyDist.roundToInt() else 0
+            val heading = resolveEffectiveHeading(coord, route, proj.segmentBearingDegrees)
+            _state.update {
+                it.copy(
+                    location = coord,
+                    speedKmh = speedKmh,
+                    headingDegrees = heading,
+                    currentStep = step,
+                    remainingDistanceMeters = proj.remainingDistanceMeters,
+                    etaSeconds = proj.etaSeconds,
+                    turnProgress = computeTurnProgress(step),
+                    isOffRoute = offRoute,
+                    offRouteMeters = offRouteM,
+                    northUpLocked = preferences.northUpLocked
+                )
+            }
+
+            val dest = activeDestination
+            if (dest != null) {
+                val shouldReroute = offRouteTracker.shouldTriggerReroute(
+                    point = coord,
+                    polyline = route.geometry,
+                    accuracyMeters = acc,
+                    nowMs = System.currentTimeMillis(),
+                    isRerouting = _state.value.isRerouting
+                )
+                if (shouldReroute) {
+                    triggerReroute(origin = coord, destination = dest)
+                }
+            }
+        } else {
+            val heading = resolveEffectiveHeading(coord, null)
+            _state.update {
+                it.copy(
+                    location = coord,
+                    speedKmh = speedKmh,
+                    headingDegrees = heading,
+                    currentStep = null,
+                    remainingDistanceMeters = 0.0,
+                    etaSeconds = 0.0,
+                    turnProgress = -1,
+                    isOffRoute = false,
+                    offRouteMeters = 0,
+                    northUpLocked = preferences.northUpLocked
+                )
             }
         }
     }
@@ -395,10 +507,19 @@ class NavigationRepository(
                 val latestLoc = _state.value.location ?: origin
                 stepIndex = if (newRoute.steps.size > 1) 1 else 0
                 offRouteTracker.reset()
+                turnProgressPolicy.reset()
+                val step = resolveCurrentStep(newRoute, latestLoc)
+                val proj = RouteProgressProjector.project(newRoute, latestLoc)
                 _state.update {
                     it.copy(
                         activeRoute = newRoute,
-                        currentStep = resolveCurrentStep(newRoute, latestLoc),
+                        currentStep = step,
+                        headingDegrees = resolveEffectiveHeading(latestLoc, newRoute, proj.segmentBearingDegrees),
+                        remainingDistanceMeters = proj.remainingDistanceMeters,
+                        etaSeconds = proj.etaSeconds,
+                        turnProgress = computeTurnProgress(step),
+                        isOffRoute = false,
+                        offRouteMeters = 0,
                         isRerouting = false,
                         errorMessage = null
                     )
@@ -410,6 +531,30 @@ class NavigationRepository(
                 onLog("Reroute skipped (offline): ${err.message}")
             }
         }
+    }
+
+    private fun resolveEffectiveHeading(
+        coord: GeoCoord?,
+        route: RouteData?,
+        fallbackSegmentBearing: Float? = null
+    ): Float {
+        if (preferences.northUpLocked) return 0f
+        val compass = compassAzimuth ?: compassTracker.latestAzimuthDegrees
+        if ((currentSpeedMs < BandConstants.COMPASS_MAX_SPEED_MS || preferences.travelMode == TravelMode.WALK) && compass != null) {
+            return compass
+        }
+        lastGpsBearing?.let { return it }
+        compass?.let { return it }
+        if (fallbackSegmentBearing != null) return fallbackSegmentBearing
+        if (coord != null && route != null) {
+            RouteProgressProjector.project(route, coord).segmentBearingDegrees?.let { return it }
+        }
+        return _state.value.headingDegrees
+    }
+
+    private fun computeTurnProgress(step: NavStep?): Int {
+        if (step == null) return -1
+        return turnProgressPolicy.resolve("${stepIndex}_${step.maneuver.name}_${step.streetName}", step.distanceMeters)
     }
 
     private fun formatDistance(meters: Double): String =
@@ -434,5 +579,6 @@ class NavigationRepository(
     private companion object {
         const val SIMULATION_SPEED_KMH = 20
         const val SIMULATION_TICK_MS = 1_200L
+        const val MAX_OFF_ROUTE_ACCURACY_M = 40f
     }
 }

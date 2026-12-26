@@ -4,7 +4,10 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.bandnav.android.model.GeoCoord
+import com.bandnav.android.model.TurnManeuver
+import com.bandnav.android.model.formatHudStatus
 import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.BandScreenSleepPolicy
 import com.bandnav.android.service.DarkMapSyncPolicy
 import com.bandnav.android.service.ExternalNavState
 import com.bandnav.android.service.MapFrameRenderer
@@ -12,7 +15,6 @@ import com.bandnav.android.service.MiBandBleManager
 import com.bandnav.android.service.MiBandSppClient
 import com.bandnav.android.service.NavigationRepository
 import com.bandnav.android.service.NavilForegroundService
-import com.bandnav.android.model.TurnManeuver
 import com.bandnav.android.service.TurnVibrationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,7 @@ class BandNavApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val vibrationPolicy = TurnVibrationPolicy()
     private val darkMapPolicy = DarkMapSyncPolicy()
+    private val sleepPolicy = BandScreenSleepPolicy()
     private val _externalNavState = MutableStateFlow(ExternalNavState())
     val externalNavState: StateFlow<ExternalNavState> = _externalNavState.asStateFlow()
     private val _latestDarkMap = MutableStateFlow<android.graphics.Bitmap?>(null)
@@ -80,6 +83,7 @@ class BandNavApplication : Application() {
     private fun startAppScopedBandStream() {
         var serviceRunning = false
         var wasStreaming = false
+        var wasSleeping = false
         appScope.launch {
             while (true) {
                 var mapSent = false
@@ -110,6 +114,10 @@ class BandNavApplication : Application() {
                 }
 
                 if (useGoogleMaps) {
+                    if (wasSleeping) {
+                        wasSleeping = false
+                        sleepPolicy.reset()
+                    }
                     if (!sppClient.isAuthenticated && preferences.macAddress != null && preferences.authKeyHex != null) {
                         sppClient.ensureConnected(preferences) { msg -> bleManager.logExternal(msg) }
                     }
@@ -146,7 +154,29 @@ class BandNavApplication : Application() {
                             sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
                             delay(650L)
                         }
-                        val vibMode = vibrationPolicy.resolve(step.distanceMeters, "${step.maneuver.name}_${step.streetName}", state.speedKmh, step.maneuver == TurnManeuver.ARRIVE)
+                        val maneuverKey = "${step.maneuver.name}_${step.streetName}"
+                        val isArrival = step.maneuver == TurnManeuver.ARRIVE
+                        val vibMode = vibrationPolicy.resolve(step.distanceMeters, maneuverKey, state.speedKmh, isArrival)
+                        val shouldSleep = sleepPolicy.shouldSleep(
+                            nowMs = System.currentTimeMillis(),
+                            autoScreenOff = preferences.autoScreenOff,
+                            distanceToTurnMeters = step.distanceMeters,
+                            maneuverKey = maneuverKey,
+                            isArrival = isArrival,
+                            isOffRoute = state.isOffRoute,
+                            vibrateMode = vibMode
+                        )
+                        // Force an immediate fresh dark map frame upon waking before an upcoming turn.
+                        if (wasSleeping && !shouldSleep) {
+                            darkMapPolicy.reset()
+                        }
+                        wasSleeping = shouldSleep
+                        val hudStatus = formatHudStatus(
+                            etaSeconds = state.etaSeconds,
+                            remainingMeters = state.remainingDistanceMeters,
+                            isOffRoute = state.isOffRoute,
+                            offRouteMeters = state.offRouteMeters
+                        )
                         suspend fun sendVector() = sppClient.sendNavVector(
                             speedKmh = state.speedKmh,
                             distance = step.formattedDistance(),
@@ -155,6 +185,10 @@ class BandNavApplication : Application() {
                             vibrate = vibMode.isNotEmpty(),
                             vibrateMode = vibMode,
                             orientation = preferences.bandOrientation,
+                            statusText = hudStatus,
+                            progress = state.turnProgress,
+                            sleep = shouldSleep,
+                            offRoute = state.isOffRoute,
                             onLog = { msg -> bleManager.logExternal(msg) }
                         )
                         suspend fun sendMap() = sendDarkMapIfNeeded(
@@ -164,10 +198,9 @@ class BandNavApplication : Application() {
                             maneuver = step.maneuver.name,
                             orientation = preferences.bandOrientation
                         )
-                        // The HUD goes first so it never waits on a map upload, which takes over a
-                        // second and is skipped while the repeating buzz needs every tick.
+                        // Skip JPEG render and chunked SPP map upload while sleeping or repeating the 30 m buzz.
                         sendVector()
-                        if (vibMode != "long") mapSent = sendMap()
+                        if (!shouldSleep && vibMode != "long") mapSent = sendMap()
                         if (serviceRunning) {
                             NavilForegroundService.updateText(
                                 this@BandNavApplication,
@@ -177,6 +210,10 @@ class BandNavApplication : Application() {
                         wasStreaming = true
                     }
                 } else if (hudNoRoute) {
+                    if (wasSleeping) {
+                        wasSleeping = false
+                        sleepPolicy.reset()
+                    }
                     if (!wasStreaming) {
                         sppClient.launchBandApp { msg -> bleManager.logExternal(msg) }
                         delay(650L)
@@ -196,8 +233,10 @@ class BandNavApplication : Application() {
                         sppClient.sendNavIdle { msg -> bleManager.logExternal(msg) }
                     }
                     wasStreaming = false
+                    wasSleeping = false
                     vibrationPolicy.reset()
                     darkMapPolicy.reset()
+                    sleepPolicy.reset()
                     _latestDarkMap.value = null
                 }
 

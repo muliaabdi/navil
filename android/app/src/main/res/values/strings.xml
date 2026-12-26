@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Navil</string>
     <string name="app_subtitle">Route &amp; Band</string>
+    <string name="header_subtitle">· Route &amp; Band</string>
     <string name="nav_home">Band</string>
     <string name="nav_map">Navigate</string>
     <string name="nav_settings">Settings</string>
@@ -10,8 +11,15 @@
     <string name="mode_walk">Walk</string>
     <string name="origin_default">Current location</string>
     <string name="search_hint">Destination...</string>
+    <string name="search_button">Search</string>
     <string name="preview_band">Band Preview</string>
+    <string name="simulate_nav">Simulate</string>
+    <string name="stop_sim">Stop Sim</string>
     <string name="stop_nav">Stop</string>
     <string name="refresh_frame">Refresh Frame</string>
     <string name="send_test">Send Test</string>
+    <string name="compass_heading_up">▲ Heading-up</string>
+    <string name="compass_north_up">N North-up</string>
+    <string name="auto_screen_off_title">Auto screen-off</string>
+    <string name="auto_screen_off_subtitle">Sleep on straight roads, wake &lt;= 120 m before turns</string>
 </resources>

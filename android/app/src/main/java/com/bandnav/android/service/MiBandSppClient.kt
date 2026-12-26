@@ -101,12 +101,32 @@ class MiBandSppClient(context: Context) {
         vibrate: Boolean = false,
         vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
+        statusText: String = "",
+        progress: Int = -1,
+        sleep: Boolean = false,
+        offRoute: Boolean = false,
         onLog: (String) -> Unit
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName is not available yet.")
         streamMutex.withLock {
-            streamer.sendVector(keys, packageName, fp, speedKmh, distance, street, maneuver, vibrate, vibrateMode, orientation, onLog)
+            streamer.sendVector(
+                keys = keys,
+                packageName = packageName,
+                fingerprint = fp,
+                speedKmh = speedKmh,
+                distance = distance,
+                street = street,
+                maneuver = maneuver,
+                vibrate = vibrate,
+                vibrateMode = vibrateMode,
+                orientation = orientation,
+                statusText = statusText,
+                progress = progress,
+                sleep = sleep,
+                offRoute = offRoute,
+                onLog = onLog
+            )
         }
     }
 
