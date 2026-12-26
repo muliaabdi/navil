@@ -13,6 +13,54 @@ final class MiBandNavStreamer {
         self.link = link
     }
 
+    static func buildVectorPayload(
+        speedKmh: Int,
+        distance: String,
+        street: String,
+        maneuver: String,
+        vibrate: Bool,
+        vibrateMode: String? = nil,
+        orientation: String = "portrait",
+        statusText: String = "",
+        progress: Int = -1,
+        sleep: Bool = false,
+        offRoute: Bool = false
+    ) -> [String: Any] {
+        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
+        var obj: [String: Any] = [
+            "type": "vec",
+            "speed": speedKmh,
+            "distance": distance,
+            "street": street,
+            "maneuver": maneuver,
+            "vibrate": vibValue,
+            "orientation": orientation,
+            "sleep": sleep,
+            "offRoute": offRoute
+        ]
+        if !statusText.isEmpty {
+            obj["statusText"] = statusText
+        }
+        if progress >= 0 {
+            obj["progress"] = progress
+        }
+        return obj
+    }
+
+    static func dedupSignature(
+        speedKmh: Int,
+        distance: String,
+        street: String,
+        maneuver: String,
+        orientation: String,
+        statusText: String,
+        progress: Int,
+        sleep: Bool,
+        offRoute: Bool
+    ) -> String {
+        "\(speedKmh)|\(distance)|\(street)|\(maneuver)|\(orientation)|\(statusText)|\(progress)|\(sleep)|\(offRoute)"
+    }
+
     func sendNavVector(
         packageName: String = NavilConstants.bandPackage,
         speedKmh: Int,
@@ -21,7 +69,11 @@ final class MiBandNavStreamer {
         maneuver: String,
         vibrate: Bool,
         vibrateMode: String? = nil,
-        orientation: String = "portrait"
+        orientation: String = "portrait",
+        statusText: String = "",
+        progress: Int = -1,
+        sleep: Bool = false,
+        offRoute: Bool = false
     ) {
         guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else {
             if !link.isAuthenticated { link.connectDirectly() }
@@ -33,9 +85,18 @@ final class MiBandNavStreamer {
             return
         }
 
-        let vibValue: Any = vibrateMode ?? (vibrate ? "short" : false)
-        // Unchanged HUDs are skipped to spare the band; the periodic resend covers a reopened app.
-        let state = "\(speedKmh)|\(distance)|\(street)|\(maneuver)|\(orientation)"
+        // Unchanged HUDs are skipped to spare BLE airtime; periodic resend covers a reopened band app.
+        let state = Self.dedupSignature(
+            speedKmh: speedKmh,
+            distance: distance,
+            street: street,
+            maneuver: maneuver,
+            orientation: orientation,
+            statusText: statusText,
+            progress: progress,
+            sleep: sleep,
+            offRoute: offRoute
+        )
         if !vibrate && state == lastVector && Date().timeIntervalSince(lastVectorDate) < 5 { return }
         lastVector = state
         lastVectorDate = Date()
@@ -43,15 +104,19 @@ final class MiBandNavStreamer {
         let statusCmd = MiWearProtocol.buildThirdPartyAppStatus(packageName: packageName, fingerprint: fp, status: 1)
         link.sendEncryptedCommand(statusCmd)
 
-        let obj: [String: Any] = [
-            "type": "vec",
-            "speed": speedKmh,
-            "distance": distance,
-            "street": street,
-            "maneuver": maneuver,
-            "vibrate": vibValue,
-            "orientation": orientation
-        ]
+        let obj = Self.buildVectorPayload(
+            speedKmh: speedKmh,
+            distance: distance,
+            street: street,
+            maneuver: maneuver,
+            vibrate: vibrate,
+            vibrateMode: vibrateMode,
+            orientation: orientation,
+            statusText: statusText,
+            progress: progress,
+            sleep: sleep,
+            offRoute: offRoute
+        )
         guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
         link.sendEncryptedCommand(msgCmd)

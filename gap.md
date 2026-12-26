@@ -20,6 +20,63 @@ Daftar temuan audit Clean Code, DRY, Scalability, Resilience, dan `antislop-code
 
 ---
 
+## Swarm v0.9.31 (2026-12-26): Belum Selesai
+
+Swarm terhenti karena kuota model habis (reset sekitar 2026-12-26 19:45 UTC). Tidak ada branch yang sudah direview, di-merge ke `main`, atau lolos build. Semua status di bawah belum diverifikasi.
+
+### Status per branch
+
+| Branch | Lokasi | Status |
+| :--- | :--- | :--- |
+| `swarm/band-rpk` | commit `27b55be`, worktree swarm | Dikomit. Belum direview. RPK `0.9.31` (versionCode `57`, 56.785 B) sudah disalin ke `android/.../assets/navil.rpk` dan `ios/Resources/navil.rpk`. Belum diuji di Mi Band 9. |
+| `swarm/android-ux-battery` | commit `6f6484a`, worktree swarm | Dikomit. Belum direview. Gradle `testDebugUnitTest assembleDebug` belum terbukti hijau. |
+| `swarm/tiles-routing` | worktree swarm, **belum dikomit** | File sudah diubah tetapi belum ada commit, belum ada bukti build/test. Lihat daftar di bawah. |
+| `swarm/ios-parity` | **belum dikomit**, perubahan ada di working tree `/home/muliaabdi/Projects/band-nav`, yang sedang checkout branch ini (bukan `main`) | Belum dikompilasi (butuh macOS). Worker berjalan di workspace utama, jadi `git checkout main` akan membawa perubahan yang belum dikomit. Komit dulu atau stash. |
+
+### Belum dikerjakan sama sekali
+
+- **Review `verifier`**: tidak ada branch yang diperiksa (kontrak JSON `sleep` / `statusText` / `progress` / `offRoute` antara band-app, Android, dan iOS belum dicocokkan).
+- **Merge empat branch ke `main`** dan penyelesaian konflik.
+- **Penyambungan antar-slice** yang sengaja ditunda ke verifier:
+  - `TileRepository.init(this)` di `BandNavApplication.onCreate()`.
+  - `NavigationFragment.setupMap()` pakai `SharedTileModuleProvider.attachTo(mapView, darkMode)`, bukan `GoogleTileSources`.
+  - `NavigationRepository` memanggil `TileRepository.prefetchRouteCorridor(route.geometry)` di `repoScope` (batalkan job lama saat rute baru atau stop).
+  - `BandPreferences.avoidTolls` diteruskan ke `RoutingService.calculateRoute(..., avoidTolls, viaPoints)`. Preferensi `avoidTolls` belum ada di `BandPreferences`.
+- **Verifikasi bersih**: `git grep` tidak boleh menemukan `mt0..3.google.com` atau `TOMTOM_API_KEY` di repo.
+- **README.md**: versi `v0.9.31` dan daftar fitur (Photon, Valhalla POST, cache tile bersama, kompas, auto screen-off, ETA/progress di HUD) belum diperbarui.
+
+### Detail `swarm/tiles-routing` (belum dikomit)
+
+Sudah diubah di worktree: `build.gradle.kts`, `GeocodingService.kt`, `RoutingService.kt`, `ValhallaRoute.kt`, `GoogleTileSources.kt`, `MapFrameRenderer.kt`, `ValhallaRouteTest.kt`. File baru: `TileRepository.kt`, `SharedTileModuleProvider.kt`, `GeocodingServiceTest.kt`, `TileRepositoryTest.kt`.
+
+Yang masih harus dipastikan:
+- Kompilasi dan semua unit test lolos.
+- `HttpJsonClient.postJson` ada dan dipakai Valhalla.
+- Motor tidak pernah jatuh ke OSRM mobil.
+- `MapFrameRenderer` tetap menghasilkan frame `192x345` / `224x192` dengan JPEG `<= BandConstants.MAP_MAX_BYTES`.
+- Tidak ada referensi `mt*.google.com` tersisa, dan `local.properties` tidak ikut komit.
+
+### Detail `swarm/ios-parity` (belum dikomit)
+
+Perubahan di working tree: `ios/Services/{BandStreamController,MiBandBLEManager,MiBandNavStreamer,NavRoute,NavigationEngine,NavilConstants,OsrmRouter}.swift`, `ios/Views/{BandHomeTabView,NavigationTabView}.swift`, `project.yml`, `.github/workflows/build-ios.yml`. `TomTomSearch.swift` dihapus (staged). File baru: `NavPolicies.swift`, `PhotonSearch.swift`, `iosTests/NavilParityTests.swift`.
+
+Yang masih harus dipastikan:
+- Compile dan test di macOS (`xcodegen generate`, lalu `xcodebuild test`). Belum pernah dikompilasi di Linux maupun macOS.
+- Tidak ada `TOMTOM_API_KEY` / `TomTomApiKey` tersisa di `ios/`, `project.yml`, dan workflow.
+- Teks `NS*UsageDescription` dan UI di `ios/Views/` sudah bahasa Inggris semua.
+- Kunci JSON `sleep` / `statusText` / `progress` / `offRoute` identik dengan `band-app`.
+- `BandStreamController` benar-benar melewati `sendDarkMapIfNeeded()` selama sleep dan memaksa refresh saat bangun.
+- Langkah test di `build-ios.yml` jalan.
+
+### Cara melanjutkan
+
+1. Setelah kuota pulih, komit dulu perubahan `ios-parity` di working tree utama (atau stash) supaya `main` bisa di-checkout lagi.
+2. Minta `tiles-routing` mengomit hasilnya dan memperbaiki apa pun yang gagal build.
+3. Jalankan `verifier`: review keempat branch, merge ke `main`, sambungkan seam di atas, lalu `gradle -p android testDebugUnitTest assembleDebug`.
+4. Perbarui README, lalu centang item Backlog Aktif yang sudah tertutup (Google tile, TomTom, server rute, teks UI Indonesia).
+
+---
+
 ## Backlog Aktif
 
 ### Verifikasi

@@ -118,7 +118,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 connectDirectly()
             }
         } catch {
-            appendLog("Folder Mi Fitness error: \(error.localizedDescription)")
+            appendLog("Mi Fitness folder error: \(error.localizedDescription)")
         }
     }
 
@@ -274,7 +274,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         maneuver: String,
         vibrate: Bool,
         vibrateMode: String? = nil,
-        orientation: String = "portrait"
+        orientation: String = "portrait",
+        statusText: String = "",
+        progress: Int = -1,
+        sleep: Bool = false,
+        offRoute: Bool = false
     ) {
         streamer.sendNavVector(
             packageName: packageName,
@@ -284,7 +288,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             maneuver: maneuver,
             vibrate: vibrate,
             vibrateMode: vibrateMode,
-            orientation: orientation
+            orientation: orientation,
+            statusText: statusText,
+            progress: progress,
+            sleep: sleep,
+            offRoute: offRoute
         )
     }
 

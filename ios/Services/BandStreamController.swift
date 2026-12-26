@@ -1,15 +1,16 @@
 import CoreLocation
 import UIKit
 
-/// App-wide band streaming loop, mirroring `startAppScopedBandStream()` on Android:
-/// route navigation, then "free ride" speedometer, otherwise standby.
+/// App-wide band streaming loop mirroring Android's `startAppScopedBandStream()`.
 @MainActor
 final class BandStreamController {
     private let navEngine: NavigationEngine
     private let bleManager: MiBandBLEManager
 
     private var wasStreaming = false
+    private var wasSleeping = false
     private var mapSent = false
+    private var sleepPolicy = BandScreenSleepPolicy()
     private var lastShortVibrateKey: String?
     private var lastLongVibrateKey: String?
     private var lastMapLocation: CLLocation?
@@ -26,6 +27,10 @@ final class BandStreamController {
 
     private var orientation: String {
         UserDefaults.standard.string(forKey: "band_orientation") ?? "portrait"
+    }
+
+    private var autoScreenOff: Bool {
+        UserDefaults.standard.object(forKey: "auto_screen_off") as? Bool ?? true
     }
 
     func run() async {
@@ -49,6 +54,8 @@ final class BandStreamController {
         if navEngine.isNavigating, navEngine.currentStep != nil {
             await streamNavigation()
         } else if freeRide {
+            sleepPolicy.reset()
+            wasSleeping = false
             await launchBandAppIfNeeded()
             bleManager.sendNavVector(
                 speedKmh: navEngine.speedKmh,
@@ -56,7 +63,8 @@ final class BandStreamController {
                 street: "Free ride",
                 maneuver: "STRAIGHT",
                 vibrate: false,
-                orientation: orientation
+                orientation: orientation,
+                statusText: "Free ride"
             )
         } else {
             enterStandby()
@@ -65,17 +73,36 @@ final class BandStreamController {
 
     private func streamNavigation() async {
         guard bleManager.isAuthenticated else {
-            // The band may have closed Navil meanwhile, so open it again once reconnected.
             wasStreaming = false
             bleManager.connectDirectly()
             return
         }
         await launchBandAppIfNeeded()
-        // Navigation may have been stopped while the band app was opening.
         guard navEngine.isNavigating, let step = navEngine.currentStep else { return }
+
         let mode = vibrateMode(for: step)
-        // The HUD goes first so it never waits on a map upload, which takes over a second and is
-        // skipped while the repeating buzz needs every tick.
+        let shouldSleep = sleepPolicy.shouldSleep(
+            now: Date(),
+            autoScreenOff: autoScreenOff,
+            distanceToTurnMeters: step.distanceMeters,
+            maneuverKey: step.maneuver.velaKey,
+            isArrival: step.maneuver == .arrive,
+            isOffRoute: navEngine.isOffRoute,
+            vibrateMode: mode
+        )
+        if wasSleeping && !shouldSleep {
+            resetMapCache()
+        }
+        wasSleeping = shouldSleep
+
+        let statusText = HudFormatter.formatStatus(
+            etaSeconds: navEngine.etaSeconds,
+            remainingMeters: navEngine.remainingDistanceMeters,
+            isOffRoute: navEngine.isOffRoute,
+            offRouteMeters: navEngine.offRouteMeters
+        )
+
+        // Send HUD vector first; skip JPEG rendering and BLE chunk upload completely while sleeping or buzzing long.
         bleManager.sendNavVector(
             speedKmh: navEngine.speedKmh,
             distance: step.formattedDistance,
@@ -83,28 +110,25 @@ final class BandStreamController {
             maneuver: step.maneuver.velaKey,
             vibrate: mode != nil,
             vibrateMode: mode,
-            orientation: orientation
+            orientation: orientation,
+            statusText: statusText,
+            progress: navEngine.turnProgress,
+            sleep: shouldSleep,
+            offRoute: navEngine.isOffRoute
         )
-        if mode != "long" {
+        if !shouldSleep && mode != "long" {
             await sendDarkMapIfNeeded()
         }
     }
 
     private func launchBandAppIfNeeded() async {
-        // Without a fingerprint the launch is a no-op, so retry on a later tick.
         guard !wasStreaming, bleManager.appFingerprints[NavilConstants.bandPackage] != nil else { return }
         bleManager.launchBandApp()
         wasStreaming = true
         try? await Task.sleep(nanoseconds: 650_000_000)
     }
 
-    private func enterStandby() {
-        if wasStreaming {
-            bleManager.sendNavIdle()
-        }
-        wasStreaming = false
-        lastShortVibrateKey = nil
-        lastLongVibrateKey = nil
+    private func resetMapCache() {
         lastMapLocation = nil
         lastMapDate = .distantPast
         lastMapOrientation = ""
@@ -113,8 +137,18 @@ final class BandStreamController {
         lastMapRouteId = nil
     }
 
-    /// Short buzz once at 50 m, then a long buzz on every tick at 30 m until the turn is passed.
-    /// Repeating pauses while stopped. Arrival buzzes long only once, since the rider stays there.
+    private func enterStandby() {
+        if wasStreaming {
+            bleManager.sendNavIdle()
+        }
+        wasStreaming = false
+        wasSleeping = false
+        sleepPolicy.reset()
+        lastShortVibrateKey = nil
+        lastLongVibrateKey = nil
+        resetMapCache()
+    }
+
     private func vibrateMode(for step: NavStepInfo) -> String? {
         let key = "\(step.maneuver.velaKey)_\(step.streetName)"
         let lead = Double(navEngine.speedKmh) / 3.6 * NavilConstants.vibrateLeadSeconds
@@ -148,7 +182,7 @@ final class BandStreamController {
         let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
         let route = navEngine.activeRoute
         let routeId = route.map { ObjectIdentifier($0) }
-        let headingDelta = abs(((heading - lastMapHeading + 540).truncatingRemainder(dividingBy: 360)) - 180)
+        let headingDelta = CompassMath.angularDeltaDegrees(lastMapHeading, heading)
         guard lastMapLocation == nil
             || lastMapRouteId != routeId
             || lastMapManeuver != maneuver

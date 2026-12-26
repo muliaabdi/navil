@@ -9,7 +9,10 @@ struct NavigationTabView: View {
     @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
     @State private var query: String = ""
     @State private var mapHeading: CLLocationDirection = 0
-    @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+    @State private var cameraPosition: MapCameraPosition = .userLocation(
+        followsHeading: !UserDefaults.standard.bool(forKey: "north_up_locked"),
+        fallback: .automatic
+    )
     @State private var bandFrameImage: UIImage?
     @State private var bandFrameData: Data?
     @State private var bandFrameBytes: Int = 0
@@ -38,6 +41,7 @@ struct NavigationTabView: View {
                 }
 
                 travelModeSelector
+                routeOptionsBar
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -144,37 +148,75 @@ struct NavigationTabView: View {
                         cameraPosition = .camera(MapCamera(
                             centerCoordinate: location.coordinate,
                             distance: 900,
-                            heading: navEngine.headingDegrees
+                            heading: navEngine.northUpLocked ? 0 : navEngine.headingDegrees
                         ))
                     }
                     .onChange(of: navEngine.isSimulating) { _, simulating in
                         if !simulating {
-                            cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+                            cameraPosition = .userLocation(followsHeading: !navEngine.northUpLocked, fallback: .automatic)
+                        }
+                    }
+                    .onChange(of: navEngine.northUpLocked) { _, locked in
+                        if navEngine.isSimulating, let location = navEngine.userLocation {
+                            cameraPosition = .camera(MapCamera(
+                                centerCoordinate: location.coordinate,
+                                distance: 900,
+                                heading: locked ? 0 : navEngine.headingDegrees
+                            ))
+                        } else {
+                            cameraPosition = .userLocation(followsHeading: !locked, fallback: .automatic)
                         }
                     }
 
                     VStack(spacing: 8) {
                         if let step = navEngine.currentStep {
-                            HStack(spacing: 12) {
-                                Image(systemName: step.maneuver.systemImageName)
-                                    .font(.title2.bold())
-                                    .foregroundStyle(.white)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(step.formattedDistance)
-                                        .font(.title3.bold())
-                                        .foregroundStyle(.white)
-                                    Text(navEngine.isRerouting ? "Rerouting... · \(step.streetName)" : step.streetName)
-                                        .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.9))
-                                        .lineLimit(1)
+                            let hudStatus = HudFormatter.formatStatus(
+                                etaSeconds: navEngine.etaSeconds,
+                                remainingMeters: navEngine.remainingDistanceMeters,
+                                isOffRoute: navEngine.isOffRoute,
+                                offRouteMeters: navEngine.offRouteMeters
+                            )
+                            VStack(alignment: .leading, spacing: 8) {
+                                if navEngine.turnProgress >= 0 {
+                                    GeometryReader { bar in
+                                        ZStack(alignment: .leading) {
+                                            Capsule()
+                                                .fill(Color.white.opacity(0.18))
+                                            Capsule()
+                                                .fill(navEngine.isOffRoute ? Color.red : Color.teal)
+                                                .frame(width: max(8, bar.size.width * CGFloat(navEngine.turnProgress) / 100.0))
+                                        }
+                                    }
+                                    .frame(height: 4)
                                 }
-                                Spacer()
-                                Text("\(navEngine.speedKmh) km/h")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.blue, in: Capsule())
-                                    .foregroundStyle(.white)
+
+                                HStack(spacing: 12) {
+                                    Image(systemName: step.maneuver.systemImageName)
+                                        .font(.title2.bold())
+                                        .foregroundStyle(.white)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(step.formattedDistance)
+                                                .font(.title3.bold())
+                                                .foregroundStyle(.white)
+                                            Text("· \(hudStatus)")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(navEngine.isOffRoute ? Color.red : Color.teal)
+                                                .lineLimit(1)
+                                        }
+                                        Text(navEngine.isRerouting ? "Rerouting... · \(step.streetName)" : step.streetName)
+                                            .font(.caption)
+                                            .foregroundStyle(.white.opacity(0.9))
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text("\(navEngine.speedKmh) km/h")
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color.blue, in: Capsule())
+                                        .foregroundStyle(.white)
+                                }
                             }
                             .padding(12)
                             .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 16))
@@ -278,6 +320,60 @@ struct NavigationTabView: View {
         }
         .padding(.horizontal)
         .padding(.top, 8)
+    }
+
+    private var routeOptionsBar: some View {
+        let palette = NavilPalette(isDark: darkMode)
+        return HStack(spacing: 8) {
+            Button {
+                navEngine.setNorthUpLocked(!navEngine.northUpLocked)
+                Task { await refreshBandFrame() }
+            } label: {
+                Label(
+                    navEngine.northUpLocked ? "North-up" : "Heading-up",
+                    systemImage: navEngine.northUpLocked ? "safari" : "location.north.line.fill"
+                )
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .foregroundStyle(navEngine.northUpLocked ? palette.onInk : palette.ink)
+                .background(navEngine.northUpLocked ? palette.teal : palette.surface, in: Capsule())
+                .overlay(Capsule().stroke(navEngine.northUpLocked ? palette.teal : palette.border))
+            }
+            .buttonStyle(.plain)
+
+            if navEngine.travelMode == .car {
+                Button {
+                    Task {
+                        await navEngine.setAvoidTolls(!navEngine.avoidTolls)
+                        await refreshBandFrame()
+                    }
+                } label: {
+                    Label(
+                        "Avoid tolls",
+                        systemImage: navEngine.avoidTolls ? "checkmark.circle.fill" : "circle"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .foregroundStyle(navEngine.avoidTolls ? palette.onInk : palette.ink)
+                    .background(navEngine.avoidTolls ? palette.teal : palette.surface, in: Capsule())
+                    .overlay(Capsule().stroke(navEngine.avoidTolls ? palette.teal : palette.border))
+                }
+                .buttonStyle(.plain)
+            } else if navEngine.travelMode == .motor {
+                Label("No tolls", systemImage: "checkmark.shield.fill")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .foregroundStyle(palette.teal)
+                    .background(palette.tealSoft, in: Capsule())
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal)
+        .padding(.top, 6)
     }
 
     private func refreshBandFrame() async {

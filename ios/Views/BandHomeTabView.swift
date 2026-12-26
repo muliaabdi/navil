@@ -7,6 +7,7 @@ struct BandHomeTabView: View {
 
     @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false
     @AppStorage("hud_without_route") private var hudWithoutRoute: Bool = false
+    @AppStorage("auto_screen_off") private var autoScreenOff: Bool = true
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @State private var showHowToConnect: Bool = false
 
@@ -97,6 +98,24 @@ struct BandHomeTabView: View {
                         }
                         Spacer()
                         Toggle("", isOn: $hudWithoutRoute)
+                            .labelsHidden()
+                            .tint(teal)
+                    }
+                    .padding(.vertical, 8)
+
+                    Divider()
+
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Auto screen-off")
+                                .font(.caption.bold())
+                                .foregroundStyle(ink)
+                            Text("Sleep on straight roads, wake <= 120 m before turns")
+                                .font(.caption2)
+                                .foregroundStyle(muted)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $autoScreenOff)
                             .labelsHidden()
                             .tint(teal)
                     }
@@ -249,7 +268,7 @@ struct BandHomeTabView: View {
             Text(
                 "1. Paste your 32-hex authKey in Settings once.\n" +
                     "2. Tap Connect here.\n" +
-                    "3. Search or paste a Google Maps link in Navigate (routed via MapKit).\n" +
+                    "3. Search a place or paste a Google Maps link in Navigate.\n" +
                     "4. Tap Install / Update RPK to install the bundled Navil RPK."
             )
         }
@@ -260,7 +279,17 @@ struct BandHomeTabView: View {
         let speed = navEngine.speedKmh
         let dist = navEngine.currentStep?.formattedDistance ?? "-- m"
         let arrowIcon = navEngine.currentStep?.maneuver.systemImageName ?? "arrow.up"
-        let status = navEngine.isNavigating ? "Live" : (bleManager.isAuthenticated ? "Connected" : "Standby")
+        let status = navEngine.isNavigating
+            ? HudFormatter.formatStatus(
+                etaSeconds: navEngine.etaSeconds,
+                remainingMeters: navEngine.remainingDistanceMeters,
+                isOffRoute: navEngine.isOffRoute,
+                offRouteMeters: navEngine.offRouteMeters
+            )
+            : (bleManager.isAuthenticated ? "Connected" : "Standby")
+        let statusColor = (navEngine.isNavigating && navEngine.isOffRoute)
+            ? Color(red: 0xF8 / 255, green: 0x71 / 255, blue: 0x71 / 255)
+            : bandMint
 
         // Same rule as the band: idle screen unless a route or free ride is streaming.
         let isStandby = !navEngine.isNavigating && !(hudWithoutRoute && bleManager.isAuthenticated)
@@ -336,13 +365,27 @@ struct BandHomeTabView: View {
                         .background(teal.opacity(0.94), in: Capsule())
                         .padding(.bottom, 12)
 
-                        VStack(spacing: 8) {
+                        VStack(spacing: 6) {
+                            if navEngine.isNavigating && navEngine.turnProgress >= 0 {
+                                GeometryReader { bar in
+                                    ZStack(alignment: .leading) {
+                                        Capsule()
+                                            .fill(Color(white: 0.16))
+                                        Capsule()
+                                            .fill(navEngine.isOffRoute ? Color.red : teal)
+                                            .frame(width: max(6, bar.size.width * CGFloat(navEngine.turnProgress) / 100.0))
+                                    }
+                                }
+                                .frame(height: 3)
+                                .padding(.horizontal, 14)
+                            }
                             Text(dist)
                                 .font(.system(size: 24, weight: .bold))
                                 .foregroundStyle(.white)
                             Text(status)
                                 .font(.system(size: 9))
-                                .foregroundStyle(bandMint)
+                                .foregroundStyle(statusColor)
+                                .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 104)
@@ -396,13 +439,24 @@ struct BandHomeTabView: View {
             bandOrientation = value
             // A vector packet takes the band out of standby, so only send one while streaming.
             if bleManager.isAuthenticated && (navEngine.isNavigating || hudWithoutRoute) {
+                let statusText = navEngine.isNavigating
+                    ? HudFormatter.formatStatus(
+                        etaSeconds: navEngine.etaSeconds,
+                        remainingMeters: navEngine.remainingDistanceMeters,
+                        isOffRoute: navEngine.isOffRoute,
+                        offRouteMeters: navEngine.offRouteMeters
+                    )
+                    : "Free ride"
                 bleManager.sendNavVector(
                     speedKmh: navEngine.speedKmh,
                     distance: navEngine.currentStep?.formattedDistance ?? "-- m",
-                    street: "",
+                    street: navEngine.currentStep?.streetName ?? "",
                     maneuver: navEngine.currentStep?.maneuver.velaKey ?? "STRAIGHT",
                     vibrate: false,
-                    orientation: value
+                    orientation: value,
+                    statusText: statusText,
+                    progress: navEngine.isNavigating ? navEngine.turnProgress : -1,
+                    offRoute: navEngine.isOffRoute
                 )
             }
         } label: {
