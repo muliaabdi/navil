@@ -198,6 +198,48 @@
                 android:orientation="horizontal"
                 android:paddingVertical="6dp">
 
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/auto_screen_off_title"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/auto_screen_off_subtitle"
+                        android:textColor="@color/navil_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/autoScreenOffSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    app:thumbTint="@color/navil_surface"
+                    app:trackTint="@color/navil_teal" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/navil_border" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -260,7 +302,7 @@
                     android:id="@+id/bandPreviewImage"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:contentDescription="Preview layar Mi Band 9"
+                    android:contentDescription="Mi Band 9 screen preview"
                     android:scaleType="centerCrop"
                     app:shapeAppearanceOverlay="@style/ShapeAppearance.Navil.BandScreen" />
             </FrameLayout>
@@ -291,7 +333,7 @@
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:background="@drawable/bg_icon_circle_muted"
-                            android:contentDescription="Baterai"
+                            android:contentDescription="Battery"
                             android:padding="8dp"
                             android:src="@android:drawable/ic_lock_idle_charging"
                             app:tint="@color/navil_ink" />
@@ -333,7 +375,7 @@
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:background="@drawable/bg_icon_circle_teal"
-                            android:contentDescription="Navigasi"
+                            android:contentDescription="Display"
                             android:padding="8dp"
                             android:src="@android:drawable/ic_dialog_map"
                             app:tint="@color/navil_teal" />
@@ -381,7 +423,7 @@
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:background="@drawable/bg_icon_circle_teal"
-                            android:contentDescription="Aplikasi"
+                            android:contentDescription="Apps"
                             android:padding="8dp"
                             android:src="@android:drawable/ic_menu_sort_by_size"
                             app:tint="@color/navil_teal" />
@@ -538,7 +580,7 @@
                 <ImageView
                     android:layout_width="18dp"
                     android:layout_height="18dp"
-                    android:contentDescription="Cara connect"
+                    android:contentDescription="How to connect"
                     android:src="@android:drawable/ic_menu_help"
                     app:tint="@color/navil_ink" />
 

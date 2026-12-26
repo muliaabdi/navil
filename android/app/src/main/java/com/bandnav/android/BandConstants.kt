@@ -25,4 +25,11 @@ object BandConstants {
     const val MAP_REFRESH_INTERVAL_MS = 12_000L
 
     const val STREAM_INTERVAL_MS = 1_500L
+
+    const val AUTO_SLEEP_WAKE_TURN_METERS = 120.0
+    const val AUTO_SLEEP_GRACE_MS = 10_000L
+    const val COMPASS_MAX_SPEED_MS = 1.5f
+    const val COMPASS_MIN_PUSH_INTERVAL_MS = 1_200L
+    const val COMPASS_SMOOTH_ALPHA = 0.18f
+    const val OFF_ROUTE_ALERT_METERS = 45.0
 }

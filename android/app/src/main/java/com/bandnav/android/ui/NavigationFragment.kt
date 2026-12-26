@@ -17,12 +17,14 @@ import com.bandnav.android.BandNavApplication
 import com.bandnav.android.R
 import com.bandnav.android.databinding.FragmentNavigationBinding
 import com.bandnav.android.databinding.SheetBandPreviewBinding
-import com.bandnav.android.model.TravelMode
-import com.bandnav.android.model.TurnManeuver
 import com.bandnav.android.model.GeoCoord
 import com.bandnav.android.model.NavUiState
 import com.bandnav.android.model.PlaceResult
+import com.bandnav.android.model.TravelMode
+import com.bandnav.android.model.TurnManeuver
+import com.bandnav.android.model.formatHudStatus
 import com.bandnav.android.service.BandPreferences
+import com.bandnav.android.service.CompassMath
 import com.bandnav.android.service.GoogleTileSources
 import com.bandnav.android.service.MapFrameRenderer
 import com.bandnav.android.service.RenderedFrame
@@ -92,6 +94,10 @@ class NavigationFragment : Fragment() {
             button.setOnClickListener { selectTravelMode(mode) }
         }
         renderTravelMode(app.navigationRepository.travelMode)
+        binding.compassLockPill.setOnClickListener {
+            val locked = !app.navigationRepository.state.value.northUpLocked
+            app.navigationRepository.setNorthUpLocked(locked)
+        }
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.simulateButton.setOnClickListener {
             val navRepo = app.navigationRepository
@@ -167,7 +173,9 @@ class NavigationFragment : Fragment() {
                 }
                 launch {
                     navRepo.isSimulating.collect { active ->
-                        _binding?.simulateButton?.text = if (active) "Stop Sim" else "Simulate"
+                        _binding?.simulateButton?.setText(
+                            if (active) R.string.stop_sim else R.string.simulate_nav
+                        )
                     }
                 }
                 launch {
@@ -218,6 +226,28 @@ class NavigationFragment : Fragment() {
             }
         }
 
+        binding.compassLockPill.setText(
+            if (state.northUpLocked) R.string.compass_north_up else R.string.compass_heading_up
+        )
+        binding.compassLockPill.setBackgroundResource(
+            if (state.northUpLocked) R.drawable.bg_pill_outline else R.drawable.bg_pill_teal
+        )
+        binding.compassLockPill.setTextColor(
+            if (state.northUpLocked) {
+                ContextCompat.getColor(requireContext(), R.color.navil_ink)
+            } else {
+                Color.WHITE
+            }
+        )
+
+        val targetOrientation = if (state.northUpLocked || !state.isNavigating) 0f else -state.headingDegrees
+        if (
+            (targetOrientation == 0f && binding.mapView.mapOrientation != 0f) ||
+            CompassMath.angularDeltaDegrees(binding.mapView.mapOrientation, targetOrientation) >= 0.5f
+        ) {
+            binding.mapView.mapOrientation = targetOrientation
+        }
+
         val routeDest = state.activeRoute?.destinationName
         if (!routeDest.isNullOrBlank() && binding.searchInput.text.isNullOrBlank()) {
             binding.searchInput.setText(routeDest)
@@ -233,10 +263,29 @@ class NavigationFragment : Fragment() {
             } else {
                 "${step.maneuver.label} · ${step.streetName}"
             }
+            val hudStatus = formatHudStatus(
+                etaSeconds = state.etaSeconds,
+                remainingMeters = state.remainingDistanceMeters,
+                isOffRoute = state.isOffRoute,
+                offRouteMeters = state.offRouteMeters
+            )
+            if (hudStatus.isNotEmpty()) {
+                binding.hudMeta.text = hudStatus
+                binding.hudMeta.setTextColor(
+                    ContextCompat.getColor(
+                        requireContext(),
+                        if (state.isOffRoute) R.color.navil_danger else R.color.navil_teal
+                    )
+                )
+                binding.hudMeta.visibility = View.VISIBLE
+            } else {
+                binding.hudMeta.visibility = View.GONE
+            }
             binding.hudSpeed.text = "${state.speedKmh} km/h"
             binding.hudArrow.setImageResource(step.maneuver.arrowIcon())
         } else {
             binding.hudCard.visibility = View.GONE
+            binding.hudMeta.visibility = View.GONE
             binding.stopButton.visibility = View.GONE
         }
 

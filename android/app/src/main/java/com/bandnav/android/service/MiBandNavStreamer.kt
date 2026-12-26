@@ -23,19 +23,23 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         vibrate: Boolean,
         vibrateMode: String = if (vibrate) "short" else "",
         orientation: String = "portrait",
+        statusText: String = "",
+        progress: Int = -1,
+        sleep: Boolean = false,
+        offRoute: Boolean = false,
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         return try {
             // Unchanged HUDs are skipped to spare the band; the periodic resend covers a reopened app.
-            val state = "$speedKmh|$distance|$street|$maneuver|$orientation"
+            val state = "$speedKmh|$distance|$street|$maneuver|$orientation|$statusText|$progress|$sleep|$offRoute"
             val now = System.currentTimeMillis()
-            if (!vibrate && state == lastVector && now - lastVectorMs < 5_000L) {
+            if (!vibrate && vibrateMode.isEmpty() && state == lastVector && now - lastVectorMs < 5_000L) {
                 return MiBandSppClient.AuthReport(true, "HUD unchanged")
             }
             markAppConnected(keys, packageName, fingerprint)
 
             val vibrateValue: Any = if (vibrateMode.isNotEmpty()) vibrateMode else false
-            val payload = JSONObject()
+            val json = JSONObject()
                 .put("type", "vec")
                 .put("speed", speedKmh)
                 .put("distance", distance)
@@ -43,13 +47,16 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                 .put("maneuver", maneuver)
                 .put("vibrate", vibrateValue)
                 .put("orientation", orientation)
-                .toString()
-                .toByteArray(Charsets.UTF_8)
+                .put("sleep", sleep)
+                .put("offRoute", offRoute)
+            if (statusText.isNotEmpty()) json.put("statusText", statusText)
+            if (progress >= 0) json.put("progress", progress)
+            val payload = json.toString().toByteArray(Charsets.UTF_8)
 
             transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
             lastVector = state
             lastVectorMs = now
-            val msg = "Vector/HUD sent (${payload.size}B, $maneuver, $orientation)"
+            val msg = "Vector/HUD sent (${payload.size}B, $maneuver, $orientation, sleep=$sleep)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
         } catch (e: Exception) {

@@ -39,6 +39,18 @@ class BandPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_DARK_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_DARK_MODE, value).apply()
 
+    var autoScreenOff: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SCREEN_OFF, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SCREEN_OFF, value).apply()
+
+    var northUpLocked: Boolean
+        get() = prefs.getBoolean(KEY_NORTH_UP_LOCKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NORTH_UP_LOCKED, value).apply()
+
+    var avoidTolls: Boolean
+        get() = prefs.getBoolean(KEY_AVOID_TOLLS, false)
+        set(value) = prefs.edit().putBoolean(KEY_AVOID_TOLLS, value).apply()
+
     fun applyAppTheme() {
         AppCompatDelegate.setDefaultNightMode(
             if (darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
@@ -62,5 +74,8 @@ class BandPreferences(context: Context) {
         private const val KEY_GOOGLE_MAPS_BRIDGE = "google_maps_bridge"
         private const val KEY_BAND_ORIENTATION = "band_orientation"
         private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_AUTO_SCREEN_OFF = "auto_screen_off"
+        private const val KEY_NORTH_UP_LOCKED = "north_up_locked"
+        private const val KEY_AVOID_TOLLS = "avoid_tolls"
     }
 }

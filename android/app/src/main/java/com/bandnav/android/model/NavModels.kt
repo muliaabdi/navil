@@ -77,7 +77,13 @@ data class NavUiState(
     val currentStep: NavStep? = null,
     val isNavigating: Boolean = false,
     val isRerouting: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val remainingDistanceMeters: Double = 0.0,
+    val etaSeconds: Double = 0.0,
+    val turnProgress: Int = -1,
+    val isOffRoute: Boolean = false,
+    val offRouteMeters: Int = 0,
+    val northUpLocked: Boolean = false
 )
 
 data class BandDevice(
@@ -115,4 +121,28 @@ fun formatDistanceMeters(meters: Double): String {
     }
     val rounded = ((meters / 5.0).roundToInt() * 5).coerceAtLeast(0)
     return "$rounded m"
+}
+
+fun formatHudStatus(
+    etaSeconds: Double,
+    remainingMeters: Double,
+    isOffRoute: Boolean,
+    offRouteMeters: Int
+): String {
+    if (isOffRoute) {
+        val dist = if (offRouteMeters >= 1000) {
+            formatDistanceMeters(offRouteMeters.toDouble())
+        } else {
+            "${offRouteMeters.coerceAtLeast(0)} m"
+        }
+        return "Off route · $dist"
+    }
+    if (remainingMeters <= 0.0 && etaSeconds <= 0.0) return ""
+    val totalMinutes = (etaSeconds.coerceAtLeast(0.0) / 60.0).roundToInt()
+    val etaLabel = if (totalMinutes >= 60) {
+        String.format(java.util.Locale.US, "%dh %02dm", totalMinutes / 60, totalMinutes % 60)
+    } else {
+        "${totalMinutes}m"
+    }
+    return "$etaLabel · ${formatDistanceMeters(remainingMeters.coerceAtLeast(0.0))}"
 }
