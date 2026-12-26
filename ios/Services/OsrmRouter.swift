@@ -1,24 +1,74 @@
 import CoreLocation
+import Foundation
 import MapKit
 
 enum RouteRequest {
     static func data(from url: URL) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 10)
-        request.setValue("Navil-iOS", forHTTPHeaderField: "User-Agent")
+        var request = URLRequest(url: url, timeoutInterval: 12)
+        request.setValue(NavilConstants.httpUserAgent, forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200...299).contains(status) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
+    static func postJSON(to url: URL, body: Data) async throws -> Data {
+        var request = URLRequest(url: url, timeoutInterval: 12)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(NavilConstants.httpUserAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200...299).contains(status) else {
             throw URLError(.badServerResponse)
         }
         return data
     }
 }
 
-/// Car and walking routes, from the same servers as the Android app.
+enum NavRouter {
+    static func route(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        destinationName: String,
+        mode: TravelMode,
+        avoidTolls: Bool = false,
+        viaPoints: [CLLocationCoordinate2D] = []
+    ) async throws -> NavRoute {
+        do {
+            return try await ValhallaRouter.route(
+                from: origin,
+                to: destination,
+                destinationName: destinationName,
+                mode: mode,
+                avoidTolls: avoidTolls,
+                viaPoints: viaPoints
+            )
+        } catch {
+            // Motorcycles must never silently fall back to a car profile that allows toll highways.
+            if mode == .motor {
+                throw error
+            }
+            return try await OsrmRouter.route(
+                from: origin,
+                to: destination,
+                destinationName: destinationName,
+                mode: mode,
+                viaPoints: viaPoints
+            )
+        }
+    }
+}
+
+/// FOSSGIS and OSRM fallback router for car and pedestrian modes.
 enum OsrmRouter {
     private struct Response: Decodable { let routes: [Route] }
     private struct Route: Decodable {
         let geometry: Geometry
         let legs: [Leg]
+        let distance: Double?
+        let duration: Double?
     }
     private struct Geometry: Decodable { let coordinates: [[Double]] }
     private struct Leg: Decodable { let steps: [Step] }
@@ -37,33 +87,73 @@ enum OsrmRouter {
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
         destinationName: String,
-        mode: TravelMode
+        mode: TravelMode,
+        viaPoints: [CLLocationCoordinate2D] = []
     ) async throws -> NavRoute {
-        // The OSRM demo server only has the car profile, so walking uses the FOSSGIS foot server.
-        let base = mode == .walk
-            ? "https://routing.openstreetmap.de/routed-foot/route/v1/driving/"
-            : "https://router.project-osrm.org/route/v1/driving/"
-        let path = "\(origin.longitude),\(origin.latitude);\(destination.longitude),\(destination.latitude)"
-        let url = URL(string: base + path + "?overview=full&geometries=geojson&steps=true")!
-        let data = try await RouteRequest.data(from: url)
+        let bases: [String]
+        switch mode {
+        case .walk:
+            bases = ["https://routing.openstreetmap.de/routed-foot/route/v1/driving/"]
+        case .car:
+            bases = [
+                "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+                "https://router.project-osrm.org/route/v1/driving/"
+            ]
+        case .motor:
+            throw URLError(.unsupportedURL)
+        }
+
+        let waypoints = ([origin] + viaPoints + [destination])
+            .map { "\($0.longitude),\($0.latitude)" }
+            .joined(separator: ";")
+
+        var lastError: Error = URLError(.cannotConnectToHost)
+        for base in bases {
+            guard let url = URL(string: "\(base)\(waypoints)?overview=full&geometries=geojson&steps=true") else {
+                continue
+            }
+            do {
+                let data = try await RouteRequest.data(from: url)
+                return try parseResponse(data, destinationName: destinationName)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    static func parseResponse(_ data: Data, destinationName: String) throws -> NavRoute {
         guard let route = try JSONDecoder().decode(Response.self, from: data).routes.first else {
             throw URLError(.cannotParseResponse)
         }
 
-        // GeoJSON pairs are longitude first.
-        func coordinate(_ pair: [Double]) -> CLLocationCoordinate2D {
-            CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
+        // GeoJSON pairs are [longitude, latitude].
+        func coordinate(_ pair: [Double]) -> CLLocationCoordinate2D? {
+            guard pair.count >= 2 else { return nil }
+            return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
         }
-        let points = route.geometry.coordinates.map(coordinate)
-        let steps = (route.legs.first?.steps ?? []).map { step in
-            NavRouteStep(
+
+        let points = route.geometry.coordinates.compactMap(coordinate)
+        guard !points.isEmpty else {
+            throw URLError(.cannotParseResponse)
+        }
+
+        let steps = route.legs.flatMap { $0.steps }.compactMap { step -> NavRouteStep? in
+            guard let coord = coordinate(step.maneuver.location) else { return nil }
+            return NavRouteStep(
                 maneuver: turn(type: step.maneuver.type, modifier: step.maneuver.modifier),
                 distance: step.distance,
                 streetName: step.name.flatMap { $0.isEmpty ? nil : $0 } ?? destinationName,
-                endCoordinate: coordinate(step.maneuver.location)
+                endCoordinate: coord
             )
         }
-        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
+
+        return NavRoute(
+            polyline: MKPolyline(coordinates: points, count: points.count),
+            steps: steps,
+            totalDistanceMeters: route.distance ?? 0,
+            totalDurationSeconds: route.duration ?? 0
+        )
     }
 
     static func turn(type: String, modifier: String?) -> TurnManeuver {

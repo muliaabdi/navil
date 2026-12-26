@@ -1,7 +1,7 @@
-import Foundation
-import CoreLocation
-import MapKit
 import Combine
+import CoreLocation
+import Foundation
+import MapKit
 
 enum TravelMode: String, CaseIterable, Identifiable {
     case motor, car, walk
@@ -34,21 +34,31 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var activeRoute: NavRoute?
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
+    @Published var remainingDistanceMeters: CLLocationDistance = 0
+    @Published var etaSeconds: TimeInterval = 0
+    @Published var turnProgress: Int = -1
+    @Published var isOffRoute: Bool = false
+    @Published var offRouteMeters: Int = 0
     @Published var isNavigating: Bool = false {
         didSet {
             guard isNavigating != oldValue else { return }
-            // A course from before this trip is stale; let the compass seed the map until GPS has one.
+            // Clear stale course from a previous trip so compass seeds orientation until moving.
             if isNavigating { hasCourse = false }
             refreshLocationUpdates()
         }
     }
-    private var hasCourse = false
-    private var isInForeground = true
     @Published var isRerouting: Bool = false
     @Published private(set) var isSimulating: Bool = false
     @Published var errorMessage: String?
     @Published private(set) var travelMode = TravelMode(rawValue: UserDefaults.standard.string(forKey: "travel_mode") ?? "") ?? .motor
+    @Published private(set) var avoidTolls: Bool = UserDefaults.standard.bool(forKey: "avoid_tolls")
+    @Published private(set) var northUpLocked: Bool = UserDefaults.standard.bool(forKey: "north_up_locked")
 
+    private var hasCourse = false
+    private var currentSpeedMs: Double = 0
+    private var lastGpsCourse: CLLocationDirection?
+    private var smoothedCompassHeading: CLLocationDirection?
+    private var isInForeground = true
     private let locationManager = CLLocationManager()
     private var activeDestination: MKMapItem?
     private var offRouteStreak: Int = 0
@@ -56,6 +66,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     private var stepIndex: Int = 0
     private var trackedTurn: CLLocation?
     private var closestTurnMeters = CLLocationDistance.greatestFiniteMagnitude
+    private var turnProgressPolicy = TurnProgressPolicy()
     private var routeRequestId = 0
     private var simulationTask: Task<Void, Never>?
 
@@ -64,6 +75,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = 3
+        locationManager.headingFilter = 4
         locationManager.pausesLocationUpdatesAutomatically = false
     }
 
@@ -76,7 +88,38 @@ final class NavigationEngine: NSObject, ObservableObject {
         refreshLocationUpdates()
     }
 
-    /// GPS stays on in the background only for a route or the HUD; otherwise it stops with the app.
+    func setNorthUpLocked(_ locked: Bool) {
+        guard locked != northUpLocked else { return }
+        northUpLocked = locked
+        UserDefaults.standard.set(locked, forKey: "north_up_locked")
+        refreshEffectiveHeading()
+    }
+
+    func setAvoidTolls(_ avoid: Bool) async {
+        guard avoid != avoidTolls else { return }
+        avoidTolls = avoid
+        UserDefaults.standard.set(avoid, forKey: "avoid_tolls")
+        if isNavigating, travelMode == .car, let destination = activeDestination {
+            await calculateRoute(to: destination)
+        }
+    }
+
+    private func refreshEffectiveHeading() {
+        if northUpLocked {
+            headingDegrees = 0
+            return
+        }
+        if (currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode == .walk),
+           let compass = smoothedCompassHeading {
+            headingDegrees = compass
+        } else if let course = lastGpsCourse {
+            headingDegrees = course
+        } else if let compass = smoothedCompassHeading {
+            headingDegrees = compass
+        }
+    }
+
+    /// GPS stays active in the background only for an active route or free-ride HUD.
     private func refreshLocationUpdates() {
         let status = locationManager.authorizationStatus
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
@@ -126,7 +169,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
-    /// Lists the shared destination so one tap starts the route.
     func searchSharedPlace(_ sharedText: String) async {
         let place = await SharedPlaceResolver().resolve(sharedText)
         if let coordinate = place.coordinate {
@@ -142,7 +184,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     private func searchByName(_ trimmed: String) async {
-        if let found = await TomTomSearch.search(trimmed, near: userLocation?.coordinate), !found.isEmpty {
+        if let found = await PhotonSearch.search(trimmed, near: userLocation?.coordinate), !found.isEmpty {
             searchResults = found
             errorMessage = nil
             return
@@ -171,12 +213,12 @@ final class NavigationEngine: NSObject, ObservableObject {
         guard mode != travelMode else { return }
         travelMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: "travel_mode")
+        refreshEffectiveHeading()
         if isNavigating, let destination = activeDestination {
             await calculateRoute(to: destination)
         }
     }
 
-    /// Drives the active route, or a looping demo route, at a fixed speed. Real GPS is ignored meanwhile.
     func startSimulation() {
         endSimulation()
         let isDemo = activeRoute.map { $0.polyline.pointCount < 2 } ?? true
@@ -185,7 +227,10 @@ final class NavigationEngine: NSObject, ObservableObject {
         let points = (0..<route.polyline.pointCount).map { route.polyline.points()[$0].coordinate }
 
         activeRoute = route
-        if isDemo { destinationName = "Simulasi Rute (Demo)" }
+        if isDemo { destinationName = "Demo Route" }
+        turnProgressPolicy.reset()
+        isOffRoute = false
+        offRouteMeters = 0
         isSimulating = true
         isNavigating = true
         errorMessage = nil
@@ -197,6 +242,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             repeat {
                 self?.stepIndex = 0
                 self?.trackedTurn = nil
+                self?.turnProgressPolicy.reset()
                 var offset = 0.0
                 for (from, to) in zip(points, points.dropFirst()) {
                     let length = CLLocation(latitude: from.latitude, longitude: from.longitude)
@@ -219,15 +265,19 @@ final class NavigationEngine: NSObject, ObservableObject {
                 }
             } while isDemo && !Task.isCancelled
             guard !Task.isCancelled, let self, let last = points.last else { return }
-            self.publishSimulated(last, heading: self.headingDegrees, speedKmh: 0)
+            self.publishSimulated(last, heading: self.lastGpsCourse ?? self.headingDegrees, speedKmh: 0)
             self.isSimulating = false
         }
     }
 
     private func publishSimulated(_ coordinate: CLLocationCoordinate2D, heading: CLLocationDirection, speedKmh: Int) {
         userLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        headingDegrees = heading
+        lastGpsCourse = heading
+        currentSpeedMs = Double(speedKmh) / 3.6
+        headingDegrees = northUpLocked ? 0 : heading
         self.speedKmh = speedKmh
+        isOffRoute = false
+        offRouteMeters = 0
         updateCurrentStep()
     }
 
@@ -237,6 +287,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         simulationTask = nil
         isSimulating = false
         speedKmh = 0
+        currentSpeedMs = 0
         userLocation = locationManager.location
     }
 
@@ -249,7 +300,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
     }
 
-    /// Same synthetic staircase as the Android app: polyline turns match each maneuver.
     private static func demoRoute(from origin: CLLocationCoordinate2D) -> NavRoute {
         let legs: [(Double, Double, TurnManeuver, String)] = [
             (0.0012, 0, .turnRight, "Jl. Asia Afrika"),
@@ -258,7 +308,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             (0.0036, 0.0012, .turnLeft, "Jl. Tamblong"),
             (0.0036, 0, .slightLeft, "Jl. Lembong"),
             (0.0026, -0.0008, .uTurn, "Jl. Merdeka"),
-            (0.0034, -0.0002, .arrive, "Tujuan Simulasi")
+            (0.0034, -0.0002, .arrive, "Demo Destination")
         ]
         var points = [origin]
         let steps = legs.map { leg -> NavRouteStep in
@@ -285,7 +335,10 @@ final class NavigationEngine: NSObject, ObservableObject {
             activeRoute = route
             destinationName = destination.name ?? "Destination"
             offRouteStreak = 0
+            isOffRoute = false
+            offRouteMeters = 0
             lastRerouteDate = .distantPast
+            turnProgressPolicy.reset()
             stepIndex = Self.firstStepIndex(of: route)
             isNavigating = true
             isRerouting = false
@@ -300,10 +353,13 @@ final class NavigationEngine: NSObject, ObservableObject {
     private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute {
         let target = destination.placemark.coordinate
         let name = destination.name ?? "Destination"
-        if travelMode == .motor {
-            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name)
-        }
-        return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode)
+        return try await NavRouter.route(
+            from: origin,
+            to: target,
+            destinationName: name,
+            mode: travelMode,
+            avoidTolls: avoidTolls
+        )
     }
 
     func stopNavigation() {
@@ -315,14 +371,23 @@ final class NavigationEngine: NSObject, ObservableObject {
         activeRoute = nil
         currentStep = nil
         destinationName = ""
+        remainingDistanceMeters = 0
+        etaSeconds = 0
+        turnProgress = -1
+        isOffRoute = false
+        offRouteMeters = 0
         offRouteStreak = 0
         lastRerouteDate = .distantPast
         stepIndex = 0
+        turnProgressPolicy.reset()
     }
 
     private func updateCurrentStep() {
         guard let route = activeRoute, !route.steps.isEmpty else {
             currentStep = nil
+            remainingDistanceMeters = 0
+            etaSeconds = 0
+            turnProgress = -1
             return
         }
 
@@ -333,12 +398,27 @@ final class NavigationEngine: NSObject, ObservableObject {
             }
         }
 
-        let step = route.steps[min(stepIndex, route.steps.count - 1)]
+        let clampedIndex = min(stepIndex, route.steps.count - 1)
+        let step = route.steps[clampedIndex]
+        let stepDistance = userLocation?.distance(from: location(of: step)) ?? step.distance
         currentStep = NavStepInfo(
             maneuver: step.maneuver,
-            distanceMeters: userLocation?.distance(from: location(of: step)) ?? step.distance,
+            distanceMeters: stepDistance,
             streetName: step.streetName
         )
+
+        let stepKey = "\(clampedIndex)_\(step.maneuver.velaKey)_\(step.streetName)"
+        turnProgress = turnProgressPolicy.progress(stepKey: stepKey, remainingMeters: stepDistance)
+
+        if let here = userLocation?.coordinate {
+            let remaining = route.remainingDistance(from: here)
+            remainingDistanceMeters = remaining
+            etaSeconds = route.estimatedRemainingSeconds(remainingMeters: remaining, mode: travelMode)
+        } else {
+            let total = route.effectiveTotalDistance
+            remainingDistanceMeters = total
+            etaSeconds = route.estimatedRemainingSeconds(remainingMeters: total, mode: travelMode)
+        }
     }
 
     private static func firstStepIndex(of route: NavRoute) -> Int {
@@ -349,8 +429,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         CLLocation(latitude: step.endCoordinate.latitude, longitude: step.endCoordinate.longitude)
     }
 
-    /// Reached, or approached and now receding, so a GPS track that misses the turn point
-    /// cannot leave the instruction stuck.
     private func isTurnPassed(_ turn: CLLocation, distance: CLLocationDistance) -> Bool {
         if trackedTurn.map({ $0.distance(from: turn) > 1 }) ?? true {
             trackedTurn = turn
@@ -364,9 +442,7 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     private func maybeReroute(from location: CLLocation) {
         guard isNavigating,
-              !isRerouting,
               let route = activeRoute,
-              let dest = activeDestination,
               route.polyline.pointCount >= 2,
               location.horizontalAccuracy >= 0,
               location.horizontalAccuracy <= 40 else {
@@ -374,11 +450,17 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
 
         let dist = Self.distanceToPolylineMeters(point: location.coordinate, polyline: route.polyline)
-        if dist <= 45.0 {
+        if dist <= NavilConstants.offRouteAlertMeters {
             offRouteStreak = 0
+            isOffRoute = false
+            offRouteMeters = 0
             return
         }
 
+        isOffRoute = true
+        offRouteMeters = Int(dist.rounded())
+
+        guard !isRerouting, let dest = activeDestination else { return }
         offRouteStreak += 1
         guard offRouteStreak >= 2, Date().timeIntervalSince(lastRerouteDate) >= 12.0 else {
             return
@@ -400,12 +482,15 @@ final class NavigationEngine: NSObject, ObservableObject {
                 activeRoute = newRoute
                 stepIndex = Self.firstStepIndex(of: newRoute)
                 offRouteStreak = 0
+                isOffRoute = false
+                offRouteMeters = 0
+                turnProgressPolicy.reset()
                 updateCurrentStep()
             }
         }
     }
 
-    private static func distanceToPolylineMeters(point: CLLocationCoordinate2D, polyline: MKPolyline) -> Double {
+    static func distanceToPolylineMeters(point: CLLocationCoordinate2D, polyline: MKPolyline) -> Double {
         let count = polyline.pointCount
         guard count > 0 else { return .infinity }
         let pts = polyline.points()
@@ -459,13 +544,17 @@ extension NavigationEngine: CLLocationManagerDelegate {
                 errorMessage = nil
             }
             let rawSpeed = max(0, latest.speed)
+            currentSpeedMs = rawSpeed
             speedKmh = Int((rawSpeed * 3.6).rounded())
-            // Course is noise when barely moving, so keep the last one while stopped.
-            let minSpeed = travelMode == .walk ? 0.8 : 1.5
-            if latest.course >= 0 && latest.speed >= minSpeed {
-                headingDegrees = latest.course
+
+            if latest.course >= 0 && rawSpeed >= NavilConstants.compassMaxSpeedMs && travelMode != .walk {
+                lastGpsCourse = latest.course
                 hasCourse = true
+                headingDegrees = northUpLocked ? 0 : latest.course
+            } else {
+                refreshEffectiveHeading()
             }
+
             if isNavigating {
                 updateCurrentStep()
                 maybeReroute(from: latest)
@@ -474,13 +563,21 @@ extension NavigationEngine: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
-        let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        let raw = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        guard raw >= 0 else { return }
         Task { @MainActor in
             guard !isSimulating else { return }
-            // The compass follows the phone, which in a bag is not the direction of travel.
-            let riding = isNavigating || UserDefaults.standard.bool(forKey: "hud_without_route")
-            if riding && hasCourse { return }
-            headingDegrees = heading
+            if let current = smoothedCompassHeading {
+                smoothedCompassHeading = CompassMath.smoothAzimuthDegrees(current: current, target: raw)
+            } else {
+                smoothedCompassHeading = raw
+            }
+
+            if northUpLocked {
+                headingDegrees = 0
+            } else if currentSpeedMs < NavilConstants.compassMaxSpeedMs || travelMode == .walk || !hasCourse {
+                headingDegrees = smoothedCompassHeading ?? raw
+            }
         }
     }
 
@@ -488,7 +585,6 @@ extension NavigationEngine: CLLocationManagerDelegate {
         if let clError = error as? CLError {
             switch clError.code {
             case .locationUnknown, .headingFailure:
-                // Transient condition while CoreLocation acquires a GPS/compass fix.
                 return
             case .denied:
                 Task { @MainActor in

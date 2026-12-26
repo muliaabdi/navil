@@ -7,6 +7,7 @@ enum NavilConstants {
     static let rpkResourceName = "navil"
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
+    static let httpUserAgent = "Navil-iOS/0.9.31 (+https://github.com/bandnav)"
 
     static let vibrateShortMeters = 50.0
     static let vibrateLongMeters = 30.0
@@ -25,4 +26,10 @@ enum NavilConstants {
     static let mapRefreshInterval: TimeInterval = 12
 
     static let streamIntervalNanoseconds: UInt64 = 1_500_000_000
+
+    static let autoSleepWakeTurnMeters = 120.0
+    static let autoSleepGraceInterval: TimeInterval = 10.0
+    static let compassMaxSpeedMs = 1.5
+    static let compassSmoothAlpha = 0.18
+    static let offRouteAlertMeters = 45.0
 }

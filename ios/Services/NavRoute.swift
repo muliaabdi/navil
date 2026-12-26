@@ -1,5 +1,5 @@
-import Foundation
 import CoreLocation
+import Foundation
 import MapKit
 
 /// A step ends where its maneuver happens, which is how `NavigationEngine` measures distance to a turn.
@@ -10,16 +10,17 @@ struct NavRouteStep {
     let endCoordinate: CLLocationCoordinate2D
 }
 
-/// A route from either OSRM or Valhalla. A class so a new route has a new identity.
+/// A route from Valhalla or OSRM. A class so a new route has a distinct identity.
 final class NavRoute {
     let polyline: MKPolyline
     let steps: [NavRouteStep]
+    let totalDistanceMeters: CLLocationDistance
+    let totalDurationSeconds: TimeInterval
 
     fileprivate lazy var points: [MKMapPoint] = Array(
         UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
     )
 
-    /// Metres from the route start to each point.
     fileprivate lazy var lengths: [CLLocationDistance] = {
         guard let first = points.first else { return [] }
         let metre = MKMapPointsPerMeterAtLatitude(first.coordinate.latitude)
@@ -30,13 +31,67 @@ final class NavRoute {
         return lengths
     }()
 
-    init(polyline: MKPolyline, steps: [NavRouteStep]) {
+    var effectiveTotalDistance: CLLocationDistance {
+        if totalDistanceMeters > 0 { return totalDistanceMeters }
+        if let last = lengths.last, last > 0 { return last }
+        return steps.reduce(0) { $0 + $1.distance }
+    }
+
+    init(
+        polyline: MKPolyline,
+        steps: [NavRouteStep],
+        totalDistanceMeters: CLLocationDistance = 0,
+        totalDurationSeconds: TimeInterval = 0
+    ) {
         self.polyline = polyline
         self.steps = steps
+        self.totalDistanceMeters = totalDistanceMeters
+        self.totalDurationSeconds = totalDurationSeconds
+    }
+
+    func remainingDistance(from rider: CLLocationCoordinate2D) -> CLLocationDistance {
+        guard points.count >= 2 else { return effectiveTotalDistance }
+        let here = MKMapPoint(rider)
+        var bestDistSq = Double.greatestFiniteMagnitude
+        var traveled: CLLocationDistance = 0
+
+        for i in 0..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            let vx = b.x - a.x
+            let vy = b.y - a.y
+            let lenSq = vx * vx + vy * vy
+            let t = lenSq > 1e-6 ? min(1.0, max(0.0, ((here.x - a.x) * vx + (here.y - a.y) * vy) / lenSq)) : 0.0
+            let dx = here.x - (a.x + t * vx)
+            let dy = here.y - (a.y + t * vy)
+            let distSq = dx * dx + dy * dy
+            if distSq < bestDistSq {
+                bestDistSq = distSq
+                traveled = lengths[i] + t * (lengths[i + 1] - lengths[i])
+            }
+        }
+        let polyTotal = lengths.last ?? 0
+        guard polyTotal > 0 else { return max(0, effectiveTotalDistance) }
+        let fraction = max(0.0, min(1.0, (polyTotal - traveled) / polyTotal))
+        return effectiveTotalDistance * fraction
+    }
+
+    func estimatedRemainingSeconds(remainingMeters: CLLocationDistance, mode: TravelMode) -> TimeInterval {
+        let clamped = max(0.0, remainingMeters)
+        let total = effectiveTotalDistance
+        if total > 0, totalDurationSeconds > 0 {
+            return totalDurationSeconds * (clamped / total)
+        }
+        let nominalSpeedMs: Double
+        switch mode {
+        case .motor: nominalSpeedMs = 9.7
+        case .car: nominalSpeedMs = 11.1
+        case .walk: nominalSpeedMs = 1.4
+        }
+        return clamped / nominalSpeedMs
     }
 }
 
-/// An arrow drawn over the route where it turns.
 struct TurnArrow: Identifiable {
     let id: Int
     let shaft: [CLLocationCoordinate2D]
@@ -44,7 +99,6 @@ struct TurnArrow: Identifiable {
 }
 
 extension NavRoute {
-    /// The next two turns ahead of the rider, like the band frame.
     func turnArrows(from rider: CLLocationCoordinate2D) -> [TurnArrow] {
         guard points.count > 2 else { return [] }
         func point(at s: Double) -> MKMapPoint {
@@ -82,10 +136,19 @@ extension NavRoute {
     }
 }
 
-/// Motorcycle routing with the Valhalla `motor_scooter` profile.
+/// Primary Valhalla POST router supporting `motor_scooter` (no tolls), `auto` (`avoidTolls`), and `pedestrian`.
 enum ValhallaRouter {
+    static let endpoint = URL(string: "https://valhalla1.openstreetmap.de/route")!
+
     private struct Response: Decodable { let trip: Trip }
-    private struct Trip: Decodable { let legs: [Leg] }
+    private struct Trip: Decodable {
+        let legs: [Leg]
+        let summary: Summary?
+    }
+    private struct Summary: Decodable {
+        let length: Double?
+        let time: Double?
+    }
     private struct Leg: Decodable {
         let shape: String
         let maneuvers: [Maneuver]
@@ -100,37 +163,139 @@ enum ValhallaRouter {
     static func route(
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
-        destinationName: String
+        destinationName: String,
+        mode: TravelMode = .motor,
+        avoidTolls: Bool = false,
+        viaPoints: [CLLocationCoordinate2D] = []
     ) async throws -> NavRoute {
-        let request: [String: Any] = [
-            "locations": [
-                ["lat": origin.latitude, "lon": origin.longitude],
-                ["lat": destination.latitude, "lon": destination.longitude]
-            ],
-            "costing": "motor_scooter",
+        let body = try buildRequestData(
+            from: origin,
+            to: destination,
+            mode: mode,
+            avoidTolls: avoidTolls,
+            viaPoints: viaPoints
+        )
+        let data = try await RouteRequest.postJSON(to: endpoint, body: body)
+        return try parseResponse(data, destinationName: destinationName)
+    }
+
+    static func buildRequestObject(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        mode: TravelMode,
+        avoidTolls: Bool = false,
+        viaPoints: [CLLocationCoordinate2D] = []
+    ) -> [String: Any] {
+        var locations: [[String: Any]] = [["lat": origin.latitude, "lon": origin.longitude]]
+        for via in viaPoints {
+            locations.append(["lat": via.latitude, "lon": via.longitude, "type": "break"])
+        }
+        locations.append(["lat": destination.latitude, "lon": destination.longitude])
+
+        let costing: String
+        let costingOptions: [String: Any]
+        switch mode {
+        case .motor:
+            costing = "motor_scooter"
+            let scooterOpts: [String: Any] = [
+                "use_tolls": 0.0,
+                "use_highways": 0.0,
+                "use_primary": 0.7,
+                "top_speed": 70 as Int
+            ]
+            costingOptions = ["motor_scooter": scooterOpts]
+        case .car:
+            costing = "auto"
+            let autoOpts: [String: Any] = avoidTolls
+                ? ["use_tolls": 0.0, "toll_booth_penalty": 3600.0, "use_highways": 0.35]
+                : ["use_tolls": 0.85, "use_highways": 1.0]
+            costingOptions = ["auto": autoOpts]
+        case .walk:
+            costing = "pedestrian"
+            let pedOpts: [String: Any] = [
+                "walking_speed": 5.1,
+                "use_ferry": 0.0
+            ]
+            costingOptions = ["pedestrian": pedOpts]
+        }
+
+        return [
+            "locations": locations,
+            "costing": costing,
+            "costing_options": costingOptions,
             "directions_options": ["units": "kilometers"]
         ]
-        var components = URLComponents(string: "https://valhalla1.openstreetmap.de/route")!
-        let json = try JSONSerialization.data(withJSONObject: request)
-        components.queryItems = [URLQueryItem(name: "json", value: String(decoding: json, as: UTF8.self))]
-        let data = try await RouteRequest.data(from: components.url!)
-        guard let leg = try JSONDecoder().decode(Response.self, from: data).trip.legs.first else {
+    }
+
+    static func buildRequestData(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        mode: TravelMode,
+        avoidTolls: Bool = false,
+        viaPoints: [CLLocationCoordinate2D] = []
+    ) throws -> Data {
+        let obj = buildRequestObject(
+            from: origin,
+            to: destination,
+            mode: mode,
+            avoidTolls: avoidTolls,
+            viaPoints: viaPoints
+        )
+        return try JSONSerialization.data(withJSONObject: obj)
+    }
+
+    static func parseResponse(_ data: Data, destinationName: String) throws -> NavRoute {
+        let trip = try JSONDecoder().decode(Response.self, from: data).trip
+        guard !trip.legs.isEmpty else {
             throw URLError(.cannotParseResponse)
         }
 
-        let points = decodePolyline6(leg.shape)
-        let steps = leg.maneuvers.map { maneuver in
-            NavRouteStep(
-                maneuver: turn(for: maneuver.type),
-                distance: maneuver.length * 1000,
-                streetName: maneuver.street_names?.first { !$0.isEmpty } ?? destinationName,
-                endCoordinate: points[min(maneuver.begin_shape_index, points.count - 1)]
-            )
+        var allPoints: [CLLocationCoordinate2D] = []
+        var allSteps: [NavRouteStep] = []
+        let lastLegIndex = trip.legs.count - 1
+
+        for (legIndex, leg) in trip.legs.enumerated() {
+            let legPoints = decodePolyline6(leg.shape)
+            guard !legPoints.isEmpty else { continue }
+            let offset: Int
+            if allPoints.isEmpty {
+                offset = 0
+                allPoints.append(contentsOf: legPoints)
+            } else {
+                // Consecutive legs share the break vertex; drop the duplicate while shifting shape indices.
+                offset = allPoints.count - 1
+                allPoints.append(contentsOf: legPoints.dropFirst())
+            }
+
+            for maneuver in leg.maneuvers {
+                let mapped = turn(for: maneuver.type)
+                if legIndex < lastLegIndex && mapped == .arrive { continue }
+                let pointIndex = min(max(0, offset + maneuver.begin_shape_index), allPoints.count - 1)
+                allSteps.append(
+                    NavRouteStep(
+                        maneuver: mapped,
+                        distance: maneuver.length * 1000.0,
+                        streetName: maneuver.street_names?.first { !$0.isEmpty } ?? destinationName,
+                        endCoordinate: allPoints[pointIndex]
+                    )
+                )
+            }
         }
-        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
+
+        guard !allPoints.isEmpty else {
+            throw URLError(.cannotParseResponse)
+        }
+
+        let totalDistance = (trip.summary?.length ?? 0) * 1000.0
+        let totalDuration = trip.summary?.time ?? 0
+        return NavRoute(
+            polyline: MKPolyline(coordinates: allPoints, count: allPoints.count),
+            steps: allSteps,
+            totalDistanceMeters: totalDistance,
+            totalDurationSeconds: totalDuration
+        )
     }
 
-    // Valhalla DirectionsLeg.Maneuver.Type values.
     static func turn(for type: Int) -> TurnManeuver {
         switch type {
         case 4, 5, 6: return .arrive
