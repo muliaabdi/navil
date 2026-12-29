@@ -22,10 +22,20 @@ struct NavigationTabView: View {
     @State private var showFavoritesSheet: Bool = false
     @State private var showRecentsSheet: Bool = false
     @State private var showTripHistorySheet: Bool = false
+    @State private var isHistoryExpanded: Bool = false
+    @State private var selectedTrip: TripRecord?
+    @State private var sheetDragOffset: CGFloat = 0
     @State private var lastSavedTripMessage: String?
     @State private var placeHintMessage: String?
 
     private var palette: NavilPalette { NavilPalette(isDark: darkMode) }
+    private var isActiveNav: Bool { navEngine.isNavigating || navEngine.isSimulating }
+    private static let arrivalFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+    private static let displayedModes: [TravelMode] = [.motor, .car, .walk]
 
     var body: some View {
         NavigationStack {
@@ -39,6 +49,7 @@ struct NavigationTabView: View {
                     floatingBottomOverlay
                 }
             }
+            .ignoresSafeArea(edges: .bottom)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showBandPreview) {
                 BandPreviewSheet(
@@ -86,6 +97,11 @@ struct NavigationTabView: View {
             .sheet(isPresented: $showTripHistorySheet) {
                 TripHistoryView(store: navEngine.tripHistory)
             }
+            .sheet(item: $selectedTrip) { trip in
+                NavigationStack {
+                    TripDetailView(trip: trip, store: navEngine.tripHistory)
+                }
+            }
         }
     }
 
@@ -97,7 +113,7 @@ struct NavigationTabView: View {
                     Image(systemName: "location.north.fill")
                         .foregroundStyle(.white)
                         .padding(8)
-                        .background(palette.teal, in: Circle())
+                        .background(palette.primary, in: Circle())
                         .rotationEffect(.degrees(navEngine.headingDegrees - mapHeading))
                         .accessibilityLabel("Simulated position")
                 }
@@ -106,7 +122,7 @@ struct NavigationTabView: View {
             }
             if let route = navEngine.activeRoute {
                 MapPolyline(route.polyline)
-                    .stroke(palette.teal, lineWidth: 6)
+                    .stroke(palette.primary, lineWidth: 6)
                 if let here = navEngine.userLocation?.coordinate {
                     ForEach(route.turnArrows(from: here)) { arrow in
                         MapPolyline(coordinates: arrow.shaft)
@@ -158,25 +174,16 @@ struct NavigationTabView: View {
 
     private var floatingTopOverlay: some View {
         VStack(spacing: 8) {
-            floatingSearchCard
-
-            travelModeSelector
-
-            SavedPlacesBar(
-                store: navEngine.savedPlaces,
-                palette: palette,
-                activeDestination: navEngine.activeDestinationPlace,
-                onSelectPlace: { place in
-                    Task {
-                        query = place.name
-                        await navEngine.calculateRoute(to: place.toMapItem())
-                        await refreshBandFrame()
-                    }
-                },
-                onShowFavorites: { showFavoritesSheet = true },
-                onShowRecents: { showRecentsSheet = true },
-                onHint: { placeHintMessage = $0 }
-            )
+            if isActiveNav, let step = navEngine.currentStep {
+                activeTurnBanner(step: step)
+                    .padding(.horizontal, 12)
+            } else {
+                floatingSearchRow
+                combinedPillRow
+                if !navEngine.searchResults.isEmpty {
+                    searchResultsCard
+                }
+            }
 
             routeOptionsBar
 
@@ -199,7 +206,7 @@ struct NavigationTabView: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(palette.teal)
+                        .tint(palette.primary)
                     Text("Recalculating route...")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(palette.ink)
@@ -237,30 +244,14 @@ struct NavigationTabView: View {
         .padding(.top, 8)
     }
 
-    private var floatingSearchCard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    Task { await navEngine.searchPlaces(query: query) }
-                } label: {
-                    Group {
-                        if navEngine.isSearching {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(palette.teal)
-                        } else {
-                            Image(systemName: "magnifyingglass")
-                                .font(.subheadline)
-                                .foregroundStyle(palette.muted)
-                        }
-                    }
-                    .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || navEngine.isSearching)
-                .accessibilityLabel(navEngine.isSearching ? "Searching" : "Search")
+    private var floatingSearchRow: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.muted)
 
-                TextField("Search or paste Google Maps link", text: $query)
+                TextField("Search places...", text: $query)
                     .font(.subheadline)
                     .foregroundStyle(palette.ink)
                     .textInputAutocapitalization(.never)
@@ -292,308 +283,544 @@ struct NavigationTabView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.subheadline)
                             .foregroundStyle(palette.muted)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 32, height: 32)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
                 }
-
-                Button {
-                    if !bleManager.isAuthenticated {
-                        bleManager.connectDirectly()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(bleManager.isAuthenticated ? palette.teal : palette.muted)
-                            .frame(width: 7, height: 7)
-                        Text(bleManager.isAuthenticated ? "Band" : "Connect")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(bleManager.isAuthenticated ? palette.teal : palette.muted)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 30)
-                    .background(
-                        bleManager.isAuthenticated ? palette.tealSoft : palette.surfaceMuted,
-                        in: Capsule()
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(bleManager.isAuthenticated ? "Band connected" : "Connect band")
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            .background(palette.surface, in: Capsule())
+            .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.12), radius: 10, x: 0, y: 4)
 
-            if !navEngine.searchResults.isEmpty {
-                NavilHairline(palette: palette)
+            Button {
+                Task { await navEngine.searchPlaces(query: query) }
+            } label: {
+                Group {
+                    if navEngine.isSearching {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(palette.primary)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                    }
+                }
+                .frame(width: 52, height: 52)
+                .background(palette.surface, in: Circle())
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.12), radius: 10, x: 0, y: 4)
+            }
+            .buttonStyle(.plain)
+            .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || navEngine.isSearching)
+            .accessibilityLabel(navEngine.isSearching ? "Searching" : "Search")
+        }
+        .padding(.horizontal, 12)
+    }
 
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(navEngine.searchResults.enumerated()), id: \.offset) { index, item in
-                            HStack(spacing: 8) {
-                                Button {
-                                    Task {
-                                        navEngine.searchResults = []
-                                        query = item.name ?? ""
-                                        await navEngine.calculateRoute(to: item)
-                                        await refreshBandFrame()
-                                    }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name ?? "Unnamed")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(palette.ink)
-                                            .lineLimit(1)
-                                        if let addr = item.placemark.title {
-                                            Text(addr)
-                                                .font(.caption)
-                                                .foregroundStyle(palette.muted)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
-
-                                if navEngine.isNavigating {
-                                    Button {
-                                        Task {
-                                            let stop = SavedPlaceEntry.fromMapItem(item)
-                                            navEngine.searchResults = []
-                                            query = ""
-                                            await navEngine.addViaStop(stop)
-                                            await refreshBandFrame()
-                                        }
-                                    } label: {
-                                        Text("Add stop")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 10)
-                                            .frame(minHeight: 30)
-                                            .background(palette.tealSoft, in: Capsule())
-                                            .foregroundStyle(palette.teal)
-                                    }
-                                    .buttonStyle(.plain)
+    private var searchResultsCard: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Array(navEngine.searchResults.enumerated()), id: \.offset) { index, item in
+                    HStack(spacing: 8) {
+                        Button {
+                            Task {
+                                navEngine.searchResults = []
+                                query = item.name ?? ""
+                                await navEngine.calculateRoute(to: item)
+                                await refreshBandFrame()
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.name ?? "Unnamed")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.ink)
+                                    .lineLimit(1)
+                                if let addr = item.placemark.title {
+                                    Text(addr)
+                                        .font(.caption)
+                                        .foregroundStyle(palette.muted)
+                                        .lineLimit(1)
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
 
-                            if index < navEngine.searchResults.count - 1 {
-                                NavilHairline(palette: palette)
-                                    .padding(.leading, 12)
+                        if navEngine.isNavigating {
+                            Button {
+                                Task {
+                                    let stop = SavedPlaceEntry.fromMapItem(item)
+                                    navEngine.searchResults = []
+                                    query = ""
+                                    await navEngine.addViaStop(stop)
+                                    await refreshBandFrame()
+                                }
+                            } label: {
+                                Text("Add stop")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 30)
+                                    .background(palette.primarySoft, in: Capsule())
+                                    .foregroundStyle(palette.primary)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+
+                    if index < navEngine.searchResults.count - 1 {
+                        NavilHairline(palette: palette)
+                            .padding(.leading, 14)
+                    }
                 }
-                .frame(maxHeight: 220)
             }
         }
+        .frame(maxHeight: 220)
         .navilCard(palette: palette, elevated: true)
         .padding(.horizontal, 12)
     }
 
+    private var combinedPillRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Self.displayedModes) { mode in
+                    let isSelected = navEngine.travelMode == mode
+                    Button {
+                        Task {
+                            await navEngine.setTravelMode(mode)
+                            await refreshBandFrame()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: mode.symbolName)
+                                .font(.caption.weight(.semibold))
+                            Text(mode.label)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 40)
+                        .foregroundStyle(isSelected ? palette.activeModePillFg : palette.ink)
+                        .background(isSelected ? palette.activeModePillBg : palette.surface, in: Capsule())
+                        .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+
+                SavedPlacesBar(
+                    store: navEngine.savedPlaces,
+                    palette: palette,
+                    activeDestination: navEngine.activeDestinationPlace,
+                    onSelectPlace: { place in
+                        Task {
+                            query = place.name
+                            await navEngine.calculateRoute(to: place.toMapItem())
+                            await refreshBandFrame()
+                        }
+                    },
+                    onShowFavorites: { showFavoritesSheet = true },
+                    onShowRecents: { showRecentsSheet = true },
+                    onHint: { placeHintMessage = $0 }
+                )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+        }
+    }
+
     private var floatingBottomOverlay: some View {
         VStack(spacing: 8) {
-            if let step = navEngine.currentStep {
-                activeHudCard(step: step)
+            if isActiveNav {
+                activeEtaCard
+                    .padding(.horizontal, 12)
             }
 
             if let msg = lastSavedTripMessage {
                 Text(msg)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.onTeal)
-                    .padding(.horizontal, 12)
+                    .foregroundStyle(palette.onPrimary)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(palette.teal, in: Capsule())
+                    .background(palette.primary, in: Capsule())
             }
 
-            bottomActionRow
+            bottomSheet
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
     }
 
-    private func activeHudCard(step: NavStepInfo) -> some View {
-        let hudStatus = HudFormatter.formatStatus(
-            etaSeconds: navEngine.etaSeconds,
-            remainingMeters: navEngine.remainingDistanceMeters,
-            isOffRoute: navEngine.isOffRoute,
-            offRouteMeters: navEngine.offRouteMeters
-        )
-        let accent = navEngine.isOffRoute ? palette.danger : NavilPalette.bandMint
-        let progressFill = navEngine.isOffRoute ? palette.danger : NavilPalette(isDark: true).teal
-
-        return VStack(alignment: .leading, spacing: 10) {
-            if navEngine.turnProgress >= 0 {
-                GeometryReader { bar in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.16))
-                        Capsule()
-                            .fill(progressFill)
-                            .frame(width: max(8, bar.size.width * CGFloat(navEngine.turnProgress) / 100.0))
-                    }
-                }
-                .frame(height: 4)
-            }
-
+    private func activeTurnBanner(step: NavStepInfo) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: step.maneuver.systemImageName)
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(palette.onTurnBanner)
+                    .frame(width: 46, height: 46)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(step.formattedDistance)
-                            .font(.title2.bold().monospacedDigit())
-                            .foregroundStyle(.white)
+                            .font(.system(size: 28, weight: .bold).monospacedDigit())
+                            .foregroundStyle(palette.onTurnBanner)
                         if step.roundaboutExit > 0 {
                             Text("Exit \(step.roundaboutExit)")
                                 .font(.caption2.bold())
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(NavilPalette(isDark: true).teal, in: Capsule())
-                                .foregroundStyle(Color(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255))
+                                .background(palette.primary, in: Capsule())
+                                .foregroundStyle(palette.onPrimary)
                         }
                     }
 
                     Text("\(navEngine.isRerouting ? "Rerouting..." : step.maneuver.label) · \(step.streetName)")
                         .font(.subheadline)
-                        .foregroundStyle(Color.white.opacity(0.86))
+                        .foregroundStyle(Color.white.opacity(0.84))
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 4)
 
-                if let activePlace = navEngine.activeDestinationPlace {
-                    FavoriteToggleButton(
-                        store: navEngine.savedPlaces,
-                        place: activePlace,
-                        activeTint: NavilPalette.bandMint
-                    )
-                }
-            }
-
-            if let next = navEngine.nextStep {
-                Rectangle()
-                    .fill(Color.white.opacity(0.12))
-                    .frame(height: 0.5)
-
-                HStack(spacing: 6) {
-                    Text("Then")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.white.opacity(0.65))
-                    Image(systemName: next.maneuver.systemImageName)
-                        .font(.caption.bold())
-                        .foregroundStyle(NavilPalette.bandMint)
-                        .accessibilityHidden(true)
-                    Text(next.formattedDistance)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                    Text(next.streetName)
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
-                        .lineLimit(1)
-                    Spacer()
-                }
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(height: 0.5)
-
-            HStack(spacing: 14) {
-                HStack(alignment: .lastTextBaseline, spacing: 3) {
+                HStack(alignment: .lastTextBaseline, spacing: 2) {
                     Text("\(navEngine.speedKmh)")
-                        .font(.headline.bold().monospacedDigit())
-                        .foregroundStyle(.white)
+                        .font(.subheadline.bold().monospacedDigit())
                     Text("km/h")
-                        .font(.caption2)
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .font(.caption2.weight(.semibold))
                 }
+                .foregroundStyle(palette.onPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(palette.primary, in: Capsule())
+            }
 
-                if !hudStatus.isEmpty {
-                    Text(hudStatus)
+            if navEngine.isOffRoute || navEngine.nextStep != nil || navEngine.activeDestinationPlace != nil {
+                HStack(spacing: 8) {
+                    if navEngine.isOffRoute {
+                        Text(HudFormatter.formatStatus(
+                            etaSeconds: navEngine.etaSeconds,
+                            remainingMeters: navEngine.remainingDistanceMeters,
+                            isOffRoute: true,
+                            offRouteMeters: navEngine.offRouteMeters
+                        ))
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(accent)
+                        .foregroundStyle(palette.dangerText)
                         .lineLimit(1)
-                }
+                    } else if let next = navEngine.nextStep {
+                        HStack(spacing: 5) {
+                            Text("Then")
+                                .foregroundStyle(Color.white.opacity(0.6))
+                            Image(systemName: next.maneuver.systemImageName)
+                                .foregroundStyle(Color.white.opacity(0.85))
+                                .accessibilityHidden(true)
+                            Text(next.formattedDistance)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.white.opacity(0.9))
+                            Text(next.streetName)
+                                .foregroundStyle(Color.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                        .font(.caption.weight(.medium))
+                    }
 
-                Spacer()
+                    Spacer()
+
+                    if let activePlace = navEngine.activeDestinationPlace {
+                        FavoriteToggleButton(
+                            store: navEngine.savedPlaces,
+                            place: activePlace,
+                            activeTint: NavilPalette.bandMint
+                        )
+                    }
+                }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .background(
-            NavilPalette.bandBg,
+            palette.turnBannerBg,
             in: RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.28), radius: 12, x: 0, y: 4)
     }
 
-    private var bottomActionRow: some View {
-        HStack(spacing: 8) {
-            Button {
-                showBandPreview = true
-                Task { await refreshBandFrame() }
-            } label: {
-                Label("Preview", systemImage: "rectangle.portrait")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+    private var activeEtaCard: some View {
+        let remaining = max(0, navEngine.remainingDistanceMeters)
+        let etaSec = max(0, navEngine.etaSeconds)
+        let arrivalDate = Date().addingTimeInterval(etaSec)
+        let etaMinutes = max(remaining > 20 ? 1 : 0, Int((etaSec + 30.0) / 60.0))
+        let isKm = remaining >= 1000.0
+        let distValue = isKm ? String(format: "%.1f", remaining / 1000.0) : "\(Int(remaining.rounded()))"
+        let distUnit = isKm ? "km" : "m"
+        let total = navEngine.activeRoute?.totalDistanceMeters ?? 0
+        let progress = total > 0 ? min(1, max(0, (total - remaining) / total)) : 0
 
-            Button {
-                if navEngine.isRecordingTrip {
-                    if let saved = navEngine.stopTripRecording() {
-                        lastSavedTripMessage = String(format: "Saved %.2f km trip", saved.distanceMeters / 1000.0)
-                    } else {
-                        lastSavedTripMessage = "Trip too short to save"
-                    }
-                } else {
-                    lastSavedTripMessage = nil
-                    navEngine.startTripRecording()
+        return VStack(spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.arrivalFormatter.string(from: arrivalDate))
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundStyle(palette.ink)
+                    Text("arrival")
+                        .font(.caption2)
+                        .foregroundStyle(palette.muted)
                 }
-            } label: {
-                Label(
-                    navEngine.isRecordingTrip ? "Stop Rec" : "Record",
-                    systemImage: navEngine.isRecordingTrip ? "stop.circle.fill" : "record.circle"
-                )
-                .lineLimit(1)
-            }
-            .buttonStyle(
-                navEngine.isRecordingTrip
-                    ? AnyButtonStyle(NavilDangerButtonStyle(palette: palette, prominent: true, compact: true))
-                    : AnyButtonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
-            )
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button {
-                showTripHistorySheet = true
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .frame(minWidth: 20)
+                VStack(spacing: 2) {
+                    Text("\(etaMinutes)")
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundStyle(palette.ink)
+                    Text("min")
+                        .font(.caption2)
+                        .foregroundStyle(palette.muted)
+                }
+                .frame(maxWidth: .infinity)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(distValue)
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundStyle(palette.ink)
+                    Text(distUnit)
+                        .font(.caption2)
+                        .foregroundStyle(palette.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+
+            GeometryReader { bar in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(palette.border)
+                    Capsule()
+                        .fill(palette.primary)
+                        .frame(width: max(progress > 0 ? 6 : 0, bar.size.width * progress))
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .navilCard(palette: palette, elevated: true)
+    }
+
+    private var bottomSheet: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Capsule()
+                    .fill(palette.border)
+                    .frame(width: 36, height: 4)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    isHistoryExpanded.toggle()
+                }
+            }
             .accessibilityLabel("Trip history")
+            .accessibilityHint("Tap or pull up to expand trip history")
 
-            Button(navEngine.isSimulating ? "End Sim" : "Sim") {
-                if navEngine.isSimulating {
-                    navEngine.stopSimulation()
-                } else {
-                    navEngine.startSimulation()
+            HStack(spacing: 8) {
+                Button(navEngine.isSimulating ? "Stop Sim" : "Simulate") {
+                    if navEngine.isSimulating {
+                        navEngine.stopSimulation()
+                    } else {
+                        navEngine.startSimulation()
+                    }
+                }
+                .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
+
+                if navEngine.isNavigating {
+                    Button("Stop") {
+                        navEngine.stopNavigation()
+                    }
+                    .buttonStyle(NavilDangerButtonStyle(palette: palette, prominent: true))
                 }
             }
-            .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
 
-            if navEngine.isNavigating {
-                Button("Stop") {
-                    navEngine.stopNavigation()
+            if !isActiveNav {
+                HStack(spacing: 6) {
+                    Button {
+                        if navEngine.isRecordingTrip {
+                            if let saved = navEngine.stopTripRecording() {
+                                lastSavedTripMessage = String(format: "Saved %.2f km trip", saved.distanceMeters / 1000.0)
+                            } else {
+                                lastSavedTripMessage = "Trip too short to save"
+                            }
+                        } else {
+                            lastSavedTripMessage = nil
+                            navEngine.startTripRecording()
+                        }
+                    } label: {
+                        Label(
+                            navEngine.isRecordingTrip ? "Stop Rec" : "Record",
+                            systemImage: navEngine.isRecordingTrip ? "stop.circle.fill" : "record.circle"
+                        )
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(
+                        navEngine.isRecordingTrip
+                            ? AnyButtonStyle(NavilDangerButtonStyle(palette: palette, prominent: true, compact: true))
+                            : AnyButtonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+                    )
+
+                    Button {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            isHistoryExpanded.toggle()
+                        }
+                    } label: {
+                        Text("History")
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+                    .accessibilityLabel("Trip history")
+
+                    Button {
+                        showBandPreview = true
+                        Task { await refreshBandFrame() }
+                    } label: {
+                        Text("Preview")
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
                 }
-                .buttonStyle(NavilDangerButtonStyle(palette: palette, prominent: true, compact: true))
+            }
+
+            if isHistoryExpanded {
+                inlineTripHistorySection
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 0)
+        .padding(.bottom, 112)
+        .background(
+            palette.surface,
+            in: UnevenRoundedRectangle(
+                topLeadingRadius: NavilRadius.sheet,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: NavilRadius.sheet,
+                style: .continuous
+            )
+        )
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.40 : 0.10), radius: 14, x: 0, y: -4)
+        .offset(y: sheetDragOffset)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onChanged { value in
+                    let dy = value.translation.height
+                    let dx = value.translation.width
+                    guard abs(dy) > abs(dx) else { return }
+                    if !isHistoryExpanded && dy < 0 {
+                        sheetDragOffset = max(-28, dy * 0.4)
+                    } else if isHistoryExpanded && dy > 0 {
+                        sheetDragOffset = min(28, dy * 0.4)
+                    }
+                }
+                .onEnded { value in
+                    let dy = value.translation.height
+                    let dx = value.translation.width
+                    let isVertical = abs(dy) > abs(dx)
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        sheetDragOffset = 0
+                        if isVertical && dy < -32 {
+                            isHistoryExpanded = true
+                        } else if isVertical && dy > 32 {
+                            isHistoryExpanded = false
+                        }
+                    }
+                }
+        )
+    }
+
+    private var inlineTripHistorySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NavilHairline(palette: palette)
+                .padding(.top, 4)
+
+            HStack {
+                Text("Trip History")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        isHistoryExpanded = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.muted)
+                        .frame(width: 28, height: 28)
+                        .background(palette.surfaceMuted, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Collapse trip history")
+            }
+
+            if navEngine.tripHistory.trips.isEmpty {
+                VStack(spacing: 4) {
+                    Text("No saved trips yet")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                    Text("Tap Record to save a ride.")
+                        .font(.caption)
+                        .foregroundStyle(palette.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                .background(
+                    palette.surfaceMuted,
+                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                )
+            } else {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 8) {
+                        ForEach(navEngine.tripHistory.trips) { trip in
+                            Button {
+                                selectedTrip = trip
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 8) {
+                                        Text(trip.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(palette.ink)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(trip.modeLabel)
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(palette.primarySoft, in: Capsule())
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                    HStack(spacing: 10) {
+                                        Text(String(format: "%.1f km", trip.distanceMeters / 1000.0))
+                                        Text(TripHistoryStore.formatCompactDuration(trip.durationSeconds))
+                                        Text(String(format: "%.1f km/h", trip.avgSpeedKmh))
+                                    }
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(palette.muted)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    palette.surfaceMuted,
+                                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
             }
         }
     }
@@ -623,43 +850,30 @@ struct NavigationTabView: View {
         sendTestVector()
     }
 
-    private var travelModeSelector: some View {
-        HStack(spacing: 6) {
-            ForEach(TravelMode.allCases) { mode in
-                let isSelected = navEngine.travelMode == mode
-                Button {
-                    Task {
-                        await navEngine.setTravelMode(mode)
-                        await refreshBandFrame()
-                    }
-                } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: mode.symbolName)
-                            .font(.caption.weight(.semibold))
-                        Text(mode.label)
-                            .font(.caption2.weight(isSelected ? .semibold : .medium))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(isSelected ? palette.onTeal : palette.ink)
-                    .background(
-                        isSelected ? palette.teal : palette.surface,
-                        in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                            .stroke(isSelected ? palette.teal : palette.border, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 12)
-    }
-
     private var routeOptionsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Button {
+                    if !bleManager.isAuthenticated {
+                        bleManager.connectDirectly()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(bleManager.isAuthenticated ? palette.success : palette.muted)
+                            .frame(width: 7, height: 7)
+                        Text(bleManager.isAuthenticated ? "Band connected" : "Band offline")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .foregroundStyle(bleManager.isAuthenticated ? palette.success : palette.ink)
+                    .background(bleManager.isAuthenticated ? palette.successSoft : palette.surface, in: Capsule())
+                    .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(bleManager.isAuthenticated ? "Band connected" : "Connect band")
+
                 Button {
                     navEngine.setNorthUpLocked(!navEngine.northUpLocked)
                     Task { await refreshBandFrame() }
@@ -668,12 +882,12 @@ struct NavigationTabView: View {
                         navEngine.northUpLocked ? "North-up" : "Heading-up",
                         systemImage: navEngine.northUpLocked ? "safari" : "location.north.line.fill"
                     )
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 32)
-                    .foregroundStyle(navEngine.northUpLocked ? palette.onTeal : palette.ink)
-                    .background(navEngine.northUpLocked ? palette.teal : palette.surface, in: Capsule())
-                    .overlay(Capsule().stroke(navEngine.northUpLocked ? palette.teal : palette.border, lineWidth: 1))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .foregroundStyle(navEngine.northUpLocked ? palette.ink : palette.onPrimary)
+                    .background(navEngine.northUpLocked ? palette.surface : palette.primary, in: Capsule())
+                    .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
 
@@ -688,12 +902,12 @@ struct NavigationTabView: View {
                             navEngine.avoidTolls ? "No tolls" : "Tolls ok",
                             systemImage: navEngine.avoidTolls ? "checkmark.circle.fill" : "circle"
                         )
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 32)
-                        .foregroundStyle(navEngine.avoidTolls ? palette.onTeal : palette.ink)
-                        .background(navEngine.avoidTolls ? palette.teal : palette.surface, in: Capsule())
-                        .overlay(Capsule().stroke(navEngine.avoidTolls ? palette.teal : palette.border, lineWidth: 1))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .foregroundStyle(navEngine.avoidTolls ? palette.onPrimary : palette.ink)
+                        .background(navEngine.avoidTolls ? palette.primary : palette.surface, in: Capsule())
+                        .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
                 }
@@ -708,18 +922,19 @@ struct NavigationTabView: View {
                                 + NavStepInfo(maneuver: .straight, distanceMeters: other.totalDistanceMeters, streetName: "").formattedDistance,
                             systemImage: "arrow.triangle.swap"
                         )
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .font(.caption.weight(.semibold).monospacedDigit())
                         .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 32)
-                        .foregroundStyle(palette.ink)
-                        .background(palette.surface, in: Capsule())
-                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .foregroundStyle(palette.onTurnBanner)
+                        .background(palette.turnBannerBg, in: Capsule())
+                        .shadow(color: Color.black.opacity(0.24), radius: 6, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 12)
+            .padding(.vertical, 2)
         }
     }
 
@@ -863,52 +1078,49 @@ private struct SavedPlacesBar: View {
     let onHint: (String?) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                slotChip(
-                    title: "Home",
-                    icon: "house.fill",
-                    saved: store.model.home,
-                    save: { store.setHome($0) }
+        HStack(spacing: 8) {
+            slotChip(
+                title: "Home",
+                icon: "house.fill",
+                saved: store.model.home,
+                save: { store.setHome($0) }
+            )
+            slotChip(
+                title: "Work",
+                icon: "briefcase.fill",
+                saved: store.model.work,
+                save: { store.setWork($0) }
+            )
+            Button {
+                onHint(nil)
+                onShowFavorites()
+            } label: {
+                Label(
+                    store.model.favorites.isEmpty ? "Favorites" : "Favorites (\(store.model.favorites.count))",
+                    systemImage: "star.fill"
                 )
-                slotChip(
-                    title: "Work",
-                    icon: "briefcase.fill",
-                    saved: store.model.work,
-                    save: { store.setWork($0) }
-                )
-                Button {
-                    onHint(nil)
-                    onShowFavorites()
-                } label: {
-                    Label(
-                        store.model.favorites.isEmpty ? "Favorites" : "Favorites (\(store.model.favorites.count))",
-                        systemImage: "star.fill"
-                    )
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 32)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .foregroundStyle(palette.ink)
+                .background(palette.surface, in: Capsule())
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onHint(nil)
+                onShowRecents()
+            } label: {
+                Label("Recent", systemImage: "clock.arrow.circlepath")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
                     .foregroundStyle(palette.ink)
                     .background(palette.surface, in: Capsule())
-                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    onHint(nil)
-                    onShowRecents()
-                } label: {
-                    Label("Recents", systemImage: "clock.arrow.circlepath")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 32)
-                        .foregroundStyle(palette.ink)
-                        .background(palette.surface, in: Capsule())
-                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
+                    .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
             }
-            .padding(.horizontal, 12)
+            .buttonStyle(.plain)
         }
     }
 
@@ -930,12 +1142,12 @@ private struct SavedPlacesBar: View {
             }
         } label: {
             Label(title, systemImage: icon)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .foregroundStyle(saved != nil ? palette.teal : palette.ink)
-                .background(saved != nil ? palette.tealSoft : palette.surface, in: Capsule())
-                .overlay(Capsule().stroke(saved != nil ? palette.teal : palette.border, lineWidth: 1))
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .foregroundStyle(saved != nil ? palette.primary : palette.ink)
+                .background(saved != nil ? palette.primarySoft : palette.surface, in: Capsule())
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
         }
         .buttonStyle(.plain)
         .contextMenu {

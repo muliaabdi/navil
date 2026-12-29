@@ -254,7 +254,7 @@ object MapFrameRenderer {
     internal fun drawRider(canvas: Canvas, x: Float, y: Float) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         canvas.drawCircle(x, y, 12f, paint)
-        paint.color = Color.rgb(15, 118, 110)
+        paint.color = Color.rgb(22, 104, 243)
         canvas.drawPath(Path().apply {
             moveTo(x, y - 8f)
             lineTo(x + 7f, y + 7f)

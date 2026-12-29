@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Navil" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/navil_teal</item>
-        <item name="colorOnPrimary">@color/navil_on_teal</item>
+        <item name="colorPrimary">@color/navil_primary</item>
+        <item name="colorOnPrimary">@color/navil_on_primary</item>
         <item name="colorSurface">@color/navil_surface</item>
         <item name="colorOnSurface">@color/navil_ink</item>
+        <item name="colorOutline">@color/navil_border</item>
         <item name="android:windowBackground">@color/navil_bg</item>
         <item name="android:statusBarColor">@color/navil_bg</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -21,6 +22,6 @@
     </style>
 
     <style name="Widget.Navil.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/navil_teal_soft</item>
+        <item name="android:color">@color/navil_primary_soft</item>
     </style>
 </resources>

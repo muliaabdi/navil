@@ -26,10 +26,27 @@ struct BandHomeTabView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                connectionHeaderCard
+            VStack(alignment: .leading, spacing: 14) {
+                bandHeader
 
-                bandPreviewSection
+                heroCard
+
+                actionStrip
+
+                if hasRpkUpdate {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.warning)
+                        Text(rpkUpdateNoticeText)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(palette.warningSoft, in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous))
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     NavilSectionHeader(title: "Navigation", palette: palette)
@@ -48,7 +65,9 @@ struct BandHomeTabView: View {
 
                 activityLogCard
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 108)
         }
         .background(palette.pageBg)
         .alert("How to use on iOS", isPresented: $showHowToConnect) {
@@ -63,173 +82,152 @@ struct BandHomeTabView: View {
         }
     }
 
-    private var connectionHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "location.north.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(palette.onInk)
-                    .frame(width: 28, height: 28)
-                    .background(palette.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
+    private var bandHeader: some View {
+        HStack(spacing: 12) {
+            Text("Navil")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(palette.ink)
 
-                Text("Navil")
-                    .font(.title3.bold())
+            Spacer()
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(bleManager.isAuthenticated ? palette.success : palette.muted)
+                    .frame(width: 7, height: 7)
+                Text(bleManager.isAuthenticated ? "Connected" : "Disconnected")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(bleManager.isAuthenticated ? palette.success : palette.muted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                bleManager.isAuthenticated ? palette.successSoft : palette.surfaceMuted,
+                in: Capsule()
+            )
+        }
+        .padding(.bottom, 2)
+    }
+
+    private var heroCard: some View {
+        HStack(alignment: .center, spacing: 16) {
+            bandPreview
+                .frame(width: 112, height: 274)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 9")
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(palette.ink)
+                    .lineLimit(1)
 
-                Spacer()
+                Text(telemetryLine)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                    .padding(.top, 1)
 
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(bleManager.isAuthenticated ? palette.teal : palette.muted)
-                        .frame(width: 7, height: 7)
-                    Text(bleManager.isAuthenticated ? "Connected" : "Disconnected")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(bleManager.isAuthenticated ? palette.teal : palette.muted)
+                // 2x2 Telemetry Grid
+                HStack(spacing: 8) {
+                    telemetryCell(
+                        label: "Battery",
+                        value: bleManager.isAuthenticated
+                            ? bleManager.batteryPercent.map { "\($0)%" } ?? "-"
+                            : "-"
+                    )
+                    telemetryCell(
+                        label: "Firmware",
+                        value: bleManager.isAuthenticated
+                            ? bleManager.firmwareVersion ?? "-"
+                            : "-"
+                    )
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    bleManager.isAuthenticated ? palette.tealSoft : palette.surfaceMuted,
-                    in: Capsule()
-                )
+                .padding(.top, 12)
+
+                HStack(spacing: 8) {
+                    telemetryCell(
+                        label: "Display",
+                        value: bandOrientation == "landscape" ? "Land." : "Port."
+                    )
+                    telemetryCell(
+                        label: "RPK",
+                        value: rpkShortVersionText,
+                        valueColor: rpkVersionColor
+                    )
+                }
+                .padding(.top, 10)
+
+                Spacer(minLength: 12)
+
+                Button {
+                    bleManager.launchBandApp()
+                } label: {
+                    Text("Open on band")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
+                .disabled(!bleManager.isAuthenticated)
+
+                HStack(spacing: 4) {
+                    orientSegment(label: "Portrait", value: "portrait")
+                    orientSegment(label: "Landscape", value: "landscape")
+                }
+                .padding(4)
+                .background(palette.surfaceMuted, in: Capsule())
+                .padding(.top, 8)
             }
-
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 9")
-                        .font(.headline)
-                        .foregroundStyle(palette.ink)
-                        .lineLimit(1)
-
-                    Text(telemetryLine)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(palette.muted)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if bleManager.isAuthenticated {
-                    Button("Disconnect") {
-                        bleManager.disconnect()
-                    }
-                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
-                } else {
-                    Button("Connect") {
-                        if bleManager.pairingInfo != nil {
-                            bleManager.connectDirectly()
-                        } else {
-                            onOpenTab(.settings)
-                        }
-                    }
-                    .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
-                }
-            }
+            .frame(maxWidth: .infinity, minHeight: 274, maxHeight: 274, alignment: .top)
         }
         .padding(16)
         .navilCard(palette: palette)
     }
 
-    private var bandPreviewSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            NavilSectionHeader(title: "Band Preview", palette: palette, trailing: "192x490")
-
-            VStack(spacing: 14) {
-                HStack(alignment: .top, spacing: 14) {
-                    bandPreview
-                        .frame(width: 126, height: 296)
-
-                    VStack(spacing: 0) {
-                        telemetryRow(
-                            label: "Status",
-                            value: bleManager.isAuthenticated ? "Active" : "Standby",
-                            valueColor: bleManager.isAuthenticated ? palette.teal : palette.muted
-                        )
-                        telemetryRow(
-                            label: "Battery",
-                            value: bleManager.isAuthenticated
-                                ? bleManager.batteryPercent.map { "\($0)%" } ?? "-"
-                                : "-"
-                        )
-                        telemetryRow(
-                            label: "Firmware",
-                            value: bleManager.isAuthenticated
-                                ? bleManager.firmwareVersion ?? "-"
-                                : "-"
-                        )
-                        telemetryRow(
-                            label: "Display",
-                            value: bandOrientation == "landscape" ? "Landscape" : "Portrait"
-                        )
-                        telemetryRow(
-                            label: "RPK",
-                            value: rpkVersionText,
-                            valueColor: rpkVersionColor,
-                            showsDivider: false
-                        )
-
-                        Spacer(minLength: 8)
-
-                        Button {
-                            bleManager.launchBandApp()
-                        } label: {
-                            Text("Open on band")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
-                        .disabled(!bleManager.isAuthenticated)
-
-                        Spacer().frame(height: 8)
-
-                        Button {
-                            if bleManager.isAuthenticated {
-                                Task { await bleManager.installBundledRpk() }
-                            } else {
-                                onOpenTab(.settings)
-                            }
-                        } label: {
-                            Text(rpkButtonLabel)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
-                        .disabled(bleManager.isInstallingRpk)
+    private var actionStrip: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if bleManager.isAuthenticated {
+                    Button {
+                        bleManager.disconnect()
+                    } label: {
+                        Text("Disconnect")
+                            .frame(maxWidth: .infinity)
                     }
-                    .frame(height: 296)
-                }
-
-                if hasRpkUpdate {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(palette.warning)
-                        Text(rpkUpdateNoticeText)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(palette.ink)
-                        Spacer(minLength: 0)
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+                } else {
+                    Button {
+                        if bleManager.pairingInfo != nil {
+                            bleManager.connectDirectly()
+                        } else {
+                            onOpenTab(.settings)
+                        }
+                    } label: {
+                        Text("Connect")
+                            .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                NavilHairline(palette: palette)
-
-                HStack(spacing: 8) {
-                    orientSegment(label: "Portrait", value: "portrait")
-                    orientSegment(label: "Landscape", value: "landscape")
+                    .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
                 }
 
                 Button {
-                    showHowToConnect = true
+                    if bleManager.isAuthenticated {
+                        Task { await bleManager.installBundledRpk() }
+                    } else {
+                        onOpenTab(.settings)
+                    }
                 } label: {
-                    Label("How to connect", systemImage: "questionmark.circle")
+                    Text(rpkButtonLabel)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+                .disabled(bleManager.isInstallingRpk)
             }
-            .padding(14)
-            .navilCard(palette: palette)
+
+            Button {
+                showHowToConnect = true
+            } label: {
+                Text("How to connect")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.muted)
+                    .frame(minHeight: 28)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -241,22 +239,17 @@ struct BandHomeTabView: View {
         isBandAppInstalled && bleManager.installedRpkVersionCode < NavilConstants.bundledRpkVersionCode
     }
 
-    private var rpkVersionText: String {
-        if !isBandAppInstalled {
-            return "v\(NavilConstants.bundledRpkVersionName) ready"
-        }
+    private var rpkShortVersionText: String {
+        if !isBandAppInstalled { return "Missing" }
         if bleManager.installedRpkVersionCode >= NavilConstants.bundledRpkVersionCode {
             return "v\(bleManager.installedRpkVersionName ?? NavilConstants.bundledRpkVersionName)"
         }
-        if let installed = bleManager.installedRpkVersionName, !installed.isEmpty {
-            return "v\(installed) → v\(NavilConstants.bundledRpkVersionName)"
-        }
-        return "Update → v\(NavilConstants.bundledRpkVersionName)"
+        return "Update"
     }
 
     private var rpkVersionColor: Color {
         if hasRpkUpdate { return palette.warning }
-        return isBandAppInstalled ? palette.teal : palette.muted
+        return isBandAppInstalled ? palette.primary : palette.muted
     }
 
     private var rpkButtonLabel: String {
@@ -271,28 +264,21 @@ struct BandHomeTabView: View {
         return "New RPK v\(NavilConstants.bundledRpkVersionName) available. Tap Update RPK."
     }
 
-    private func telemetryRow(
+    private func telemetryCell(
         label: String,
         value: String,
-        valueColor: Color? = nil,
-        showsDivider: Bool = true
+        valueColor: Color? = nil
     ) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(palette.muted)
-                Spacer()
-                Text(value)
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(valueColor ?? palette.ink)
-                    .lineLimit(1)
-            }
-            .frame(minHeight: 34)
-            if showsDivider {
-                NavilHairline(palette: palette)
-            }
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(palette.muted)
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(valueColor ?? palette.ink)
+                .lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var navigationSettingsCard: some View {
@@ -308,14 +294,14 @@ struct BandHomeTabView: View {
                 isOn: $autoScreenOff
             )
             settingToggleRow(
-                title: "Voice guidance",
-                subtitle: "Spoken turn and off-route alerts",
-                isOn: $voiceGuidanceEnabled
-            )
-            settingToggleRow(
                 title: "Arrows only",
                 subtitle: "Skip band map uploads to save battery",
                 isOn: $arrowsOnly
+            )
+            settingToggleRow(
+                title: "Voice guidance",
+                subtitle: "Spoken turn and off-route alerts",
+                isOn: $voiceGuidanceEnabled
             )
 
             NavilRow(palette: palette) {
@@ -347,7 +333,7 @@ struct BandHomeTabView: View {
                     Spacer()
                     Toggle("Use mph", isOn: $imperialUnits)
                         .labelsHidden()
-                        .tint(palette.teal)
+                        .tint(palette.primary)
                     Text(imperialUnits ? "mph" : "km/h")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(palette.muted)
@@ -412,7 +398,7 @@ struct BandHomeTabView: View {
                         Spacer()
                         Toggle("Call alert sync", isOn: $callSyncEnabled)
                             .labelsHidden()
-                            .tint(palette.teal)
+                            .tint(palette.primary)
                     }
 
                     Button {
@@ -502,7 +488,7 @@ struct BandHomeTabView: View {
                 Spacer()
                 Toggle(title, isOn: isOn)
                     .labelsHidden()
-                    .tint(palette.teal)
+                    .tint(palette.primary)
             }
         }
     }
@@ -595,7 +581,7 @@ struct BandHomeTabView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(NavilPalette(isDark: false).teal.opacity(0.95), in: Capsule())
+                        .background(NavilPalette(isDark: false).primary.opacity(0.95), in: Capsule())
                         .padding(.bottom, 10)
 
                         VStack(spacing: 5) {
@@ -605,7 +591,7 @@ struct BandHomeTabView: View {
                                         Capsule()
                                             .fill(Color(white: 0.16))
                                         Capsule()
-                                            .fill(navEngine.isOffRoute ? palette.danger : NavilPalette(isDark: false).teal)
+                                            .fill(navEngine.isOffRoute ? palette.danger : NavilPalette(isDark: false).primary)
                                             .frame(width: max(6, bar.size.width * CGFloat(navEngine.turnProgress) / 100.0))
                                     }
                                 }
@@ -694,15 +680,11 @@ struct BandHomeTabView: View {
         } label: {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(active ? palette.onTeal : palette.ink)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(active ? palette.onPrimary : palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 34)
                 .background(
-                    active ? palette.teal : palette.surfaceMuted,
-                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                        .stroke(active ? Color.clear : palette.border, lineWidth: 1)
+                    active ? palette.primary : Color.clear,
+                    in: Capsule()
                 )
         }
         .buttonStyle(.plain)

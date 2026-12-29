@@ -3,15 +3,16 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/navil_bg">
+    android:background="@color/navil_bg"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="24dp">
+        android:paddingHorizontal="@dimen/navil_space_md"
+        android:paddingTop="@dimen/navil_space_md"
+        android:paddingBottom="108dp">
 
         <!-- Screen Header -->
         <LinearLayout
@@ -19,7 +20,7 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingBottom="16dp">
+            android:paddingBottom="12dp">
 
             <TextView
                 android:layout_width="0dp"
@@ -27,7 +28,7 @@
                 android:layout_weight="1"
                 android:text="Settings"
                 android:textColor="@color/navil_ink"
-                android:textSize="22sp"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -43,17 +44,20 @@
             android:id="@+id/connectedSummaryCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card_hairline"
+            android:layout_marginBottom="@dimen/navil_space_md"
+            android:background="@drawable/bg_navil_card"
             android:orientation="vertical"
-            android:padding="16dp"
+            android:padding="@dimen/navil_space_lg"
             android:visibility="gone">
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:background="@drawable/bg_navil_pill_success"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp">
 
                 <View
                     android:layout_width="8dp"
@@ -62,13 +66,12 @@
 
                 <TextView
                     android:id="@+id/connectedSummaryTitle"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:layout_weight="1"
                     android:text="Connected"
-                    android:textColor="@color/navil_teal"
-                    android:textSize="15sp"
+                    android:textColor="@color/navil_success"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -76,7 +79,7 @@
                 android:id="@+id/connectedSummarySub"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="8dp"
                 android:fontFeatureSettings="tnum"
                 android:textColor="@color/navil_muted"
                 android:textSize="13sp" />
@@ -96,11 +99,11 @@
                     android:insetBottom="0dp"
                     android:text="Install RPK"
                     android:textAllCaps="false"
-                    android:textColor="@color/navil_on_teal"
+                    android:textColor="@color/navil_on_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:backgroundTint="@color/navil_teal"
-                    app:cornerRadius="12dp"
+                    app:backgroundTint="@color/navil_primary"
+                    app:cornerRadius="999dp"
                     app:elevation="0dp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -116,7 +119,7 @@
                     android:textColor="@color/navil_ink"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:cornerRadius="12dp"
+                    app:cornerRadius="999dp"
                     app:strokeColor="@color/navil_border" />
             </LinearLayout>
         </LinearLayout>
@@ -125,8 +128,8 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="Setup"
+            android:layout_marginBottom="@dimen/navil_space_sm"
+            android:text="Device Setup"
             android:textColor="@color/navil_muted"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -136,17 +139,38 @@
             android:id="@+id/pairingKeyCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_card"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/navil_space_lg">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="1. Auth Key"
-                android:textColor="@color/navil_ink"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="1. Auth Key"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/authKeyVerifiedBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_navil_pill_success"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="Verified"
+                    android:textColor="@color/navil_success"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"
@@ -160,14 +184,15 @@
                 android:id="@+id/keyInput"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_input_box"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_navil_card_muted"
                 android:fontFeatureSettings="tnum"
                 android:hint="32-hex authKey"
                 android:inputType="textMultiLine"
-                android:minHeight="48dp"
+                android:minHeight="52dp"
                 android:minLines="2"
-                android:padding="12dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="14dp"
                 android:textColor="@color/navil_ink"
                 android:textColorHint="@color/navil_muted"
                 android:textSize="13sp" />
@@ -187,12 +212,14 @@
                     android:insetBottom="0dp"
                     android:text="Validate"
                     android:textAllCaps="false"
-                    android:textColor="@color/navil_on_ink"
+                    android:textColor="@color/navil_ink"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:backgroundTint="@color/navil_ink"
-                    app:cornerRadius="12dp"
-                    app:elevation="0dp" />
+                    app:backgroundTint="@color/navil_surface_muted"
+                    app:cornerRadius="999dp"
+                    app:elevation="0dp"
+                    app:strokeColor="@color/navil_border"
+                    app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/authSppButton"
@@ -204,11 +231,11 @@
                     android:insetBottom="0dp"
                     android:text="Pair SPP"
                     android:textAllCaps="false"
-                    android:textColor="@color/navil_on_teal"
+                    android:textColor="@color/navil_on_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:backgroundTint="@color/navil_teal"
-                    app:cornerRadius="12dp"
+                    app:backgroundTint="@color/navil_primary"
+                    app:cornerRadius="999dp"
                     app:elevation="0dp" />
             </LinearLayout>
 
@@ -227,9 +254,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_card"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/navil_space_lg">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -263,11 +290,11 @@
                     android:insetBottom="0dp"
                     android:text="Scan Mi Band 9"
                     android:textAllCaps="false"
-                    android:textColor="@color/navil_on_teal"
+                    android:textColor="@color/navil_on_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:backgroundTint="@color/navil_teal"
-                    app:cornerRadius="12dp"
+                    app:backgroundTint="@color/navil_primary"
+                    app:cornerRadius="999dp"
                     app:elevation="0dp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -284,7 +311,7 @@
                     android:textStyle="bold"
                     android:visibility="gone"
                     app:backgroundTint="@color/navil_danger"
-                    app:cornerRadius="12dp"
+                    app:cornerRadius="999dp"
                     app:elevation="0dp" />
             </LinearLayout>
 
@@ -303,7 +330,7 @@
                 android:layout_marginTop="8dp"
                 android:paddingVertical="6dp"
                 android:text="Show diagnostics"
-                android:textColor="@color/navil_teal"
+                android:textColor="@color/navil_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -338,9 +365,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_card"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/navil_space_lg">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -360,7 +387,6 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/installRpkButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="12dp"
@@ -368,19 +394,22 @@
                 android:insetBottom="0dp"
                 android:text="Install Navil .rpk"
                 android:textAllCaps="false"
-                android:textColor="@color/navil_teal"
+                android:textColor="@color/navil_primary"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/navil_border" />
+                app:backgroundTint="@color/navil_surface_muted"
+                app:cornerRadius="999dp"
+                app:elevation="0dp"
+                app:strokeColor="@color/navil_border"
+                app:strokeWidth="1dp" />
         </LinearLayout>
 
         <!-- Appearance -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginTop="@dimen/navil_space_lg"
+            android:layout_marginBottom="@dimen/navil_space_sm"
             android:text="Appearance"
             android:textColor="@color/navil_muted"
             android:textSize="13sp"
@@ -389,12 +418,12 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_card"
             android:gravity="center_vertical"
-            android:minHeight="56dp"
+            android:minHeight="60dp"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="10dp">
+            android:paddingHorizontal="@dimen/navil_space_lg"
+            android:paddingVertical="14dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -418,11 +447,12 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
+            <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/darkModeSwitch"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 app:thumbTint="@color/switch_thumb_color"
+                app:trackDecorationTint="@android:color/transparent"
                 app:trackTint="@color/switch_track_color" />
         </LinearLayout>
     </LinearLayout>

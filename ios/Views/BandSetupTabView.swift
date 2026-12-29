@@ -13,28 +13,39 @@ struct BandSetupTabView: View {
     private var palette: NavilPalette { NavilPalette(isDark: appDarkMode) }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    stepAuthKeyCard
-                    stepPairBandCard
-                    stepInstallRpkCard
-                    preferencesCard
-                    diagnosticLogCard
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Settings")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(palette.ink)
+                    Spacer()
+                    Text("Mi Band 9")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(palette.muted)
                 }
-                .padding(16)
+                .padding(.bottom, 2)
+
+                NavilSectionHeader(title: "Device Setup", palette: palette)
+                stepAuthKeyCard
+                stepPairBandCard
+                stepInstallRpkCard
+                preferencesCard
+                diagnosticLogCard
             }
-            .background(palette.pageBg)
-            .navigationTitle("Settings")
-            .sheet(isPresented: $showFolderPicker) {
-                FolderPickerView { result in
-                    switch result {
-                    case .success(let url):
-                        keyError = nil
-                        bleManager.applyMiFitnessFolder(url: url)
-                    case .failure(let error):
-                        keyError = error.localizedDescription
-                    }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 108)
+        }
+        .background(palette.pageBg)
+        .sheet(isPresented: $showFolderPicker) {
+            FolderPickerView { result in
+                switch result {
+                case .success(let url):
+                    keyError = nil
+                    bleManager.applyMiFitnessFolder(url: url)
+                case .failure(let error):
+                    keyError = error.localizedDescription
                 }
             }
         }
@@ -42,11 +53,21 @@ struct BandSetupTabView: View {
 
     private var stepAuthKeyCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            stepHeader(
-                step: 1,
-                title: "Auth Key",
-                done: bleManager.pairingInfo != nil
-            )
+            HStack(spacing: 10) {
+                stepHeader(
+                    step: 1,
+                    title: "Auth Key",
+                    done: bleManager.pairingInfo != nil
+                )
+                if bleManager.pairingInfo != nil {
+                    Text("Verified")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(palette.success)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(palette.successSoft, in: Capsule())
+                }
+            }
 
             if let info = bleManager.pairingInfo {
                 VStack(spacing: 0) {
@@ -126,7 +147,7 @@ struct BandSetupTabView: View {
                 infoRow(
                     label: "Status",
                     value: bleManager.isAuthenticated ? "Connected" : bleManager.connectionStatus,
-                    valueColor: bleManager.isAuthenticated ? palette.teal : palette.ink,
+                    valueColor: bleManager.isAuthenticated ? palette.success : palette.ink,
                     showsDivider: bleManager.isAuthenticated
                 )
                 if bleManager.isAuthenticated {
@@ -254,7 +275,7 @@ struct BandSetupTabView: View {
                         Spacer()
                         Toggle("Dark Mode", isOn: $appDarkMode)
                             .labelsHidden()
-                            .tint(palette.teal)
+                            .tint(palette.primary)
                     }
                 }
 
@@ -271,7 +292,7 @@ struct BandSetupTabView: View {
                         Spacer()
                         Toggle("Identify as Android", isOn: $identifyAsAndroid)
                             .labelsHidden()
-                            .tint(palette.teal)
+                            .tint(palette.primary)
                     }
                 }
             }
@@ -320,12 +341,12 @@ struct BandSetupTabView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(done ? palette.teal : palette.surfaceMuted)
+                    .fill(done ? palette.success : palette.surfaceMuted)
                     .frame(width: 26, height: 26)
                 if done {
                     Image(systemName: "checkmark")
                         .font(.caption2.bold())
-                        .foregroundStyle(palette.onTeal)
+                        .foregroundStyle(palette.onSuccess)
                 } else {
                     Text("\(step)")
                         .font(.caption.bold().monospacedDigit())

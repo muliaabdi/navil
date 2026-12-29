@@ -58,8 +58,13 @@ class BandSetupFragment : Fragment() {
                 savedMac?.let { add("MAC $it") }
                 savedKey?.let { add("Key ${it.take(4)}••••${it.takeLast(4)}") }
             }
-            binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_teal))
+            binding.authKeyVerifiedBadge.visibility = if (savedKey != null) View.VISIBLE else View.GONE
+            binding.keyStatusText.setTextColor(
+                ContextCompat.getColor(requireContext(), if (savedKey != null) R.color.navil_success else R.color.navil_primary)
+            )
             binding.keyStatusText.text = "Saved: ${parts.joinToString(" · ")}"
+        } else {
+            binding.authKeyVerifiedBadge.visibility = View.GONE
         }
     }
 
@@ -83,12 +88,14 @@ class BandSetupFragment : Fragment() {
                     }
                     val macDisplay = validatedMac ?: app.preferences.macAddress
                     val macPart = macDisplay?.let { " · MAC $it" }.orEmpty()
-                    binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_teal))
+                    binding.authKeyVerifiedBadge.visibility = View.VISIBLE
+                    binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_success))
                     binding.keyStatusText.text =
                         "Saved: ${info.deviceName} · Key ${info.preview}$macPart"
                 }
                 .onFailure { err ->
                     validatedKeyHex = null
+                    binding.authKeyVerifiedBadge.visibility = View.GONE
                     binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_danger_text))
                     binding.keyStatusText.text = err.message ?: "Invalid key."
                 }
@@ -122,7 +129,7 @@ class BandSetupFragment : Fragment() {
             // Disconnect BLE GATT first so the band accepts SPP RFCOMM cleanly.
             ble.disconnect()
             binding.authSppButton.isEnabled = false
-            binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_teal))
+            binding.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_primary))
             binding.keyStatusText.text = "Authenticating SPP with $mac..."
 
             viewLifecycleOwner.lifecycleScope.launch {
@@ -136,7 +143,8 @@ class BandSetupFragment : Fragment() {
                 ble.logExternal(report.details)
                 _binding?.let { b ->
                     b.authSppButton.isEnabled = true
-                    val colorRes = if (report.authenticated) R.color.navil_teal else R.color.navil_danger_text
+                    b.authKeyVerifiedBadge.visibility = if (report.authenticated) View.VISIBLE else View.GONE
+                    val colorRes = if (report.authenticated) R.color.navil_success else R.color.navil_danger_text
                     b.keyStatusText.setTextColor(ContextCompat.getColor(requireContext(), colorRes))
                     b.keyStatusText.text = report.details
                 }
@@ -244,7 +252,7 @@ class BandSetupFragment : Fragment() {
             val ctx = context ?: return@launch
             _binding?.let { b ->
                 b.installRpkButton.isEnabled = true
-                val colorRes = if (report.authenticated) R.color.navil_teal else R.color.navil_danger_text
+                val colorRes = if (report.authenticated) R.color.navil_success else R.color.navil_danger_text
                 b.keyStatusText.setTextColor(ContextCompat.getColor(ctx, colorRes))
                 b.keyStatusText.text = report.details
             }

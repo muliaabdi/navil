@@ -14,34 +14,29 @@ struct ContentView: View {
     private var palette: NavilPalette { NavilPalette(isDark: appDarkMode) }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            BandHomeTabView { tab in
-                selectedTab = tab
-            }
-            .tag(NavilTab.home)
-            .toolbarBackground(palette.surface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .tabItem {
-                Label("Band", systemImage: "applewatch.radiowaves.left.and.right")
-            }
-
-            NavigationTabView()
-                .tag(NavilTab.navigation)
-                .toolbarBackground(palette.surface, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
-                .tabItem {
-                    Label("Navigate", systemImage: "map.fill")
+        ZStack(alignment: .bottom) {
+            TabView(selection: $selectedTab) {
+                BandHomeTabView { tab in
+                    selectedTab = tab
                 }
+                .tag(NavilTab.home)
+                .toolbar(.hidden, for: .tabBar)
 
-            BandSetupTabView()
-                .tag(NavilTab.settings)
-                .toolbarBackground(palette.surface, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
-                }
+                NavigationTabView()
+                    .tag(NavilTab.navigation)
+                    .toolbar(.hidden, for: .tabBar)
+
+                BandSetupTabView()
+                    .tag(NavilTab.settings)
+                    .toolbar(.hidden, for: .tabBar)
+            }
+            .toolbar(.hidden, for: .tabBar)
+
+            CradledTabBar(selection: $selectedTab, palette: palette)
+                .padding(.bottom, 4)
         }
-        .tint(palette.teal)
+        .background(palette.pageBg.ignoresSafeArea())
+        .tint(palette.primary)
         .preferredColorScheme(appDarkMode ? .dark : .light)
         // Sent by the share extension: navil://share?text=...
         .onOpenURL { url in

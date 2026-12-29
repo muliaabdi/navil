@@ -1,19 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Instrument-grade zinc neutrals + single teal accent (dark mode) -->
+    <!-- Navil design tokens (dark mode) -->
     <color name="navil_bg">#09090B</color>
-    <color name="navil_surface">#121215</color>
-    <color name="navil_surface_muted">#18181B</color>
+    <color name="navil_surface">#151518</color>
+    <color name="navil_surface_muted">#1E1E22</color>
     <color name="navil_border">#27272A</color>
     <color name="navil_ink">#F4F4F5</color>
     <color name="navil_on_ink">#09090B</color>
     <color name="navil_muted">#A1A1AA</color>
-    <color name="navil_teal">#14B8A6</color>
-    <color name="navil_on_teal">#09090B</color>
-    <color name="navil_teal_soft">#112E2B</color>
+    <color name="navil_primary">#3B82F6</color>
+    <color name="navil_on_primary">#FFFFFF</color>
+    <color name="navil_primary_soft">#10203F</color>
+    <color name="navil_turn_banner_bg">#0B0B0D</color>
+    <color name="navil_on_turn_banner">#FFFFFF</color>
+    <color name="navil_success">#22C55E</color>
+    <color name="navil_on_success">#09090B</color>
+    <color name="navil_success_soft">#102E1C</color>
+    <color name="navil_warning">#FB923C</color>
+    <color name="navil_warning_soft">#2A1B10</color>
+    <!-- Legacy aliases kept for backwards compatibility -->
+    <color name="navil_teal">@color/navil_primary</color>
+    <color name="navil_on_teal">@color/navil_on_primary</color>
+    <color name="navil_teal_soft">@color/navil_primary_soft</color>
+    <!-- Band preview colors (always dark) -->
+    <color name="navil_band_bg">#09090B</color>
+    <color name="navil_band_surface">#18181B</color>
+    <color name="navil_band_accent">#5EEAD4</color>
     <color name="navil_danger">#DC2626</color>
     <color name="navil_on_danger">#FFFFFF</color>
     <color name="navil_danger_text">#F87171</color>
     <color name="navil_warning_text">#FBBF24</color>
-    <color name="ic_launcher_background">#18181B</color>
+    <color name="ic_launcher_background">#0B0B0D</color>
 </resources>

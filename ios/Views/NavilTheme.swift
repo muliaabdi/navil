@@ -6,20 +6,37 @@ struct NavilPalette {
 
     let isDark: Bool
 
-    var pageBg: Color { pick(dark: 0x09090B, light: 0xFFFFFF) }
-    var surface: Color { pick(dark: 0x121215, light: 0xFFFFFF) }
-    var surfaceMuted: Color { pick(dark: 0x18181B, light: 0xF4F4F5) }
-    var border: Color { pick(dark: 0x27272A, light: 0xE4E4E7) }
-    var ink: Color { pick(dark: 0xF4F4F5, light: 0x18181B) }
+    var pageBg: Color { pick(dark: 0x09090B, light: 0xF3F4F6) }
+    var surface: Color { pick(dark: 0x151518, light: 0xFFFFFF) }
+    var surfaceMuted: Color { pick(dark: 0x1E1E22, light: 0xEBECEF) }
+    var border: Color { pick(dark: 0x27272A, light: 0xE5E7EB) }
+    var ink: Color { pick(dark: 0xF4F4F5, light: 0x0B0B0D) }
     var onInk: Color { pick(dark: 0x09090B, light: 0xFFFFFF) }
-    var muted: Color { pick(dark: 0xA1A1AA, light: 0x71717A) }
-    var teal: Color { pick(dark: 0x14B8A6, light: 0x0F766E) }
-    var tealSoft: Color { pick(dark: 0x112E2B, light: 0xE6F4F2) }
-    var onTeal: Color { pick(dark: 0x09090B, light: 0xFFFFFF) }
+    var muted: Color { pick(dark: 0xA1A1AA, light: 0x6B7280) }
+
+    var primary: Color { pick(dark: 0x3B82F6, light: 0x1668F3) }
+    var onPrimary: Color { Color.white }
+    var primarySoft: Color { pick(dark: 0x10203F, light: 0xEBF2FF) }
+    var turnBannerBg: Color { Color(hex: 0x0B0B0D) }
+    var onTurnBanner: Color { Color.white }
+    var success: Color { pick(dark: 0x22C55E, light: 0x16A34A) }
+    var onSuccess: Color { pick(dark: 0x09090B, light: 0xFFFFFF) }
+    var successSoft: Color { pick(dark: 0x102E1C, light: 0xDCFCE7) }
+    var warning: Color { pick(dark: 0xFB923C, light: 0xF97316) }
+    var warningSoft: Color { pick(dark: 0x2A1B10, light: 0xFFF7ED) }
+
+    /// High-contrast active mode/filter pill colors for both light and dark modes.
+    var activeModePillBg: Color { pick(dark: 0xF4F4F5, light: 0x0B0B0D) }
+    var activeModePillFg: Color { pick(dark: 0x0B0B0D, light: 0xFFFFFF) }
+
+    /// Legacy aliases kept so existing views compile unchanged.
+    var teal: Color { primary }
+    var tealSoft: Color { primarySoft }
+    var onTeal: Color { onPrimary }
+
     var danger: Color { Color(hex: 0xDC2626) }
     var dangerText: Color { pick(dark: 0xF87171, light: 0xB91C1C) }
     var dangerSoft: Color { pick(dark: 0x2B1416, light: 0xFEF2F2) }
-    var warning: Color { pick(dark: 0xF59E0B, light: 0xB45309) }
 
     /// Colors of the on-screen band mock, kept dark in both themes.
     static let bandBg = Color(hex: 0x09090B)
@@ -32,8 +49,10 @@ struct NavilPalette {
 }
 
 enum NavilRadius {
-    static let control: CGFloat = 12
-    static let card: CGFloat = 16
+    static let control: CGFloat = 16
+    static let card: CGFloat = 24
+    static let pill: CGFloat = 999
+    static let sheet: CGFloat = 28
 }
 
 struct NavilHairline: View {
@@ -140,12 +159,12 @@ struct NavilPrimaryButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
-                .foregroundStyle(palette.onTeal)
-                .padding(.horizontal, compact ? 12 : 16)
-                .frame(minHeight: 44)
+                .foregroundStyle(palette.onPrimary)
+                .padding(.horizontal, compact ? 14 : 18)
+                .frame(minHeight: compact ? 40 : 46)
                 .background(
-                    palette.teal.opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1.0) : 0.45),
-                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                    palette.primary.opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1.0) : 0.45),
+                    in: Capsule()
                 )
         }
     }
@@ -169,14 +188,14 @@ struct NavilSecondaryButtonStyle: ButtonStyle {
             configuration.label
                 .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                 .foregroundStyle(palette.ink.opacity(isEnabled ? 1.0 : 0.45))
-                .padding(.horizontal, compact ? 12 : 16)
-                .frame(minHeight: 44)
+                .padding(.horizontal, compact ? 14 : 18)
+                .frame(minHeight: compact ? 40 : 46)
                 .background(
-                    configuration.isPressed ? palette.surfaceMuted : palette.surface,
-                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                    configuration.isPressed ? palette.border : palette.surfaceMuted,
+                    in: Capsule()
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                    Capsule()
                         .stroke(palette.border, lineWidth: 1)
                 )
         }
@@ -207,15 +226,12 @@ struct NavilDangerButtonStyle: ButtonStyle {
             return configuration.label
                 .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                 .foregroundStyle(fg)
-                .padding(.horizontal, compact ? 12 : 16)
-                .frame(minHeight: 44)
-                .background(
-                    bg,
-                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                )
+                .padding(.horizontal, compact ? 14 : 18)
+                .frame(minHeight: compact ? 40 : 46)
+                .background(bg, in: Capsule())
                 .overlay {
                     if !prominent {
-                        RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                        Capsule()
                             .stroke(palette.danger.opacity(0.35), lineWidth: 1)
                     }
                 }

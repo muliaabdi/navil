@@ -336,16 +336,19 @@ class BandHomeFragment : Fragment() {
     private fun updateOrientationPills(orientation: String) {
         val ctx = context ?: return
         val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
-        val onTeal = ContextCompat.getColor(ctx, R.color.navil_on_teal)
+        val onPrimary = ContextCompat.getColor(ctx, R.color.navil_on_primary)
         val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
-        binding.orientPortraitPill.setBackgroundResource(
-            if (!isLandscape) R.drawable.bg_button_primary else R.drawable.bg_button_secondary
-        )
-        binding.orientPortraitPill.setTextColor(if (!isLandscape) onTeal else ink)
-        binding.orientLandscapePill.setBackgroundResource(
-            if (isLandscape) R.drawable.bg_button_primary else R.drawable.bg_button_secondary
-        )
-        binding.orientLandscapePill.setTextColor(if (isLandscape) onTeal else ink)
+        if (!isLandscape) {
+            binding.orientPortraitPill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
+            binding.orientPortraitPill.setTextColor(onPrimary)
+            binding.orientLandscapePill.setBackgroundResource(0)
+            binding.orientLandscapePill.setTextColor(ink)
+        } else {
+            binding.orientPortraitPill.setBackgroundResource(0)
+            binding.orientPortraitPill.setTextColor(ink)
+            binding.orientLandscapePill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
+            binding.orientLandscapePill.setTextColor(onPrimary)
+        }
     }
 
     private fun observeState() {
@@ -417,26 +420,29 @@ class BandHomeFragment : Fragment() {
             else -> "No device configured"
         }
 
-        val teal = ContextCompat.getColor(ctx, R.color.navil_teal)
-        val onTeal = ContextCompat.getColor(ctx, R.color.navil_on_teal)
+        val primary = ContextCompat.getColor(ctx, R.color.navil_primary)
+        val onPrimary = ContextCompat.getColor(ctx, R.color.navil_on_primary)
+        val success = ContextCompat.getColor(ctx, R.color.navil_success)
         val muted = ContextCompat.getColor(ctx, R.color.navil_muted)
         val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
         val surfaceMuted = ContextCompat.getColor(ctx, R.color.navil_surface_muted)
 
         if (snap.authenticated) {
+            binding.statusPillContainer.setBackgroundResource(R.drawable.bg_navil_pill_success)
             binding.statusDot.setBackgroundResource(R.drawable.bg_dot_status_on)
             binding.statusPill.text = "Connected"
-            binding.statusPill.setTextColor(teal)
+            binding.statusPill.setTextColor(success)
             binding.connectButton.text = "Disconnect"
-            binding.connectButton.setBackgroundColor(surfaceMuted)
+            binding.connectButton.backgroundTintList = android.content.res.ColorStateList.valueOf(surfaceMuted)
             binding.connectButton.setTextColor(ink)
         } else {
+            binding.statusPillContainer.setBackgroundResource(R.drawable.bg_navil_pill_secondary)
             binding.statusDot.setBackgroundResource(R.drawable.bg_dot_status_off)
             binding.statusPill.text = if (snap.status == "Connecting...") "Connecting..." else "Disconnected"
             binding.statusPill.setTextColor(muted)
             binding.connectButton.text = "Connect"
-            binding.connectButton.setBackgroundColor(teal)
-            binding.connectButton.setTextColor(onTeal)
+            binding.connectButton.backgroundTintList = android.content.res.ColorStateList.valueOf(primary)
+            binding.connectButton.setTextColor(onPrimary)
         }
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
@@ -708,44 +714,42 @@ class BandHomeFragment : Fragment() {
         val ctx = context ?: return
         val bundled = app.sppClient.bundledRpkVersion
         if (bundled == null) {
-            b.rpkVersionText.visibility = View.GONE
-            b.installRpkText.text = "Install / Update RPK"
+            b.rpkVersionText.text = "-"
+            b.installRpkText.text = "Install RPK"
             return
         }
         val prefs = app.preferences
         val installedCode = if (isNavilInstalled == false) 0 else prefs.installedRpkVersionCode
-        val installedName = if (isNavilInstalled == false) null else prefs.installedRpkVersionName
-        val teal = ContextCompat.getColor(ctx, R.color.navil_teal)
-        val muted = ContextCompat.getColor(ctx, R.color.navil_muted)
+        val primary = ContextCompat.getColor(ctx, R.color.navil_primary)
+        val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
         val warning = ContextCompat.getColor(ctx, R.color.navil_warning_text)
 
         b.rpkVersionText.visibility = View.VISIBLE
         when {
             isNavilInstalled == false -> {
-                b.rpkVersionText.text = "RPK v${bundled.versionName} not installed"
+                b.rpkVersionText.text = "Missing"
                 b.rpkVersionText.setTextColor(warning)
-                b.installRpkText.text = "Install RPK v${bundled.versionName}"
+                b.installRpkText.text = "Install RPK"
             }
             installedCode > 0 && bundled.versionCode > installedCode -> {
-                val from = installedName ?: "code $installedCode"
-                b.rpkVersionText.text = "Installed v$from · Update to v${bundled.versionName}"
+                b.rpkVersionText.text = "Update"
                 b.rpkVersionText.setTextColor(warning)
-                b.installRpkText.text = "Update RPK to v${bundled.versionName}"
+                b.installRpkText.text = "Update RPK"
             }
             isNavilInstalled == true && installedCode == 0 -> {
-                b.rpkVersionText.text = "Installed (unknown) · Update to v${bundled.versionName}"
+                b.rpkVersionText.text = "Update"
                 b.rpkVersionText.setTextColor(warning)
-                b.installRpkText.text = "Update RPK to v${bundled.versionName}"
+                b.installRpkText.text = "Update RPK"
             }
             installedCode >= bundled.versionCode -> {
-                b.rpkVersionText.text = "RPK v${bundled.versionName} · Up to date"
-                b.rpkVersionText.setTextColor(teal)
-                b.installRpkText.text = "Install / Update RPK"
+                b.rpkVersionText.text = "v${bundled.versionName}"
+                b.rpkVersionText.setTextColor(primary)
+                b.installRpkText.text = "Install RPK"
             }
             else -> {
-                b.rpkVersionText.text = "Bundled RPK v${bundled.versionName}"
-                b.rpkVersionText.setTextColor(muted)
-                b.installRpkText.text = "Install / Update RPK"
+                b.rpkVersionText.text = "v${bundled.versionName}"
+                b.rpkVersionText.setTextColor(ink)
+                b.installRpkText.text = "Install RPK"
             }
         }
     }
@@ -760,7 +764,7 @@ class BandHomeFragment : Fragment() {
             val report = spp.installBundledWatchface(prefs) { msg -> ble.logExternal(msg) }
             _binding?.let { b ->
                 b.installWatchfaceRow.isEnabled = true
-                b.installWatchfaceText.text = "Install Watchface"
+                b.installWatchfaceText.text = "Watchface"
             }
             showStatus(report.details, isError = !report.authenticated)
         }

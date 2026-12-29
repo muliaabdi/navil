@@ -5,9 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.navil.android.BandNavApplication
@@ -47,22 +50,29 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.bottomNav.setOnItemSelectedListener { item ->
-            showTab(item.itemId)
-            true
+        binding.bottomNav.onTabSelected = { tabId ->
+            showTab(tabId)
+        }
+
+        val baseBottomMargin = (6 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { view, insets ->
+            val bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.bottomMargin = baseBottomMargin + bottomInset
+                view.layoutParams = lp
+            }
+            insets
         }
 
         val hideNavTab = app.preferences.googleMapsBridge
-        binding.bottomNav.menu.findItem(R.id.menu_navigation)?.isVisible = !hideNavTab
+        binding.bottomNav.setCenterTabVisible(!hideNavTab)
         if (hideNavTab && activeTabId == R.id.menu_navigation) {
             activeTabId = R.id.menu_home
         }
 
-        if (binding.bottomNav.selectedItemId != activeTabId) {
-            binding.bottomNav.selectedItemId = activeTabId
-        } else {
-            showTab(activeTabId)
-        }
+        binding.bottomNav.selectTab(activeTabId, notify = false)
+        showTab(activeTabId)
 
         requestNeededPermissions()
 
@@ -99,13 +109,13 @@ class MainActivity : AppCompatActivity() {
 
     fun openTab(menuItemId: Int) {
         if (menuItemId == R.id.menu_navigation && app.preferences.googleMapsBridge) return
-        binding.bottomNav.selectedItemId = menuItemId
+        binding.bottomNav.selectTab(menuItemId, notify = true)
     }
 
     fun updateNavigationTabVisibility(hide: Boolean) {
-        binding.bottomNav.menu.findItem(R.id.menu_navigation)?.isVisible = !hide
+        binding.bottomNav.setCenterTabVisible(!hide)
         if (hide && activeTabId == R.id.menu_navigation) {
-            binding.bottomNav.selectedItemId = R.id.menu_home
+            binding.bottomNav.selectTab(R.id.menu_home, notify = true)
         }
     }
 

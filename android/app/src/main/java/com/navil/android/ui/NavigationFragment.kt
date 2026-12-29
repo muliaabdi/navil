@@ -1,12 +1,15 @@
 package com.navil.android.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -16,9 +19,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.transition.ChangeBounds
+import androidx.transition.Fade
+import androidx.transition.TransitionManager
+import androidx.transition.TransitionSet
 import com.navil.android.BandNavApplication
 import com.navil.android.R
 import com.navil.android.data.SavedPlacesModel
@@ -46,7 +54,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Polyline
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class NavigationFragment : Fragment() {
     private var _binding: FragmentNavigationBinding? = null
@@ -61,6 +72,7 @@ class NavigationFragment : Fragment() {
     private var centeredOnce = false
     private var pendingAddStop = false
     private var defaultSearchHint: CharSequence? = null
+    private val arrivalFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -88,6 +100,13 @@ class NavigationFragment : Fragment() {
 
     private fun setupListeners() {
         defaultSearchHint = binding.searchInput.hint
+        val surfaceColor = ContextCompat.getColor(requireContext(), R.color.navil_surface)
+        val pillRadius = 999f * resources.displayMetrics.density
+        binding.searchPillContainer.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = pillRadius
+            setColor(surfaceColor)
+        }
         binding.searchButton.setOnClickListener { runSearch() }
         binding.searchInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -142,7 +161,8 @@ class NavigationFragment : Fragment() {
         }
         binding.altRouteButton.setOnClickListener { app.navigationRepository.useAlternativeRoute() }
         binding.recordTripButton.setOnClickListener { toggleTripRecording() }
-        binding.tripHistoryButton.setOnClickListener { showTripHistoryDialog() }
+        binding.tripHistoryButton.setOnClickListener { toggleHistoryExpanded() }
+        setupSheetHandlePullUp()
         updateRecordButton()
         binding.previewButton.setOnClickListener { showBandPreviewSheet() }
         binding.simulateButton.setOnClickListener {
@@ -199,8 +219,28 @@ class NavigationFragment : Fragment() {
     }
 
     private fun renderTravelMode(selected: TravelMode) {
+        val ctx = context ?: return
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val selectedBg = Color.parseColor(if (isNight) "#F4F4F5" else "#0B0B0D")
+        val selectedFg = Color.parseColor(if (isNight) "#0B0B0D" else "#FFFFFF")
+        val unselectedBg = ContextCompat.getColor(ctx, R.color.navil_surface)
+        val unselectedFg = ContextCompat.getColor(ctx, R.color.navil_ink)
+        val radius = 999f * resources.displayMetrics.density
         modeButtons().forEach { (mode, button) ->
-            button.isSelected = mode == selected
+            val isSelected = mode == selected
+            button.isSelected = isSelected
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(if (isSelected) selectedBg else unselectedBg)
+            }
+            val fg = if (isSelected) selectedFg else unselectedFg
+            for (i in 0 until button.childCount) {
+                when (val child = button.getChildAt(i)) {
+                    is ImageView -> child.setColorFilter(fg)
+                    is TextView -> child.setTextColor(fg)
+                }
+            }
         }
         binding.tollPill.visibility = if (selected == TravelMode.CAR) View.VISIBLE else View.GONE
     }
@@ -243,13 +283,13 @@ class NavigationFragment : Fragment() {
                             val connected = spp.isAuthenticated
                             b.bandPill.text = if (connected) "Band connected" else "Band offline"
                             b.bandPill.setBackgroundResource(
-                                if (connected) R.drawable.bg_pill_teal
-                                else R.drawable.bg_pill_outline
+                                if (connected) R.drawable.bg_navil_pill_success
+                                else R.drawable.bg_navil_pill_secondary
                             )
                             b.bandPill.setTextColor(
                                 ContextCompat.getColor(
                                     ctx,
-                                    if (connected) R.color.navil_on_teal else R.color.navil_ink
+                                    if (connected) R.color.navil_success else R.color.navil_ink
                                 )
                             )
                         }
@@ -296,12 +336,12 @@ class NavigationFragment : Fragment() {
             if (state.northUpLocked) R.string.compass_north_up else R.string.compass_heading_up
         )
         binding.compassLockPill.setBackgroundResource(
-            if (state.northUpLocked) R.drawable.bg_pill_outline else R.drawable.bg_pill_teal
+            if (state.northUpLocked) R.drawable.bg_navil_pill_secondary else R.drawable.bg_navil_pill_primary
         )
         binding.compassLockPill.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                if (state.northUpLocked) R.color.navil_ink else R.color.navil_on_teal
+                if (state.northUpLocked) R.color.navil_ink else R.color.navil_on_primary
             )
         )
 
@@ -330,33 +370,58 @@ class NavigationFragment : Fragment() {
         }
 
         val step = state.currentStep
-        if (step != null && state.isNavigating) {
+        val activeNav = step != null && state.isNavigating
+        binding.searchCard.visibility = if (activeNav) View.GONE else View.VISIBLE
+        binding.secondaryToolsRow.visibility = if (activeNav) View.GONE else View.VISIBLE
+        if (activeNav) {
+            if (isHistoryExpanded) {
+                isHistoryExpanded = false
+                binding.navBottomSheet.isExpanded = false
+                binding.sheetHistorySection.visibility = View.GONE
+            }
+            binding.resultsList.visibility = View.GONE
             binding.hudCard.visibility = View.VISIBLE
+            binding.etaCard.visibility = View.VISIBLE
             binding.stopButton.visibility = View.VISIBLE
-            binding.hudDistance.text = step.formattedDistance()
+            binding.hudDistance.text = step!!.formattedDistance()
             binding.hudStreet.text = if (state.isRerouting) {
                 "Rerouting... · ${step.streetName}"
             } else {
                 "${step.maneuver.label} · ${step.streetName}"
             }
-            val hudStatus = formatHudStatus(
-                etaSeconds = state.etaSeconds,
-                remainingMeters = state.remainingDistanceMeters,
-                isOffRoute = state.isOffRoute,
-                offRouteMeters = state.offRouteMeters
-            )
-            if (hudStatus.isNotEmpty()) {
-                binding.hudMeta.text = hudStatus
-                binding.hudMeta.setTextColor(
-                    ContextCompat.getColor(
-                        requireContext(),
-                        if (state.isOffRoute) R.color.navil_danger else R.color.navil_teal
-                    )
+            if (state.isOffRoute) {
+                val hudStatus = formatHudStatus(
+                    etaSeconds = state.etaSeconds,
+                    remainingMeters = state.remainingDistanceMeters,
+                    isOffRoute = true,
+                    offRouteMeters = state.offRouteMeters
                 )
+                binding.hudMeta.text = hudStatus
+                binding.hudMeta.setTextColor(ContextCompat.getColor(requireContext(), R.color.navil_danger))
                 binding.hudMeta.visibility = View.VISIBLE
             } else {
                 binding.hudMeta.visibility = View.GONE
             }
+            val remainingMeters = state.remainingDistanceMeters.coerceAtLeast(0.0)
+            val etaSeconds = state.etaSeconds.coerceAtLeast(0.0)
+            val arrivalMs = System.currentTimeMillis() + (etaSeconds * 1000.0).toLong()
+            val etaMins = ((etaSeconds + 30.0) / 60.0).toInt().coerceAtLeast(if (remainingMeters > 20.0) 1 else 0)
+            binding.etaArrivalTime.text = arrivalFormat.format(Date(arrivalMs))
+            binding.etaMinutes.text = etaMins.toString()
+            if (remainingMeters >= 1000.0) {
+                binding.etaDistanceValue.text = String.format(Locale.US, "%.1f", remainingMeters / 1000.0)
+                binding.etaDistanceUnit.text = "km"
+            } else {
+                binding.etaDistanceValue.text = remainingMeters.roundToInt().toString()
+                binding.etaDistanceUnit.text = "m"
+            }
+            val totalMeters = state.activeRoute?.totalDistanceMeters ?: 0.0
+            val progressPct = if (totalMeters > 0.0) {
+                (((totalMeters - remainingMeters) / totalMeters) * 100.0).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
+            binding.etaProgressBar.progress = progressPct
             binding.hudSpeed.text = "${state.speedKmh} km/h"
             binding.hudArrow.setImageResource(step.maneuver.arrowIcon())
             val next = state.nextStep
@@ -369,6 +434,7 @@ class NavigationFragment : Fragment() {
             }
         } else {
             binding.hudCard.visibility = View.GONE
+            binding.etaCard.visibility = View.GONE
             binding.hudMeta.visibility = View.GONE
             binding.hudNextTurn.visibility = View.GONE
             binding.stopButton.visibility = View.GONE
@@ -537,10 +603,10 @@ class NavigationFragment : Fragment() {
             b.savePlaceButton.visibility = View.VISIBLE
             b.savePlaceButton.text = if (isFav) "Saved" else "Save"
             b.savePlaceButton.setBackgroundResource(
-                if (isFav) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline
+                if (isFav) R.drawable.bg_navil_pill_primary else R.drawable.bg_navil_pill_secondary
             )
             b.savePlaceButton.setTextColor(
-                ContextCompat.getColor(ctx, if (isFav) R.color.navil_on_teal else R.color.navil_ink)
+                ContextCompat.getColor(ctx, if (isFav) R.color.navil_on_primary else R.color.navil_ink)
             )
         } else {
             b.savePlaceButton.visibility = View.GONE
@@ -567,7 +633,7 @@ class NavigationFragment : Fragment() {
                 text = "Stop ${index + 1} · ${stop.name} ×"
                 textSize = 11f
                 setTextColor(ink)
-                setBackgroundResource(R.drawable.bg_pill_outline)
+                setBackgroundResource(R.drawable.bg_navil_pill_secondary)
                 setPadding(padH, padV, padH, padV)
                 isClickable = true
                 isFocusable = true
@@ -595,7 +661,7 @@ class NavigationFragment : Fragment() {
             routeOverlay = geometry.takeIf { it.size > 1 }?.let { points ->
                 Polyline().apply {
                     setPoints(points.map { GeoPoint(it.latitude, it.longitude) })
-                    outlinePaint.color = ContextCompat.getColor(ctx, R.color.navil_teal)
+                    outlinePaint.color = ContextCompat.getColor(ctx, R.color.navil_primary)
                     outlinePaint.strokeWidth = 8f * markerScale
                     outlinePaint.strokeCap = Paint.Cap.ROUND
                     outlinePaint.strokeJoin = Paint.Join.ROUND
@@ -625,12 +691,12 @@ class NavigationFragment : Fragment() {
     private fun updateRecordButton() {
         val recording = TripRecorder.isRecording
         binding.recordTripButton.text = if (recording) "Stop Rec" else "Record Trip"
-        val tintRes = if (recording) R.color.navil_danger else R.color.navil_ink
+        val tintRes = if (recording) R.color.navil_danger else R.color.navil_surface_muted
         binding.recordTripButton.setBackgroundColor(ContextCompat.getColor(requireContext(), tintRes))
         binding.recordTripButton.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                if (recording) android.R.color.white else R.color.navil_on_ink
+                if (recording) android.R.color.white else R.color.navil_ink
             )
         )
     }
@@ -820,6 +886,107 @@ class NavigationFragment : Fragment() {
             dialog.dismiss()
         }
         dialog.show()
+    }
+
+    private var isHistoryExpanded = false
+
+    private fun setupSheetHandlePullUp() {
+        binding.navBottomSheet.onPullUp = { setHistoryExpanded(true) }
+        binding.navBottomSheet.onPullDown = { setHistoryExpanded(false) }
+        binding.navBottomSheet.canCollapse = {
+            !binding.sheetHistoryScroll.canScrollVertically(-1)
+        }
+        binding.sheetHandleArea.setOnClickListener { toggleHistoryExpanded() }
+        binding.sheetHistoryCollapse.setOnClickListener { setHistoryExpanded(false) }
+    }
+
+    private fun toggleHistoryExpanded() {
+        setHistoryExpanded(!isHistoryExpanded)
+    }
+
+    private fun setHistoryExpanded(expanded: Boolean) {
+        if (isHistoryExpanded == expanded &&
+            binding.sheetHistorySection.visibility == (if (expanded) View.VISIBLE else View.GONE)
+        ) {
+            return
+        }
+        isHistoryExpanded = expanded
+        binding.navBottomSheet.isExpanded = expanded
+        if (expanded) {
+            renderInlineTripHistory()
+        }
+        val root = binding.navBottomSheet.parent as? ViewGroup
+        if (root != null) {
+            val transition = TransitionSet()
+                .addTransition(ChangeBounds())
+                .addTransition(Fade())
+                .setDuration(240L)
+                .setInterpolator(FastOutSlowInInterpolator())
+            TransitionManager.beginDelayedTransition(root, transition)
+        }
+        binding.sheetHistorySection.visibility = if (expanded) View.VISIBLE else View.GONE
+    }
+
+    private fun renderInlineTripHistory() {
+        val ctx = context ?: return
+        val container = binding.sheetHistoryList
+        container.removeAllViews()
+        val density = resources.displayMetrics.density
+        val trips = TripHistoryManager.loadTrips(ctx)
+        if (trips.isEmpty()) {
+            val emptyBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_navil_card_muted)
+                val pad = (16 * density).toInt()
+                setPadding(pad, pad, pad, pad)
+            }
+            emptyBox.addView(TextView(ctx).apply {
+                text = "No saved trips yet"
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            emptyBox.addView(TextView(ctx).apply {
+                text = "Tap Record Trip to save a ride."
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_muted))
+                textSize = 12f
+                setPadding(0, (4 * density).toInt(), 0, 0)
+            })
+            container.addView(emptyBox)
+            return
+        }
+        trips.forEachIndexed { idx, rec ->
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_navil_card_muted)
+                val padH = (14 * density).toInt()
+                val padV = (10 * density).toInt()
+                setPadding(padH, padV, padH, padV)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx > 0) topMargin = (8 * density).toInt()
+                }
+                setOnClickListener { openTripReport(rec.id) }
+            }
+            card.addView(TextView(ctx).apply {
+                text = rec.title
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
+                textSize = 13.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 1
+            })
+            card.addView(TextView(ctx).apply {
+                text = "${formatDistanceMeters(rec.distanceMeters)} · ${TripHistoryManager.formatCompactDuration(rec.durationSeconds)}"
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_muted))
+                textSize = 12f
+                setPadding(0, (2 * density).toInt(), 0, 0)
+            })
+            container.addView(card)
+        }
     }
 
     override fun onResume() {

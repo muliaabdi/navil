@@ -5,13 +5,13 @@
     android:layout_height="match_parent"
     android:background="@color/navil_bg">
 
-    <!-- Full-bleed Map Canvas First -->
+    <!-- Full-bleed Map Canvas -->
     <org.osmdroid.views.MapView
         android:id="@+id/mapView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Floating Top Search Surface -->
+    <!-- Floating Top Search, Status Pills & Pure-Black Turn Banner -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -20,122 +20,78 @@
         android:paddingHorizontal="12dp"
         android:paddingTop="12dp">
 
+        <!-- Transparent floating search bar + mode pills + saved places (collapsed during active nav) -->
         <LinearLayout
+            android:id="@+id/searchCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_card_hairline"
-            android:elevation="4dp"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:background="@android:color/transparent"
+            android:elevation="0dp"
+            android:orientation="vertical">
 
-            <!-- Search bar + Band status pill -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_input_box"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="6dp">
-
-                <View
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:background="@drawable/bg_dot_status_on" />
-
-                <EditText
-                    android:id="@+id/searchInput"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:hint="@string/search_hint"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:singleLine="true"
-                    android:textColor="@color/navil_ink"
-                    android:textColorHint="@color/navil_muted"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/searchButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_button_primary"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="@string/search_button"
-                    android:textColor="@color/navil_on_teal"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Travel mode selector -->
+            <!-- Row 1: Floating white search pill + circular action button -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    android:id="@+id/modeMotorPill"
-                    style="@style/Widget.Navil.ModeButton">
+                    android:id="@+id/searchPillContainer"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_navil_card"
+                    android:elevation="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
 
-                    <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_motor" />
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@android:drawable/ic_menu_search"
+                        app:tint="@color/navil_muted" />
 
-                    <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_motor" />
+                    <EditText
+                        android:id="@+id/searchInput"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="Search places..."
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:singleLine="true"
+                        android:textColor="@color/navil_ink"
+                        android:textColorHint="@color/navil_muted"
+                        android:textSize="15sp" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/modeCarPill"
-                    style="@style/Widget.Navil.ModeButton"
-                    android:layout_marginStart="6dp">
-
-                    <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_car" />
-
-                    <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_car" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/modeBikePill"
-                    style="@style/Widget.Navil.ModeButton"
-                    android:layout_marginStart="6dp">
-
-                    <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_bike" />
-
-                    <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_bike" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/modeHikePill"
-                    style="@style/Widget.Navil.ModeButton"
-                    android:layout_marginStart="6dp">
-
-                    <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_hike" />
-
-                    <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_hike" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/modeWalkPill"
-                    style="@style/Widget.Navil.ModeButton"
-                    android:layout_marginStart="6dp">
-
-                    <ImageView style="@style/Widget.Navil.ModeIcon" android:src="@drawable/ic_mode_walk" />
-
-                    <TextView style="@style/Widget.Navil.ModeLabel" android:text="@string/mode_walk" />
-                </LinearLayout>
+                <ImageButton
+                    android:id="@+id/searchButton"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_navil_fab_circle"
+                    android:contentDescription="@string/search_button"
+                    android:elevation="4dp"
+                    android:padding="14dp"
+                    android:scaleType="centerInside"
+                    android:src="@android:drawable/ic_menu_search"
+                    app:tint="@color/navil_ink" />
             </LinearLayout>
 
-            <!-- Compact Saved Places horizontal chips -->
+            <!-- Single floating row: travel modes + saved places directly over map -->
             <HorizontalScrollView
                 android:id="@+id/savedPlacesRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
+                android:clipToPadding="false"
+                android:paddingVertical="2dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -144,78 +100,220 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
+                    <LinearLayout
+                        android:id="@+id/modeMotorPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:clickable="true"
+                        android:elevation="3dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_mode_motor" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/mode_motor"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/modeCarPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:clickable="true"
+                        android:elevation="3dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_mode_car" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/mode_car"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/modeBikePill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:clickable="true"
+                        android:elevation="3dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_mode_bike" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/mode_bike"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/modeHikePill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:clickable="true"
+                        android:elevation="3dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_mode_hike" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/mode_hike"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/modeWalkPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:clickable="true"
+                        android:elevation="3dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_mode_walk" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/mode_walk"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/homeChip"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_pill_outline"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_navil_card"
                         android:clickable="true"
+                        android:elevation="3dp"
                         android:focusable="true"
                         android:gravity="center"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="Home"
                         android:textColor="@color/navil_ink"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/workChip"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_pill_outline"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_navil_card"
                         android:clickable="true"
+                        android:elevation="3dp"
                         android:focusable="true"
                         android:gravity="center"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="Work"
                         android:textColor="@color/navil_ink"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/favoritesChip"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_pill_outline"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_navil_card"
                         android:clickable="true"
+                        android:elevation="3dp"
                         android:focusable="true"
                         android:gravity="center"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="Favorites"
                         android:textColor="@color/navil_ink"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/recentChip"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_pill_outline"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_navil_card"
                         android:clickable="true"
+                        android:elevation="3dp"
                         android:focusable="true"
                         android:gravity="center"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="Recent"
                         android:textColor="@color/navil_ink"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/addStopChip"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_pill_teal"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_navil_pill_primary"
                         android:clickable="true"
+                        android:elevation="3dp"
                         android:focusable="true"
                         android:gravity="center"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="+ Stop"
-                        android:textColor="@color/navil_on_teal"
-                        android:textSize="12sp"
+                        android:textColor="@color/navil_on_primary"
+                        android:textSize="13sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
                 </LinearLayout>
@@ -244,10 +342,10 @@
             android:layout_width="match_parent"
             android:layout_height="196dp"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_card"
             android:divider="@color/navil_border"
             android:dividerHeight="1dp"
-            android:elevation="4dp"
+            android:elevation="6dp"
             android:visibility="gone" />
 
         <!-- Actionable error banner -->
@@ -264,6 +362,125 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <!-- Floating pure-black active turn banner (sits at top when searchCard hides) -->
+        <LinearLayout
+            android:id="@+id/hudCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_navil_turn_banner"
+            android:elevation="8dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/navil_space_md"
+            android:paddingVertical="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/hudArrow"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="14dp"
+                    android:importantForAccessibility="no"
+                    app:tint="@color/navil_on_turn_banner" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/hudDistance"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/navil_on_turn_banner"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/hudStreet"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="#D4D4D8"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/hudSpeed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_navil_pill_primary"
+                    android:fontFeatureSettings="tnum"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="6dp"
+                    android:textColor="@color/navil_on_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/hudMeta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:textColor="@color/navil_danger"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/hudNextTurn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:textColor="#A1A1AA"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/savePlaceButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_navil_pill_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="Save"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Floating status chips row over map -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -276,13 +493,13 @@
                 android:id="@+id/bandPill"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
-                android:background="@drawable/bg_pill_outline"
+                android:background="@drawable/bg_navil_pill_secondary"
                 android:clickable="true"
-                android:elevation="2dp"
+                android:elevation="3dp"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingHorizontal="12dp"
-                android:text="Band"
+                android:text="Band offline"
                 android:textColor="@color/navil_ink"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -292,9 +509,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_pill_outline"
+                android:background="@drawable/bg_navil_pill_secondary"
                 android:clickable="true"
-                android:elevation="2dp"
+                android:elevation="3dp"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingHorizontal="12dp"
@@ -312,267 +529,343 @@
                 android:id="@+id/compassLockPill"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
-                android:background="@drawable/bg_pill_teal"
+                android:background="@drawable/bg_navil_pill_primary"
                 android:clickable="true"
-                android:elevation="2dp"
+                android:elevation="3dp"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingHorizontal="12dp"
                 android:text="@string/compass_heading_up"
-                android:textColor="@color/navil_on_teal"
+                android:textColor="@color/navil_on_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom HUD & Thumb-Friendly Action Row -->
+    <!-- Bottom Alternative Route Pill + Rounded Sheet -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:orientation="vertical"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="12dp">
+        android:orientation="vertical">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/altRouteButton"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="12dp"
             android:layout_marginBottom="8dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:textAllCaps="false"
-            android:textColor="@color/navil_on_ink"
+            android:textColor="@color/navil_on_turn_banner"
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone"
-            app:backgroundTint="@color/navil_ink"
-            app:cornerRadius="12dp"
-            app:elevation="2dp" />
+            app:backgroundTint="@color/navil_turn_banner_bg"
+            app:cornerRadius="@dimen/navil_radius_pill"
+            app:elevation="4dp" />
 
-        <!-- High-contrast active navigation HUD card -->
+        <!-- Floating 3-column ETA card with horizontal progress bar (active nav) -->
         <LinearLayout
-            android:id="@+id/hudCard"
+            android:id="@+id/etaCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
             android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_card_hairline"
+            android:background="@drawable/bg_navil_eta_card"
             android:elevation="6dp"
             android:orientation="vertical"
-            android:padding="14dp"
+            android:paddingHorizontal="@dimen/navil_space_md"
+            android:paddingTop="12dp"
+            android:paddingBottom="14dp"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/hudArrow"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="12dp"
-                    android:importantForAccessibility="no"
-                    app:tint="@color/navil_teal" />
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:gravity="start"
                     android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/hudDistance"
+                        android:id="@+id/etaArrivalTime"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFeatureSettings="tnum"
+                        android:text="--:--"
                         android:textColor="@color/navil_ink"
-                        android:textSize="24sp"
+                        android:textSize="22sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/hudStreet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
+                        android:text="arrival"
                         android:textColor="@color/navil_muted"
-                        android:textSize="14sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/hudSpeed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_pill_teal"
-                    android:fontFeatureSettings="tnum"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:textColor="@color/navil_on_teal"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="10dp"
-                android:background="@color/navil_border" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/hudMeta"
+                        android:id="@+id/etaMinutes"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
                         android:fontFeatureSettings="tnum"
-                        android:maxLines="1"
-                        android:textColor="@color/navil_teal"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
+                        android:text="--"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/hudNextTurn"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:fontFeatureSettings="tnum"
-                        android:maxLines="1"
+                        android:text="min"
                         android:textColor="@color/navil_muted"
-                        android:textSize="12sp"
-                        android:visibility="gone" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/savePlaceButton"
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/etaDistanceValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:text="--"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/etaDistanceUnit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="km"
+                        android:textColor="@color/navil_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/etaProgressBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:layout_marginTop="10dp"
+                android:max="100"
+                android:progress="0"
+                android:progressBackgroundTint="@color/navil_border"
+                android:progressTint="@color/navil_primary" />
+        </LinearLayout>
+
+        <com.navil.android.ui.PullUpSheetLayout
+            android:id="@+id/navBottomSheet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_navil_sheet_top"
+            android:elevation="8dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/navil_space_md"
+            android:paddingTop="0dp"
+            android:paddingBottom="112dp">
+
+            <FrameLayout
+                android:id="@+id/sheetHandleArea"
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:clickable="true"
+                android:contentDescription="Pull up or tap for trip history"
+                android:focusable="true">
+
+                <View
+                    android:layout_width="36dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_navil_pill_secondary" />
+            </FrameLayout>
+
+            <!-- Primary CTA row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/simulateButton"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/simulate_nav"
+                    android:textAllCaps="false"
+                    android:textColor="@color/navil_on_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/navil_primary"
+                    app:cornerRadius="@dimen/navil_radius_pill"
+                    app:elevation="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/stopButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_pill_outline"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="Save"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingHorizontal="20dp"
+                    android:text="@string/stop_nav"
+                    android:textAllCaps="false"
+                    android:textColor="@color/navil_on_danger"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    app:backgroundTint="@color/navil_danger"
+                    app:cornerRadius="@dimen/navil_radius_pill"
+                    app:elevation="0dp" />
+            </LinearLayout>
+
+            <!-- Secondary pill actions row (collapsed during active nav) -->
+            <LinearLayout
+                android:id="@+id/secondaryToolsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/recordTripButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/navil_surface_muted"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Record Trip"
+                    android:textAllCaps="false"
                     android:textColor="@color/navil_ink"
                     android:textSize="12sp"
                     android:textStyle="bold"
-                    android:visibility="gone" />
+                    app:cornerRadius="@dimen/navil_radius_pill"
+                    app:strokeColor="@color/navil_border"
+                    app:strokeWidth="1dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/tripHistoryButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/navil_surface_muted"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="History"
+                    android:textAllCaps="false"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="@dimen/navil_radius_pill"
+                    app:strokeColor="@color/navil_border"
+                    app:strokeWidth="1dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/previewButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/navil_surface_muted"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/preview_band"
+                    android:textAllCaps="false"
+                    android:textColor="@color/navil_ink"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="@dimen/navil_radius_pill"
+                    app:strokeColor="@color/navil_border"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
-        </LinearLayout>
 
-        <!-- Clean thumb-friendly action row (>=48dp height) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            <LinearLayout
+                android:id="@+id/sheetHistorySection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/recordTripButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="Record Trip"
-                android:textAllCaps="false"
-                android:textColor="@color/navil_on_ink"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/navil_ink"
-                app:cornerRadius="12dp"
-                app:elevation="2dp" />
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@color/navil_border" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/tripHistoryButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:backgroundTint="@color/navil_surface"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="History"
-                android:textAllCaps="false"
-                android:textColor="@color/navil_ink"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/navil_border" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/stopButton"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:paddingHorizontal="18dp"
-                android:text="@string/stop_nav"
-                android:textAllCaps="false"
-                android:textColor="@color/navil_on_danger"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:visibility="gone"
-                app:backgroundTint="@color/navil_danger"
-                app:cornerRadius="12dp"
-                app:elevation="2dp" />
-        </LinearLayout>
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Trip History"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
 
-        <!-- Secondary map tools row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/sheetHistoryCollapse"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_navil_pill_secondary"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Hide"
+                        android:textColor="@color/navil_muted"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/previewButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:backgroundTint="@color/navil_surface"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="@string/preview_band"
-                android:textAllCaps="false"
-                android:textColor="@color/navil_ink"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/navil_border" />
+                <ScrollView
+                    android:id="@+id/sheetHistoryScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="220dp"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="true"
+                    android:scrollbars="none">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/simulateButton"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="@string/simulate_nav"
-                android:textAllCaps="false"
-                android:textColor="@color/navil_on_teal"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/navil_teal"
-                app:cornerRadius="12dp"
-                app:elevation="2dp" />
-        </LinearLayout>
+                    <LinearLayout
+                        android:id="@+id/sheetHistoryList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
+            </LinearLayout>
+        </com.navil.android.ui.PullUpSheetLayout>
     </LinearLayout>
 </FrameLayout>

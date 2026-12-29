@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="navil_radius_card">24dp</dimen>
+    <dimen name="navil_radius_control">16dp</dimen>
+    <dimen name="navil_radius_pill">999dp</dimen>
+    <dimen name="navil_radius_sheet">28dp</dimen>
+    <dimen name="navil_space_sm">8dp</dimen>
+    <dimen name="navil_space_md">16dp</dimen>
+    <dimen name="navil_space_lg">20dp</dimen>
+</resources>

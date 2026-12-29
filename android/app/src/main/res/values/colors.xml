@@ -1,16 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Instrument-grade zinc neutrals + single teal accent (light mode) -->
-    <color name="navil_bg">#F4F4F5</color>
+    <!-- Navil design tokens (light mode) -->
+    <color name="navil_bg">#F3F4F6</color>
     <color name="navil_surface">#FFFFFF</color>
-    <color name="navil_surface_muted">#F4F4F5</color>
-    <color name="navil_border">#E4E4E7</color>
-    <color name="navil_ink">#18181B</color>
+    <color name="navil_surface_muted">#EBECEF</color>
+    <color name="navil_border">#E5E7EB</color>
+    <color name="navil_ink">#0B0B0D</color>
     <color name="navil_on_ink">#FFFFFF</color>
-    <color name="navil_muted">#52525B</color>
-    <color name="navil_teal">#0F766E</color>
-    <color name="navil_on_teal">#FFFFFF</color>
-    <color name="navil_teal_soft">#E6F4F2</color>
+    <color name="navil_muted">#6B7280</color>
+    <color name="navil_primary">#1668F3</color>
+    <color name="navil_on_primary">#FFFFFF</color>
+    <color name="navil_primary_soft">#EBF2FF</color>
+    <color name="navil_turn_banner_bg">#0B0B0D</color>
+    <color name="navil_on_turn_banner">#FFFFFF</color>
+    <color name="navil_success">#16A34A</color>
+    <color name="navil_on_success">#FFFFFF</color>
+    <color name="navil_success_soft">#DCFCE7</color>
+    <color name="navil_warning">#F97316</color>
+    <color name="navil_warning_soft">#FFF7ED</color>
+    <!-- Legacy aliases kept for backwards compatibility -->
+    <color name="navil_teal">@color/navil_primary</color>
+    <color name="navil_on_teal">@color/navil_on_primary</color>
+    <color name="navil_teal_soft">@color/navil_primary_soft</color>
+    <!-- Band preview colors (always dark) -->
+    <color name="navil_band_bg">#09090B</color>
+    <color name="navil_band_surface">#18181B</color>
+    <color name="navil_band_accent">#5EEAD4</color>
     <color name="navil_danger">#DC2626</color>
     <color name="navil_on_danger">#FFFFFF</color>
     <color name="navil_danger_text">#B91C1C</color>
@@ -23,5 +38,5 @@
     <color name="navil_report_accent_ele">#FF7043</color>
     <color name="navil_report_accent_spd">#00E5FF</color>
     <color name="navil_report_accent_chip">#4DD0E1</color>
-    <color name="ic_launcher_background">#18181B</color>
+    <color name="ic_launcher_background">#0B0B0D</color>
 </resources>
