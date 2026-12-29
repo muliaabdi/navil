@@ -241,7 +241,8 @@ class NavigationRepository(
             destinationName = destination.name,
             mode = preferences.travelMode,
             avoidTolls = preferences.avoidTolls,
-            viaPoints = viaPoints.map { it.coord }
+            viaPoints = viaPoints.map { it.coord },
+            useMyRoutes = preferences.myRoutesEnabled && preferences.showTrafficLayer
         )
 
     suspend fun startRouteTo(place: PlaceResult) {

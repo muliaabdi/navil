@@ -1,8 +1,11 @@
 package com.navil.android.ui
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -21,6 +24,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.navil.android.BandNavApplication
 import com.navil.android.R
+import com.navil.android.data.CctvRecord
+import com.navil.android.data.FloodStation
+import com.navil.android.data.MyRoutesClient
+import com.navil.android.data.RouteWeatherResponse
 import com.navil.android.data.SavedPlacesModel
 import com.navil.android.data.TripHistoryManager
 import com.navil.android.data.TripRecord
@@ -42,10 +49,14 @@ import com.navil.android.service.RenderedFrame
 import com.navil.android.service.SharedTileModuleProvider
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 class NavigationFragment : Fragment() {
@@ -56,8 +67,18 @@ class NavigationFragment : Fragment() {
     private var currentPlaces: List<PlaceResult> = emptyList()
     private var lastSearchLabels: List<String> = emptyList()
     private var lastRouteGeometry: List<GeoCoord> = emptyList()
-    private var routeOverlay: Polyline? = null
+    private var lastTrafficLayerShown: Boolean = true
+    private var routeOverlays: MutableList<Polyline> = mutableListOf()
+    private var floodMarkers: MutableList<Marker> = mutableListOf()
+    private var cctvMarkers: MutableList<Marker> = mutableListOf()
     private var markersOverlay: RouteMarkersOverlay? = null
+    private var weatherData: RouteWeatherResponse? = null
+    private var floodStations: List<FloodStation> = emptyList()
+    private var cctvRecords: List<CctvRecord> = emptyList()
+    private var weatherFetchJob: Job? = null
+    private var floodFetchJob: Job? = null
+    private var cctvFetchJob: Job? = null
+    private var lastWeatherRouteKey: String? = null
     private var centeredOnce = false
     private var pendingAddStop = false
     private var defaultSearchHint: CharSequence? = null
@@ -140,6 +161,7 @@ class NavigationFragment : Fragment() {
             app.appScope.launch { app.navigationRepository.setAvoidTolls(avoid) }
             renderTollPill(avoid)
         }
+        setupMyRoutesLayerChips()
         binding.altRouteButton.setOnClickListener { app.navigationRepository.useAlternativeRoute() }
         binding.recordTripButton.setOnClickListener { toggleTripRecording() }
         binding.tripHistoryButton.setOnClickListener { showTripHistoryDialog() }
@@ -384,6 +406,7 @@ class NavigationFragment : Fragment() {
             }
 
         updateRouteOverlay(state)
+        refreshMyRoutesLayers(state)
     }
 
     private fun onSearchResultPicked(place: PlaceResult) {
@@ -588,18 +611,28 @@ class NavigationFragment : Fragment() {
     private fun updateRouteOverlay(state: NavUiState) {
         val ctx = context ?: return
         val overlays = binding.mapView.overlays
-        val geometry = state.activeRoute?.geometry.orEmpty()
-        if (geometry != lastRouteGeometry) {
+        val route = state.activeRoute
+        val geometry = route?.geometry.orEmpty()
+        val showTraffic = app.preferences.showTrafficLayer && route?.trafficSegments?.isNotEmpty() == true
+        if (geometry != lastRouteGeometry || showTraffic != lastTrafficLayerShown) {
             lastRouteGeometry = geometry
-            routeOverlay?.let { overlays.remove(it) }
-            routeOverlay = geometry.takeIf { it.size > 1 }?.let { points ->
-                Polyline().apply {
-                    setPoints(points.map { GeoPoint(it.latitude, it.longitude) })
-                    outlinePaint.color = ContextCompat.getColor(ctx, R.color.navil_teal)
-                    outlinePaint.strokeWidth = 8f * markerScale
-                    outlinePaint.strokeCap = Paint.Cap.ROUND
-                    outlinePaint.strokeJoin = Paint.Join.ROUND
-                }.also { overlays.add(0, it) }
+            lastTrafficLayerShown = showTraffic
+            routeOverlays.forEach { overlays.remove(it) }
+            routeOverlays.clear()
+            if (showTraffic && route != null) {
+                route.trafficSegments.forEach { seg ->
+                    if (seg.coordinates.size > 1) {
+                        val color = runCatching { Color.parseColor(seg.colorHex) }
+                            .getOrElse { ContextCompat.getColor(ctx, R.color.navil_teal) }
+                        val line = buildRoutePolyline(seg.coordinates, color)
+                        routeOverlays.add(line)
+                        overlays.add(0, line)
+                    }
+                }
+            } else if (geometry.size > 1) {
+                val line = buildRoutePolyline(geometry, ContextCompat.getColor(ctx, R.color.navil_teal))
+                routeOverlays.add(line)
+                overlays.add(0, line)
             }
         }
         val marker = markersOverlay ?: RouteMarkersOverlay(scale = markerScale).also {
@@ -608,6 +641,620 @@ class NavigationFragment : Fragment() {
         }
         marker.update(geometry, state.location, state.headingDegrees)
         binding.mapView.invalidate()
+    }
+
+    private fun buildRoutePolyline(points: List<GeoCoord>, color: Int): Polyline =
+        Polyline().apply {
+            setPoints(points.map { GeoPoint(it.latitude, it.longitude) })
+            outlinePaint.color = color
+            outlinePaint.strokeWidth = 8f * markerScale
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+
+    private fun setupMyRoutesLayerChips() {
+        val prefs = app.preferences
+        binding.layerTrafficChip.setOnClickListener {
+            prefs.showTrafficLayer = !prefs.showTrafficLayer
+            listOf(
+            binding.layerTrafficChip,
+            binding.layerWeatherChip,
+            binding.layerFloodChip,
+            binding.layerCctvChip,
+            binding.recordTripButton,
+            binding.tripHistoryButton,
+            binding.previewButton,
+            binding.simulateButton,
+            binding.stopButton
+        ).forEach { applyPressScale(it) }
+        renderMyRoutesChips(app.navigationRepository.state.value)
+            updateRouteOverlay(app.navigationRepository.state.value)
+        }
+        binding.layerWeatherChip.setOnClickListener {
+            prefs.showWeatherLayer = !prefs.showWeatherLayer
+            val state = app.navigationRepository.state.value
+            renderMyRoutesChips(state)
+            refreshMyRoutesLayers(state)
+        }
+        binding.layerFloodChip.setOnClickListener {
+            val state = app.navigationRepository.state.value
+            if (prefs.showFloodLayer && floodStations.isNotEmpty()) {
+                showFloodStationsSheet(state)
+            } else {
+                prefs.showFloodLayer = !prefs.showFloodLayer
+                renderMyRoutesChips(state)
+                refreshMyRoutesLayers(state)
+            }
+        }
+        binding.layerFloodChip.setOnLongClickListener {
+            prefs.showFloodLayer = !prefs.showFloodLayer
+            val state = app.navigationRepository.state.value
+            renderMyRoutesChips(state)
+            refreshMyRoutesLayers(state)
+            true
+        }
+        binding.layerCctvChip.setOnClickListener {
+            prefs.showCctvLayer = !prefs.showCctvLayer
+            val state = app.navigationRepository.state.value
+            renderMyRoutesChips(state)
+            refreshMyRoutesLayers(state)
+        }
+        listOf(
+            binding.layerTrafficChip,
+            binding.layerWeatherChip,
+            binding.layerFloodChip,
+            binding.layerCctvChip,
+            binding.recordTripButton,
+            binding.tripHistoryButton,
+            binding.previewButton,
+            binding.simulateButton,
+            binding.stopButton
+        ).forEach { applyPressScale(it) }
+        renderMyRoutesChips(app.navigationRepository.state.value)
+    }
+
+    private fun renderMyRoutesChips(state: NavUiState) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val prefs = app.preferences
+
+        val route = state.activeRoute
+        val trafficLabel = if (prefs.showTrafficLayer && route?.hasLiveTraffic == true && route.typicalDurationSeconds != null) {
+            val deltaMin = ((route.totalDurationSeconds - route.typicalDurationSeconds) / 60.0).toInt()
+            if (deltaMin > 0) "Traffic +${deltaMin}m" else "Traffic"
+        } else "Traffic"
+        b.layerTrafficChip.text = trafficLabel
+        styleLayerChip(b.layerTrafficChip, prefs.showTrafficLayer, ctx)
+
+        val destWeather = weatherData?.checkpoints?.lastOrNull()
+        val weatherLabel = if (prefs.showWeatherLayer && destWeather?.temperature != null) {
+            "Cuaca ${destWeather.temperature.toInt()}°"
+        } else "Cuaca"
+        b.layerWeatherChip.text = weatherLabel
+        styleLayerChip(b.layerWeatherChip, prefs.showWeatherLayer, ctx)
+
+        val nearAlerts = if (route != null) {
+            MyRoutesClient.filterFloodStationsNearRoute(floodStations, route.geometry)
+                .count { it.first.isAlert }
+        } else 0
+        b.layerFloodChip.text = if (nearAlerts > 0) "Banjir ($nearAlerts)" else "Banjir"
+        if (nearAlerts > 0 && prefs.showFloodLayer) {
+            b.layerFloodChip.setBackgroundResource(R.drawable.bg_button_danger)
+            b.layerFloodChip.setTextColor(ContextCompat.getColor(ctx, R.color.navil_on_danger))
+        } else {
+            styleLayerChip(b.layerFloodChip, prefs.showFloodLayer, ctx)
+        }
+
+        styleLayerChip(b.layerCctvChip, prefs.showCctvLayer, ctx)
+    }
+
+    private fun styleLayerChip(chip: TextView, active: Boolean, ctx: android.content.Context) {
+        chip.setBackgroundResource(if (active) R.drawable.bg_pill_teal else R.drawable.bg_pill_outline)
+        chip.setTextColor(ContextCompat.getColor(ctx, if (active) R.color.navil_on_teal else R.color.navil_ink))
+    }
+
+    private fun refreshMyRoutesLayers(state: NavUiState) {
+        val prefs = app.preferences
+        val route = state.activeRoute
+
+        if (prefs.myRoutesEnabled && prefs.showWeatherLayer && route != null && route.geometry.isNotEmpty()) {
+            val key = "${route.geometry.first().latitude.toInt()},${route.geometry.last().latitude.toInt()},${route.geometry.size}"
+            if (key != lastWeatherRouteKey && weatherFetchJob?.isActive != true) {
+                lastWeatherRouteKey = key
+                weatherFetchJob = viewLifecycleOwner.lifecycleScope.launch {
+                    val checkpoints = MyRoutesClient.buildWeatherCheckpoints(route)
+                    val result = withContext(Dispatchers.IO) { app.myRoutesClient.fetchWeather(checkpoints) }
+                    if (result != null) {
+                        weatherData = result
+                        renderWeatherStrip(state)
+                        renderMyRoutesChips(state)
+                    }
+                }
+            }
+        }
+        renderWeatherStrip(state)
+
+        if (prefs.myRoutesEnabled && prefs.showFloodLayer) {
+            if (floodStations.isEmpty() && floodFetchJob?.isActive != true) {
+                floodFetchJob = viewLifecycleOwner.lifecycleScope.launch {
+                    val fetched = withContext(Dispatchers.IO) { app.myRoutesClient.fetchFloodStations() }
+                    if (fetched != null) {
+                        floodStations = fetched
+                        renderFloodMarkers(app.navigationRepository.state.value)
+                        listOf(
+            binding.layerTrafficChip,
+            binding.layerWeatherChip,
+            binding.layerFloodChip,
+            binding.layerCctvChip,
+            binding.recordTripButton,
+            binding.tripHistoryButton,
+            binding.previewButton,
+            binding.simulateButton,
+            binding.stopButton
+        ).forEach { applyPressScale(it) }
+        renderMyRoutesChips(app.navigationRepository.state.value)
+                    }
+                }
+            } else {
+                renderFloodMarkers(state)
+            }
+        } else {
+            clearMarkers(floodMarkers)
+        }
+
+        if (prefs.myRoutesEnabled && prefs.showCctvLayer) {
+            if (cctvRecords.isEmpty() && cctvFetchJob?.isActive != true) {
+                cctvFetchJob = viewLifecycleOwner.lifecycleScope.launch {
+                    val fetched = withContext(Dispatchers.IO) { app.myRoutesClient.fetchCctvs() }
+                    if (fetched != null) {
+                        cctvRecords = fetched
+                        renderCctvMarkers()
+                    }
+                }
+            } else {
+                renderCctvMarkers()
+            }
+        } else {
+            clearMarkers(cctvMarkers)
+        }
+    }
+
+    private fun renderWeatherStrip(state: NavUiState) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val data = weatherData
+        if (!app.preferences.showWeatherLayer || state.activeRoute == null || data == null) {
+            b.weatherStripCard.visibility = View.GONE
+            return
+        }
+        b.weatherStripCard.visibility = View.VISIBLE
+        b.weatherStripHeadline.text = data.headline.ifBlank { "Cuaca sepanjang rute" }
+        val headlineColor = when (data.overallSeverity.lowercase(Locale.US)) {
+            "severe" -> R.color.navil_danger_text
+            "rain" -> R.color.navil_warning_text
+            else -> R.color.navil_ink
+        }
+        b.weatherStripHeadline.setTextColor(ContextCompat.getColor(ctx, headlineColor))
+        b.weatherStripCheckpoints.text = data.checkpoints.joinToString("  →  ") { cp ->
+            val temp = cp.temperature?.let { "${it.toInt()}°C" } ?: "--"
+            val rain = cp.precipitationProbability?.let { " $it%" }.orEmpty()
+            "${cp.label}: $temp$rain"
+        }
+    }
+
+    private fun renderFloodMarkers(state: NavUiState) {
+        if (context == null) return
+        clearMarkers(floodMarkers)
+        val geom = state.activeRoute?.geometry.orEmpty()
+        val displayList = if (geom.size >= 2) {
+            MyRoutesClient.filterFloodStationsNearRoute(floodStations, geom).map { it.first }
+        } else {
+            floodStations
+        }
+        val overlays = binding.mapView.overlays
+        for (station in displayList) {
+            val statusLower = station.status.lowercase(Locale.US)
+            val marker = Marker(binding.mapView).apply {
+                position = GeoPoint(station.lat, station.lng)
+                title = "${station.name} (${station.status.uppercase(Locale.US)})"
+                snippet = "${station.cm.toInt()} cm"
+                icon = getFloodMarkerIcon(statusLower)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setOnMarkerClickListener { _, _ ->
+                    showFloodStationDetailSheet(station)
+                    true
+                }
+            }
+            floodMarkers.add(marker)
+            overlays.add(marker)
+        }
+        binding.mapView.invalidate()
+    }
+
+    private fun renderCctvMarkers() {
+        if (context == null) return
+        clearMarkers(cctvMarkers)
+        val overlays = binding.mapView.overlays
+        for (cam in cctvRecords) {
+            val isOnline = cam.online == true
+            val marker = Marker(binding.mapView).apply {
+                position = GeoPoint(cam.lat, cam.lng)
+                title = cam.name
+                snippet = if (isOnline) "Online" else "Offline"
+                icon = getCctvMarkerIcon(isOnline)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setOnMarkerClickListener { _, _ ->
+                    showCctvDetailSheet(cam)
+                    true
+                }
+            }
+            cctvMarkers.add(marker)
+            overlays.add(marker)
+        }
+        binding.mapView.invalidate()
+    }
+
+    private val cctvIconCache = mutableMapOf<Boolean, android.graphics.drawable.BitmapDrawable>()
+    private val floodIconCache = mutableMapOf<String, android.graphics.drawable.BitmapDrawable>()
+
+    private fun getCctvMarkerIcon(online: Boolean): android.graphics.drawable.BitmapDrawable =
+        cctvIconCache.getOrPut(online) {
+            val d = resources.displayMetrics.density
+            val size = (26 * d).toInt()
+            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            val c = size / 2f
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            // Outer shadow/ring
+            paint.color = if (online) 0xFF14B8A6.toInt() else 0xFF71717A.toInt()
+            canvas.drawCircle(c, c, c - 1f * d, paint)
+            // Inner dark fill
+            paint.color = 0xFF18181B.toInt()
+            canvas.drawCircle(c, c, c - 2.8f * d, paint)
+            // Camera body + lens cone
+            paint.color = if (online) 0xFF5EEAD4.toInt() else 0xFFA1A1AA.toInt()
+            val rect = android.graphics.RectF(c - 6.2f * d, c - 4f * d, c + 1.8f * d, c + 4f * d)
+            canvas.drawRoundRect(rect, 1.5f * d, 1.5f * d, paint)
+            val path = android.graphics.Path().apply {
+                moveTo(c + 1.8f * d, c - 1.6f * d)
+                lineTo(c + 6.2f * d, c - 4f * d)
+                lineTo(c + 6.2f * d, c + 4f * d)
+                lineTo(c + 1.8f * d, c + 1.6f * d)
+                close()
+            }
+            canvas.drawPath(path, paint)
+            android.graphics.drawable.BitmapDrawable(resources, bmp)
+        }
+
+    private fun getFloodMarkerIcon(statusLower: String): android.graphics.drawable.BitmapDrawable {
+        val key = when (statusLower) {
+            "bahaya" -> "bahaya"
+            "siaga" -> "siaga"
+            "waspada" -> "waspada"
+            else -> "normal"
+        }
+        return floodIconCache.getOrPut(key) {
+            val d = resources.displayMetrics.density
+            val size = (28 * d).toInt()
+            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            val c = size / 2f
+            val (fill, ring, glyph) = when (key) {
+                "bahaya" -> Triple(0xFF991B1B.toInt(), 0xFFEF4444.toInt(), "!")
+                "siaga" -> Triple(0xFFB45309.toInt(), 0xFFFBBF24.toInt(), "!")
+                "waspada" -> Triple(0xFF92400E.toInt(), 0xFFF59E0B.toInt(), "!")
+                else -> Triple(0xFF0F766E.toInt(), 0xFF5EEAD4.toInt(), "~")
+            }
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = ring
+            canvas.drawCircle(c, c, c - 1f * d, paint)
+            paint.color = fill
+            canvas.drawCircle(c, c, c - 3f * d, paint)
+            paint.color = android.graphics.Color.WHITE
+            paint.textSize = 14f * d
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            val fm = paint.fontMetrics
+            canvas.drawText(glyph, c, c - (fm.ascent + fm.descent) / 2f, paint)
+            android.graphics.drawable.BitmapDrawable(resources, bmp)
+        }
+    }
+
+    private fun clearMarkers(list: MutableList<Marker>) {
+        val overlays = _binding?.mapView?.overlays ?: return
+        list.forEach { overlays.remove(it) }
+        list.clear()
+        _binding?.mapView?.invalidate()
+    }
+
+    private fun createDotDrawable(color: Int, sizeDp: Int): GradientDrawable {
+        val px = (sizeDp * resources.displayMetrics.density).toInt()
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setSize(px, px)
+            setColor(color)
+            setStroke((2 * resources.displayMetrics.density).toInt(), Color.WHITE)
+        }
+    }
+
+    private fun showFloodStationsSheet(state: NavUiState) {
+        val ctx = requireContext()
+        val geom = state.activeRoute?.geometry.orEmpty()
+        val near = MyRoutesClient.filterFloodStationsNearRoute(floodStations, geom)
+        val nearIds = near.map { it.first.id }.toSet()
+        val others = floodStations.filter { it.id !in nearIds }
+        val ordered = near.map { it.first to "< 1 km" } + others.map { it to it.area }
+
+        val dialog = BottomSheetDialog(ctx)
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(ctx, R.color.navil_surface))
+            setPadding(pad, pad, pad, pad)
+        }
+        container.addView(TextView(ctx).apply {
+            text = "Pos Tinggi Muka Air (Banjir)"
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
+        })
+        ordered.take(20).forEach { (station, badge) ->
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card_hairline)
+                val innerPad = (12 * density).toInt()
+                setPadding(innerPad, innerPad, innerPad, innerPad)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (8 * density).toInt() }
+                setOnClickListener {
+                    dialog.dismiss()
+                    showFloodStationDetailSheet(station)
+                }
+            }
+            val deltaText = station.deltaCm?.let { d -> if (d >= 0) "+${d.toInt()} cm" else "${d.toInt()} cm" }.orEmpty()
+            row.addView(TextView(ctx).apply {
+                text = "${station.name} · ${station.status.uppercase(Locale.US)}"
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
+            })
+            row.addView(TextView(ctx).apply {
+                text = "${station.cm.toInt()} cm $deltaText · $badge"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(ctx, R.color.navil_muted))
+            })
+            container.addView(row)
+        }
+        val scroll = android.widget.ScrollView(ctx).apply { addView(container) }
+        dialog.setContentView(scroll)
+        dialog.show()
+    }
+
+    private fun applyPressScale(view: View, downScale: Float = 0.965f) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(downScale).scaleY(downScale).setDuration(90L).start()
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            }
+            false
+        }
+    }
+
+    private fun makeRoundedSheet(ctx: android.content.Context): BottomSheetDialog {
+        return BottomSheetDialog(ctx).apply {
+            setOnShowListener {
+                findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                    ?.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
+    }
+
+    private fun showFloodStationDetailSheet(station: FloodStation) {
+        val ctx = requireContext()
+        val dialog = makeRoundedSheet(ctx)
+        val view = layoutInflater.inflate(R.layout.sheet_flood_detail, null)
+        val statusLower = station.status.lowercase(Locale.US)
+        val statusUpper = station.status.uppercase(Locale.US).ifBlank { "NORMAL" }
+
+        view.findViewById<TextView>(R.id.floodTitle).text = station.name
+        view.findViewById<TextView>(R.id.floodSubtitle).text = listOfNotNull(
+            station.river?.takeIf { it.isNotBlank() },
+            station.area.takeIf { it.isNotBlank() }
+        ).joinToString(" · ").ifBlank { "Bandung Raya" }
+
+        val pill = view.findViewById<TextView>(R.id.floodStatusPill)
+        pill.text = statusUpper
+        val pillColor = when (statusLower) {
+            "bahaya", "siaga" -> ContextCompat.getColor(ctx, R.color.navil_danger)
+            "waspada" -> ContextCompat.getColor(ctx, R.color.navil_warning_text)
+            else -> ContextCompat.getColor(ctx, R.color.navil_teal)
+        }
+        pill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f
+            setColor(pillColor)
+        }
+
+        view.findViewById<TextView>(R.id.floodLevelValue).text = "${station.cm.toInt()} cm"
+        val deltaView = view.findViewById<TextView>(R.id.floodDeltaValue)
+        val delta = station.deltaCm?.toInt()
+        deltaView.text = when {
+            delta == null -> "-"
+            delta > 0 -> "+$delta cm"
+            else -> "$delta cm"
+        }
+        if (delta != null && delta > 0) {
+            deltaView.setTextColor(ContextCompat.getColor(ctx, R.color.navil_danger_text))
+        }
+
+        val siaga = station.thresholds.firstOrNull {
+            it.label.lowercase(Locale.US).contains("siaga")
+        } ?: station.thresholds.lastOrNull()
+        view.findViewById<TextView>(R.id.floodThresholdValue).text =
+            siaga?.let { "${it.cm.toInt()} cm" } ?: "-"
+
+        view.findViewById<TextView>(R.id.floodFooter).text = listOfNotNull(
+            station.readAt.takeIf { it.isNotBlank() }?.let { "Update: $it" },
+            station.owner.takeIf { it.isNotBlank() }?.let { "Sumber: $it" }
+        ).joinToString(" · ").ifBlank { "Sumber: MyRoutes /api/flood" }
+
+        dialog.setContentView(view)
+        dialog.show()
+    }
+
+    private fun showCctvDetailSheet(cam: CctvRecord) {
+        val ctx = requireContext()
+        val dialog = makeRoundedSheet(ctx)
+        val view = layoutInflater.inflate(R.layout.sheet_cctv_detail, null)
+
+        val titleView = view.findViewById<TextView>(R.id.cctvTitle)
+        val subtitleView = view.findViewById<TextView>(R.id.cctvSubtitle)
+        val statusPill = view.findViewById<TextView>(R.id.cctvStatusPill)
+        val playerView = view.findViewById<androidx.media3.ui.PlayerView>(R.id.cctvPlayerView)
+        val snapshotView = view.findViewById<android.widget.ImageView>(R.id.cctvSnapshotView)
+        val statusOverlay = view.findViewById<TextView>(R.id.cctvStreamStatus)
+        val prevBtn = view.findViewById<TextView>(R.id.cctvPrevBtn)
+        val nextBtn = view.findViewById<TextView>(R.id.cctvNextBtn)
+        val retryBtn = view.findViewById<TextView>(R.id.cctvRetryBtn)
+        val browserBtn = view.findViewById<TextView>(R.id.cctvOpenBrowserBtn)
+
+        listOf(prevBtn, nextBtn, retryBtn, browserBtn).forEach { applyPressScale(it) }
+
+        val orderedCams = if (cctvRecords.isNotEmpty()) cctvRecords else listOf(cam)
+        var currentIndex = orderedCams.indexOfFirst { it.id == cam.id }.takeIf { it >= 0 } ?: 0
+        var activePlayer: androidx.media3.exoplayer.ExoPlayer? = null
+
+        fun releasePlayer() {
+            playerView.player = null
+            activePlayer?.release()
+            activePlayer = null
+        }
+
+        fun bindCamera(target: CctvRecord) {
+            releasePlayer()
+            titleView.text = target.name
+            val online = target.online == true
+            subtitleView.text = listOf(target.area, target.angleLabel)
+                .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { target.owner.ifBlank { "CCTV" } }
+            statusPill.text = if (online) "LIVE" else "OFFLINE"
+            statusPill.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(ContextCompat.getColor(ctx, if (online) R.color.navil_teal else R.color.navil_muted))
+            }
+
+            val proxyUrl = if (target.streamUrl.isNotBlank()) {
+                MyRoutesClient.buildProxyStreamUrl(app.preferences.myRoutesBaseUrl, target.streamUrl)
+            } else ""
+            val streamType = target.streamType.lowercase(Locale.US)
+            val isHls = streamType == "hls" || target.streamUrl.lowercase(Locale.US).contains(".m3u8")
+
+            retryBtn.visibility = View.GONE
+            statusOverlay.visibility = View.VISIBLE
+            statusOverlay.text = "Memuat stream…"
+
+            val targetOpenUrl = proxyUrl.ifBlank { target.sourceUrl }
+            browserBtn.visibility = if (targetOpenUrl.isNotBlank()) View.VISIBLE else View.GONE
+            browserBtn.setOnClickListener {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetOpenUrl))) }
+            }
+
+            if (proxyUrl.isNotBlank() && isHls) {
+                snapshotView.visibility = View.GONE
+                playerView.visibility = View.VISIBLE
+                val player = androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+                    val mediaItem = androidx.media3.common.MediaItem.Builder()
+                        .setUri(Uri.parse(proxyUrl))
+                        .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                        .build()
+                    setMediaItem(mediaItem)
+                    playWhenReady = true
+                    addListener(object : androidx.media3.common.Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            when (playbackState) {
+                                androidx.media3.common.Player.STATE_READY -> {
+                                    statusOverlay.visibility = View.GONE
+                                    retryBtn.visibility = View.GONE
+                                }
+                                androidx.media3.common.Player.STATE_BUFFERING -> {
+                                    statusOverlay.text = "Memuat stream…"
+                                    statusOverlay.visibility = View.VISIBLE
+                                }
+                                else -> Unit
+                            }
+                        }
+
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            statusOverlay.text = "Stream offline / gagal dimuat"
+                            statusOverlay.visibility = View.VISIBLE
+                            retryBtn.visibility = View.VISIBLE
+                        }
+                    })
+                    prepare()
+                }
+                playerView.player = player
+                activePlayer = player
+                retryBtn.setOnClickListener { bindCamera(target) }
+            } else if (proxyUrl.isNotBlank() && streamType in setOf("image", "frame")) {
+                playerView.visibility = View.GONE
+                snapshotView.visibility = View.VISIBLE
+                snapshotView.setImageDrawable(null)
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val bitmap = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val conn = (URL(proxyUrl).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = MyRoutesClient.TIMEOUT_MS
+                                readTimeout = MyRoutesClient.TIMEOUT_MS
+                            }
+                            try {
+                                if (conn.responseCode in 200..299 &&
+                                    conn.contentType?.startsWith("image/") == true
+                                ) {
+                                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                } else null
+                            } finally {
+                                conn.disconnect()
+                            }
+                        }.getOrNull()
+                    }
+                    if (bitmap != null) {
+                        snapshotView.setImageBitmap(bitmap)
+                        statusOverlay.visibility = View.GONE
+                    } else {
+                        statusOverlay.text = "Snapshot gagal dimuat"
+                        retryBtn.visibility = View.VISIBLE
+                        retryBtn.setOnClickListener { bindCamera(target) }
+                    }
+                }
+            } else {
+                playerView.visibility = View.GONE
+                snapshotView.visibility = View.GONE
+                statusOverlay.text = "Stream tidak tersedia"
+            }
+        }
+
+        val hasMultiple = orderedCams.size > 1
+        prevBtn.visibility = if (hasMultiple) View.VISIBLE else View.GONE
+        nextBtn.visibility = if (hasMultiple) View.VISIBLE else View.GONE
+        prevBtn.setOnClickListener {
+            currentIndex = (currentIndex - 1 + orderedCams.size) % orderedCams.size
+            bindCamera(orderedCams[currentIndex])
+        }
+        nextBtn.setOnClickListener {
+            currentIndex = (currentIndex + 1) % orderedCams.size
+            bindCamera(orderedCams[currentIndex])
+        }
+
+        dialog.setOnDismissListener { releasePlayer() }
+        bindCamera(orderedCams[currentIndex])
+        dialog.setContentView(view)
+        dialog.show()
     }
 
     private val markerScale get() = resources.displayMetrics.density * 1.2f
@@ -624,7 +1271,7 @@ class NavigationFragment : Fragment() {
 
     private fun updateRecordButton() {
         val recording = TripRecorder.isRecording
-        binding.recordTripButton.text = if (recording) "Stop Rec" else "Record Trip"
+        binding.recordTripButton.text = if (recording) "Stop Rec" else "Record"
         val tintRes = if (recording) R.color.navil_danger else R.color.navil_ink
         binding.recordTripButton.setBackgroundColor(ContextCompat.getColor(requireContext(), tintRes))
         binding.recordTripButton.setTextColor(
@@ -833,11 +1480,20 @@ class NavigationFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        weatherFetchJob?.cancel()
+        floodFetchJob?.cancel()
+        cctvFetchJob?.cancel()
+        weatherFetchJob = null
+        floodFetchJob = null
+        cctvFetchJob = null
         binding.mapView.onDetach()
-        routeOverlay = null
+        routeOverlays.clear()
+        floodMarkers.clear()
+        cctvMarkers.clear()
         markersOverlay = null
         lastRouteGeometry = emptyList()
         lastSearchLabels = emptyList()
+        lastWeatherRouteKey = null
         super.onDestroyView()
         _binding = null
     }

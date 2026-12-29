@@ -62,6 +62,13 @@ enum class TurnManeuver(val label: String) {
                 else -> STRAIGHT
             }
         }
+
+        fun fromMyRoutes(type: String?, modifier: String?, exit: Int? = null): TurnManeuver {
+            if (exit != null && exit > 0) return ROUNDABOUT
+            val t = type?.trim().orEmpty()
+            if (t.isEmpty() && modifier.isNullOrBlank()) return STRAIGHT
+            return fromOsrm(t, modifier)
+        }
     }
 }
 
@@ -81,13 +88,25 @@ data class NavStep(
     fun formattedDistance(): String = formatDistanceMeters(distanceMeters)
 }
 
+data class TrafficSegment(
+    val coordinates: List<GeoCoord>,
+    val congestion: String,
+    val colorHex: String,
+    val distanceMeters: Double = 0.0,
+    val durationSeconds: Double = 0.0
+)
+
 data class RouteData(
     val destinationName: String,
     val geometry: List<GeoCoord>,
     val steps: List<NavStep>,
     val totalDistanceMeters: Double,
     val totalDurationSeconds: Double,
-    val alternatives: List<RouteData> = emptyList()
+    val alternatives: List<RouteData> = emptyList(),
+    val trafficSegments: List<TrafficSegment> = emptyList(),
+    val engine: String? = null,
+    val hasLiveTraffic: Boolean = false,
+    val typicalDurationSeconds: Double? = null
 )
 
 data class NavUiState(

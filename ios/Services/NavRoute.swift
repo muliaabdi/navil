@@ -18,6 +18,10 @@ final class NavRoute {
     let totalDistanceMeters: CLLocationDistance
     let totalDurationSeconds: TimeInterval
     var alternatives: [NavRoute] = []
+    var trafficSegments: [MyRoutesTrafficSegment] = []
+    var engine: String? = nil
+    var hasLiveTraffic: Bool = false
+    var typicalDurationSeconds: TimeInterval? = nil
 
     fileprivate lazy var points: [MKMapPoint] = Array(
         UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
