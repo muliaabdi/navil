@@ -836,7 +836,7 @@ class NavigationFragment : Fragment() {
         fun renderNow() {
             sheetBinding.bandPreviewMeta.text = "Loading map..."
             viewLifecycleOwner.lifecycleScope.launch {
-                val frame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 52) }
+                val frame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 62) }
                 lastFrame = frame
                 sheetBinding.bandPreviewImage.setImageBitmap(frame.bitmap)
                 sheetBinding.bandPreviewMeta.text = String.format(
@@ -868,7 +868,7 @@ class NavigationFragment : Fragment() {
                     ble.logExternal(conn.details)
                     return@launch
                 }
-                val mapFrame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 52) }
+                val mapFrame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 62) }
                 val report = spp.sendNavFrame(
                     jpegBytes = mapFrame.jpegBytes,
                     onLog = { msg -> ble.logExternal(msg) }

@@ -113,7 +113,7 @@ struct TripHistoryView: View {
     }
 }
 
-private struct TripDetailView: View {
+struct TripDetailView: View {
     let trip: TripRecord
     @ObservedObject var store: TripHistoryStore
     @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false

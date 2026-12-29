@@ -11,51 +11,67 @@
       </div>
     </div>
 
-    <!-- Vela FW 2.3.98 <stack>: position direct children with margin-left/top and hex colors only -->
+    <!-- Vela FW 2.3.98 <stack>: Concept C Tactile Bento Stack (3 rounded tiles, hex colors only) -->
     <stack if="{{showPortrait}}" class="portrait-wrap">
+      <div if="{{!arrowsOnly}}" class="p-top-header">
+        <stack class="arrow-wrap">
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
+          <div if="{{roundaboutExit > 0}}" class="exit-badge">
+            <text class="exit-txt">{{roundaboutExit}}</text>
+          </div>
+        </stack>
+        <text class="distance">{{distance}}</text>
+        <text if="{{street}}" class="street">{{street}}</text>
+      </div>
       <div if="{{!arrowsOnly}}" class="p-bg-wrap" onclick="cycleZoom">
         <image if="{{showMapImage}}" class="top-map-portrait" src="{{mapSrc}}"></image>
       </div>
-      <div if="{{!arrowsOnly}}" class="p-top-header">
-        <div class="turn-row">
-          <stack class="arrow-wrap">
-            <image class="arrow-img" src="{{arrowSrc}}"></image>
-            <div if="{{roundaboutExit > 0}}" class="exit-badge">
-              <text class="exit-txt">{{roundaboutExit}}</text>
-            </div>
-          </stack>
-          <text class="distance">{{distance}}</text>
+      <div if="{{!arrowsOnly}}" class="p-bottom-card">
+        <div class="p-bento-telemetry">
+          <div class="speed-row" onclick="toggleArrowsOnly">
+            <text class="speed" style="color:{{speedColor}};">{{speed}}</text>
+            <div class="unit-gap"></div>
+            <text class="unit-muted">{{unit}}</text>
+          </div>
+          <text class="status" style="color:{{statusColor}};">{{status}}</text>
         </div>
-        <text if="{{street}}" class="street">{{street}}</text>
+        <div if="{{showProgress}}" class="progress-track">
+          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:5px;background-color:{{$item.color}};"></div>
+        </div>
+        <div if="{{!showProgress}}" class="p-prog-placeholder"></div>
       </div>
-      <div if="{{arrowsOnly}}" class="p-ao-wrap">
-        <div class="p-ao-hero">
+
+      <div if="{{arrowsOnly}}" class="p-ao-rally-wrap">
+        <div class="p-ao-rally-top">
           <stack class="p-ao-arrow-wrap">
             <image class="p-ao-arrow" src="{{arrowSrc}}"></image>
             <div if="{{roundaboutExit > 0}}" class="p-ao-exit-badge">
               <text class="p-ao-exit-txt">{{roundaboutExit}}</text>
             </div>
           </stack>
+        </div>
+        <div if="{{showProgress}}" class="p-ao-progress-track">
+          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:6px;background-color:{{$item.color}};"></div>
+        </div>
+        <div if="{{!showProgress}}" class="p-ao-progress-track"></div>
+        <div class="p-ao-rally-mid">
           <text class="p-ao-dist">{{distance}}</text>
           <text if="{{street}}" class="p-ao-street">{{street}}</text>
+        </div>
+        <div class="p-ao-rally-bottom">
+          <div class="p-ao-speed" onclick="toggleArrowsOnly">
+            <text class="p-ao-speed-txt" style="color:{{speedColor}};">{{speed}}</text>
+            <div class="unit-gap"></div>
+            <text class="unit-muted">{{unit}}</text>
+          </div>
           <div if="{{showNextTurn && !showActions}}" class="p-ao-next-pill">
             <image class="next-arrow" src="{{nextArrowSrc}}"></image>
             <text if="{{nextDistance}}" class="next-dist">{{nextDistance}}</text>
           </div>
-        </div>
-        <div if="{{showProgress}}" class="p-ao-progress-track">
-          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:4px;background-color:{{$item.color}};"></div>
-        </div>
-        <div if="{{!showProgress}}" class="p-ao-divider"></div>
-        <div class="p-ao-telemetry">
-          <div class="p-ao-speed" onclick="toggleArrowsOnly">
-            <text class="p-ao-speed-txt" style="color:{{speedColor}};">{{speed}}</text>
-            <div class="unit-gap"></div>
-            <text class="unit">{{unit}}</text>
-          </div>
-          <text class="p-ao-status" style="color:{{statusColor}};">{{statusDisplay}}</text>
+          <text if="{{!showNextTurn || showActions}}" class="p-ao-status" style="color:{{statusColor}};">{{statusDisplay}}</text>
         </div>
       </div>
+
       <div class="p-menu-pill" onclick="toggleActions">
         <text class="p-menu-text">{{showActions ? '×' : '•••'}}</text>
       </div>
@@ -74,67 +90,48 @@
           <text class="act-txt">Stop</text>
         </div>
       </div>
-      <div if="{{!arrowsOnly}}" class="p-bottom-card">
-        <div class="speed-row" onclick="toggleArrowsOnly">
-          <text class="speed" style="color:{{speedColor}};">{{speed}}</text>
-          <div class="unit-gap"></div>
-          <text class="unit-muted">{{unit}}</text>
-        </div>
-        <text class="status" style="color:{{statusColor}};">{{status}}</text>
-        <div if="{{showProgress}}" class="progress-track">
-          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:4px;background-color:{{$item.color}};"></div>
-        </div>
-      </div>
     </stack>
 
     <stack if="{{showLandscape}}" class="landscape-wrap">
-      <div if="{{!arrowsOnly}}" class="l-bg-wrap" onclick="cycleZoom">
+      <!-- Concept C 3-tile Landscape Active (90deg CCW rotated) -->
+      <div if="{{!arrowsOnly}}" class="l-tile-turn">
+        <div class="l-dist-row">
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+        <stack class="land-arrow-wrap">
+          <image class="land-arrow" src="{{landArrowSrc}}"></image>
+          <image if="{{landExitSrc}}" class="land-exit-badge" src="{{landExitSrc}}"></image>
+        </stack>
+      </div>
+      <div if="{{!arrowsOnly}}" class="l-tile-map" onclick="cycleZoom">
         <image if="{{showMapImage}}" class="top-map-landscape" src="{{mapSrc}}"></image>
       </div>
-      <div if="{{!arrowsOnly}}" class="l-seam"></div>
-      <div if="{{!arrowsOnly}}" class="l-bottom-card">
-        <!-- 90deg CCW mapping: physical flex-direction:column runs L->R (Left col / Right col); physical row runs Bottom->Top -->
-        <div class="l-col-left">
-          <div class="l-dist-row">
-            <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-          </div>
-          <stack class="land-arrow-wrap">
-            <image class="land-arrow" src="{{landArrowSrc}}"></image>
-            <image if="{{landExitSrc}}" class="land-exit-badge" src="{{landExitSrc}}"></image>
-          </stack>
-        </div>
-        <div class="l-col-divider"></div>
-        <div class="l-col-right">
-          <div class="l-speed-zone" onclick="toggleArrowsOnly">
-            <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
-            <div class="l-speed-digits">
-              <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-            </div>
-          </div>
+      <div if="{{!arrowsOnly}}" class="l-tile-speed" onclick="toggleArrowsOnly">
+        <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
+        <div class="l-speed-digits">
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
-      <div if="{{arrowsOnly}}" class="l-ao-wrap">
-        <div class="l-ao-left" onclick="cycleZoom">
-          <stack class="l-ao-arrow-wrap">
-            <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
-            <image if="{{landExitSrc}}" class="l-ao-exit-badge" src="{{landExitSrc}}"></image>
-          </stack>
-          <div class="l-ao-dist-row">
-            <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-          </div>
-        </div>
-        <div class="l-ao-divider"></div>
-        <div class="l-ao-right">
-          <div class="l-ao-speed-zone" onclick="toggleArrowsOnly">
-            <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
-            <div class="l-ao-speed-digits">
-              <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-            </div>
-          </div>
+
+      <!-- Concept B Rally Cockpit Landscape Arrows-Only (pure #000000 open canvas) -->
+      <div if="{{arrowsOnly}}" class="l-ao-rally-left" onclick="cycleZoom">
+        <stack class="l-ao-arrow-wrap">
+          <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
+          <image if="{{landExitSrc}}" class="l-ao-exit-badge" src="{{landExitSrc}}"></image>
+        </stack>
+        <div class="l-ao-dist-row">
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
+      <div if="{{arrowsOnly}}" class="l-ao-rally-right" onclick="toggleArrowsOnly">
+        <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
+        <div class="l-ao-speed-digits">
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+      </div>
+
       <div if="{{showProgress}}" class="l-horiz-progress-rail">
-        <div for="{{landProgSegs}}" style="width:4px;height:{{$item.w}}px;background-color:{{$item.color}};"></div>
+        <div for="{{landProgSegs}}" style="width:6px;height:{{$item.w}}px;background-color:{{$item.color}};"></div>
       </div>
     </stack>
 
@@ -186,7 +183,7 @@ function buildArrowMap(dir) {
 const ARROWS = buildArrowMap('arrows')
 const LAND_ARROWS = buildArrowMap('arrows_land')
 
-const PROGRESS_TRACK_PORTRAIT = 140
+const PROGRESS_TRACK_PORTRAIT = 156
 const PROGRESS_TRACK_LAND = 298
 const RX_TIMEOUT_MS = 10000
 const MAX_MAP_B64_LEN = 16384
@@ -1051,7 +1048,7 @@ export default {
 .root {
   width: 192px;
   height: 490px;
-  background-color: #0b0b0d;
+  background-color: #000000;
 }
 .idle-wrap {
   width: 192px;
@@ -1116,31 +1113,35 @@ export default {
 .portrait-wrap {
   width: 192px;
   height: 490px;
-}
-.p-bg-wrap {
-  margin-left: 0px;
-  margin-top: 118px;
-  width: 192px;
-  height: 266px;
-  background-color: #0b0b0d;
-}
-.top-map-portrait {
-  width: 192px;
-  height: 266px;
+  background-color: #000000;
 }
 .p-top-header {
-  margin-left: 0px;
-  margin-top: 0px;
-  width: 192px;
-  height: 118px;
-  background-color: #0b0b0d;
-  padding-top: 32px;
-  padding-bottom: 10px;
+  margin-left: 4px;
+  margin-top: 4px;
+  width: 184px;
+  height: 150px;
+  border-radius: 22px;
+  background-color: #1668f3;
+  padding-top: 18px;
+  padding-bottom: 12px;
   padding-left: 10px;
   padding-right: 10px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+.p-bg-wrap {
+  margin-left: 4px;
+  margin-top: 160px;
+  width: 184px;
+  height: 184px;
+  border-radius: 22px;
+  background-color: #0f141c;
+}
+.top-map-portrait {
+  width: 184px;
+  height: 184px;
+  border-radius: 22px;
 }
 .p-clock-pill {
   margin-left: 54px;
@@ -1153,17 +1154,17 @@ export default {
   justify-content: center;
 }
 .p-menu-pill {
-  margin-left: 150px;
+  margin-left: 146px;
   margin-top: 12px;
   width: 32px;
   height: 26px;
   border-radius: 13px;
-  background-color: #151518;
+  background-color: #1253c7;
   align-items: center;
   justify-content: center;
 }
 .p-menu-text {
-  color: #e4e4e7;
+  color: #ffffff;
   font-size: 11px;
   font-weight: bold;
   text-align: center;
@@ -1185,12 +1186,12 @@ export default {
 }
 .p-next-pill {
   margin-left: 12px;
-  margin-top: 348px;
+  margin-top: 310px;
   height: 26px;
   padding-left: 8px;
   padding-right: 10px;
   border-radius: 13px;
-  background-color: #151518;
+  background-color: #16181d;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -1207,7 +1208,7 @@ export default {
 }
 .p-action-bar {
   margin-left: 8px;
-  margin-top: 332px;
+  margin-top: 294px;
   width: 176px;
   height: 44px;
   border-radius: 22px;
@@ -1250,33 +1251,43 @@ export default {
   text-align: center;
 }
 .p-bottom-card {
-  margin-left: 0px;
-  margin-top: 384px;
-  width: 192px;
-  height: 106px;
-  border-radius: 28px;
-  background-color: #151518;
-  padding-left: 12px;
-  padding-right: 12px;
-  padding-top: 12px;
-  padding-bottom: 14px;
+  margin-left: 4px;
+  margin-top: 350px;
+  width: 184px;
+  height: 136px;
+  border-radius: 22px;
+  background-color: #16181d;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-top: 18px;
+  padding-bottom: 18px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
 }
+.p-bento-telemetry {
+  width: 156px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.p-prog-placeholder {
+  width: 156px;
+  height: 5px;
+}
 .street {
-  color: #a1a1aa;
+  color: #dbeafe;
   font-size: 11px;
   text-align: center;
-  width: 168px;
+  width: 164px;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .progress-track {
-  width: 140px;
-  height: 4px;
-  border-radius: 2px;
+  width: 156px;
+  height: 5px;
+  border-radius: 3px;
   background-color: #27272a;
   flex-direction: row;
   align-items: center;
@@ -1288,21 +1299,20 @@ export default {
   justify-content: center;
 }
 .arrow-wrap {
-  width: 44px;
-  height: 44px;
-  margin-right: 6px;
+  width: 56px;
+  height: 56px;
 }
 .arrow-img {
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
 }
 .exit-badge {
-  margin-left: 26px;
+  margin-left: 38px;
   margin-top: 0px;
   width: 18px;
   height: 18px;
   border-radius: 9px;
-  background-color: #1668f3;
+  background-color: #0b0b0d;
   align-items: center;
   justify-content: center;
 }
@@ -1315,15 +1325,15 @@ export default {
 .speed-row {
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
 }
 .speed {
   color: #ffffff;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: bold;
 }
 .unit-gap {
-  width: 6px;
+  width: 4px;
   height: 1px;
 }
 .unit {
@@ -1333,23 +1343,25 @@ export default {
   margin-top: 4px;
 }
 .unit-muted {
-  color: #a1a1aa;
-  font-size: 14px;
+  color: #9ca3af;
+  font-size: 13px;
   font-weight: bold;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .distance {
   color: #ffffff;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: bold;
   text-align: center;
+  margin-top: 4px;
 }
 .status {
   color: #3b82f6;
   font-size: 11px;
   font-weight: bold;
-  text-align: center;
-  lines: 1;
+  text-align: right;
+  width: 68px;
+  lines: 2;
   text-overflow: ellipsis;
 }
 .sleep-curtain {
@@ -1408,47 +1420,55 @@ export default {
 .landscape-wrap {
   width: 192px;
   height: 490px;
-  background-color: #0b0b0d;
+  background-color: #000000;
 }
-.l-bg-wrap {
-  margin-left: 0px;
-  margin-top: 0px;
-  width: 192px;
-  height: 210px;
-  background-color: #0b0b0d;
+.l-tile-turn {
+  margin-left: 4px;
+  margin-top: 4px;
+  width: 184px;
+  height: 152px;
+  border-radius: 22px;
+  background-color: #1668f3;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.l-tile-map {
+  margin-left: 4px;
+  margin-top: 162px;
+  width: 184px;
+  height: 176px;
+  border-radius: 22px;
+  background-color: #0f141c;
+  align-items: center;
+  justify-content: center;
 }
 .top-map-landscape {
-  width: 192px;
-  height: 210px;
+  width: 176px;
+  height: 176px;
+  border-radius: 18px;
 }
-.l-seam {
-  margin-left: 0px;
-  margin-top: 210px;
-  width: 192px;
-  height: 1px;
-  background-color: #27272a;
+.l-tile-speed {
+  margin-left: 4px;
+  margin-top: 344px;
+  width: 184px;
+  height: 142px;
+  border-radius: 22px;
+  background-color: #16181d;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
 }
 .l-horiz-progress-rail {
   margin-left: 6px;
   margin-top: 96px;
-  width: 4px;
+  width: 6px;
   height: 298px;
-  border-radius: 2px;
-  background-color: #27272a;
+  border-radius: 3px;
+  background-color: #151518;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-}
-.l-bottom-card {
-  margin-left: 0px;
-  margin-top: 211px;
-  width: 192px;
-  height: 279px;
-  background-color: #0b0b0d;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  padding-bottom: 11px;
 }
 .l-col-left {
   width: 192px;
@@ -1524,36 +1544,32 @@ export default {
   width: 22px;
   height: 48px;
 }
-.p-ao-wrap {
+.p-ao-rally-wrap {
   margin-left: 0px;
-  margin-top: 72px;
+  margin-top: 0px;
   width: 192px;
-  height: 394px;
+  height: 490px;
+  background-color: #000000;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   padding-left: 14px;
   padding-right: 14px;
-  padding-top: 16px;
-  padding-bottom: 24px;
+  padding-top: 52px;
+  padding-bottom: 34px;
 }
-.p-ao-hero {
+.p-ao-rally-top {
   width: 164px;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 .p-ao-arrow-wrap {
-  width: 104px;
-  height: 104px;
-  border-radius: 52px;
-  background-color: #151518;
+  width: 102px;
+  height: 102px;
 }
 .p-ao-arrow {
-  width: 68px;
-  height: 68px;
-  margin-left: 18px;
-  margin-top: 18px;
+  width: 102px;
+  height: 102px;
 }
 .p-ao-exit-badge {
   margin-left: 72px;
@@ -1571,96 +1587,93 @@ export default {
   font-weight: bold;
   text-align: center;
 }
-.p-ao-dist {
-  color: #ffffff;
-  font-size: 40px;
-  font-weight: bold;
-  text-align: center;
-  margin-top: 10px;
-}
-.p-ao-street {
-  color: #a1a1aa;
-  font-size: 13px;
-  text-align: center;
-  width: 164px;
-  lines: 2;
-  text-overflow: ellipsis;
-  margin-top: 6px;
-}
-.p-ao-next-pill {
-  height: 26px;
-  padding-left: 8px;
-  padding-right: 10px;
-  border-radius: 13px;
-  background-color: #151518;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  margin-top: 10px;
-}
 .p-ao-progress-track {
-  width: 140px;
-  height: 4px;
-  border-radius: 2px;
-  background-color: #27272a;
+  width: 164px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #151518;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
 }
-.p-ao-divider {
-  width: 80px;
-  height: 1px;
-  background-color: #27272a;
-}
-.p-ao-telemetry {
+.p-ao-rally-mid {
   width: 164px;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.p-ao-dist {
+  color: #ffffff;
+  font-size: 46px;
+  font-weight: bold;
+  text-align: center;
+}
+.p-ao-street {
+  color: #8e95a2;
+  font-size: 12px;
+  text-align: center;
+  width: 164px;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+}
+.p-ao-rally-bottom {
+  width: 164px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.p-ao-next-pill {
+  height: 28px;
+  padding-left: 8px;
+  padding-right: 10px;
+  border-radius: 14px;
+  background-color: #151518;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
 }
 .p-ao-speed {
   flex-direction: row;
   align-items: center;
-  justify-content: center;
-  background-color: #1668f3;
-  border-radius: 22px;
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-top: 4px;
-  padding-bottom: 4px;
+  justify-content: flex-start;
 }
 .p-ao-speed-txt {
   color: #ffffff;
-  font-size: 36px;
+  font-size: 34px;
   font-weight: bold;
 }
 .p-ao-status {
   color: #3b82f6;
-  font-size: 12px;
-  text-align: center;
-  margin-top: 6px;
-  width: 108px;
-  line-height: 18px;
+  font-size: 11px;
+  font-weight: bold;
+  text-align: right;
+  width: 72px;
+  line-height: 15px;
   lines: 2;
   text-overflow: ellipsis;
 }
-.l-ao-wrap {
+.l-ao-rally-left {
   margin-left: 0px;
   margin-top: 0px;
   width: 192px;
-  height: 490px;
-  background-color: #0b0b0d;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-}
-.l-ao-left {
-  width: 192px;
-  height: 292px;
+  height: 245px;
+  background-color: #000000;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding-top: 24px;
+  padding-top: 12px;
+}
+.l-ao-rally-right {
+  margin-left: 0px;
+  margin-top: 245px;
+  width: 192px;
+  height: 245px;
+  background-color: #000000;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 12px;
 }
 .l-ao-arrow-wrap {
   width: 84px;

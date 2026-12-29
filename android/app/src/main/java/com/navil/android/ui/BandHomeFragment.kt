@@ -532,41 +532,68 @@ class BandHomeFragment : Fragment() {
             textPaint.textSize = 12f
             canvas.drawText(if (connected) "Connected" else "Standby", w / 2f, 333f, textPaint)
         } else if (!isLandscape) {
-            // Map in the middle behind top turn header & bottom speed/ETA card.
-            if (darkMap != null) {
-                canvas.drawBitmap(darkMap, null, RectF(0f, 112f, w.toFloat(), 364f), null)
-            }
+            // Concept C: Tactile Bento Stack (3 rounded tiles on pure black)
+            canvas.drawColor(Color.BLACK)
+            val pad = 4f
+            val rTile = 22f
 
-            // Top turn header (#0B0B0D)
-            fill.color = Color.rgb(11, 11, 13)
-            canvas.drawRect(0f, 0f, w.toFloat(), 112f, fill)
-            drawArrow(canvas, w / 2f, 44f, 24f, maneuver)
-            textPaint.color = Color.WHITE
-            textPaint.typeface = boldTypeface
-            textPaint.textSize = 26f
-            canvas.drawText(distanceText, w / 2f, 96f, textPaint)
-
-            // Bottom rounded card (#151518): speed, status, royal-blue progress bar
-            fill.color = Color.rgb(21, 21, 24)
-            canvas.drawRoundRect(RectF(0f, 360f, w.toFloat(), h.toFloat()), 28f, 28f, fill)
-
+            // Tile 1: Electric blue turn header (#1668F3)
+            fill.color = Color.rgb(22, 104, 243)
+            canvas.drawRoundRect(RectF(pad, pad, w - pad, 158f), rTile, rTile, fill)
+            drawArrow(canvas, w / 2f, 52f, 24f, maneuver)
             textPaint.color = Color.WHITE
             textPaint.typeface = boldTypeface
             textPaint.textSize = 28f
-            canvas.drawText(speedText, w / 2f, 408f, textPaint)
+            canvas.drawText(distanceText, w / 2f, 114f, textPaint)
+            val streetLine = (if (useExt) ext.rawText else (step?.streetName ?: "")).take(22)
+            if (streetLine.isNotEmpty()) {
+                textPaint.color = Color.rgb(219, 234, 254)
+                textPaint.typeface = Typeface.DEFAULT
+                textPaint.textSize = 11f
+                canvas.drawText(streetLine, w / 2f, 140f, textPaint)
+            }
 
-            textPaint.color = Color.rgb(59, 130, 246)
+            // Tile 2: Dark square map tile (#0F141C)
+            val mapRect = RectF(pad, 164f, w - pad, 348f)
+            fill.color = Color.rgb(15, 20, 28)
+            canvas.drawRoundRect(mapRect, rTile, rTile, fill)
+            if (darkMap != null) {
+                canvas.save()
+                arrowHeadPath.reset()
+                arrowHeadPath.addRoundRect(mapRect, rTile, rTile, Path.Direction.CW)
+                canvas.clipPath(arrowHeadPath)
+                canvas.drawBitmap(darkMap, null, mapRect, null)
+                canvas.restore()
+            }
+
+            // Tile 3: Graphite telemetry tile (#16181D)
+            fill.color = Color.rgb(22, 24, 29)
+            canvas.drawRoundRect(RectF(pad, 354f, w - pad, h - pad), rTile, rTile, fill)
+
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = Color.WHITE
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = 24f
+            canvas.drawText("${nav.speedKmh}", 20f, 412f, textPaint)
+            textPaint.color = Color.rgb(161, 161, 170)
             textPaint.typeface = Typeface.DEFAULT
+            textPaint.textSize = 11f
+            canvas.drawText("km/h", 20f, 430f, textPaint)
+
+            textPaint.textAlign = Paint.Align.RIGHT
+            textPaint.color = Color.rgb(59, 130, 246)
+            textPaint.typeface = boldTypeface
             textPaint.textSize = 12f
-            canvas.drawText(statusText, w / 2f, 434f, textPaint)
+            canvas.drawText(statusText.take(14), w - 20f, 418f, textPaint)
+            textPaint.textAlign = Paint.Align.CENTER
 
             // Horizontal progress bar
             fill.color = Color.rgb(39, 39, 42)
-            canvas.drawRoundRect(RectF(24f, 452f, w - 24f, 460f), 4f, 4f, fill)
+            canvas.drawRoundRect(RectF(20f, 452f, w - 20f, 460f), 4f, 4f, fill)
             val pct = if (nav.isNavigating && nav.turnProgress >= 0) nav.turnProgress.coerceIn(5, 100) else 35
             fill.color = if (nav.isOffRoute) Color.rgb(220, 38, 38) else Color.rgb(59, 130, 246)
-            val barW = (w - 48f) * (pct / 100f)
-            canvas.drawRoundRect(RectF(24f, 452f, 24f + barW, 460f), 4f, 4f, fill)
+            val barW = (w - 40f) * (pct / 100f)
+            canvas.drawRoundRect(RectF(20f, 452f, 20f + barW, 460f), 4f, 4f, fill)
         } else {
             if (darkMap != null) {
                 canvas.drawBitmap(darkMap, 0f, 0f, null)

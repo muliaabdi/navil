@@ -484,7 +484,7 @@ class BandNavApplication : Application() {
                 headingDegrees = headingDegrees,
                 route = route,
                 landscape = isLandscape,
-                jpegQuality = 52,
+                jpegQuality = 62,
                 zoom = zoom,
                 onTileNeeded = { z, x, y -> missingTiles.add(Triple(z, x, y)) }
             )

@@ -545,9 +545,10 @@ struct BandHomeTabView: View {
                         .background(bleManager.isAuthenticated ? previewGreenSoft : bandCard, in: Capsule())
                 }
             } else if !isLandscape {
-                VStack(spacing: 0) {
-                    // Top turn header (#0B0B0D)
-                    VStack(spacing: 4) {
+                // Concept C: Tactile Bento Stack (3 rounded tiles on pure black)
+                VStack(spacing: 4) {
+                    // Tile 1: Electric blue turn header (#1668F3)
+                    VStack(spacing: 3) {
                         Image(systemName: arrowIcon)
                             .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(.white)
@@ -555,38 +556,51 @@ struct BandHomeTabView: View {
                             .font(.system(size: 16, weight: .bold).monospacedDigit())
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                        if let street = navEngine.currentStep?.streetName, !street.isEmpty {
+                            Text(street)
+                                .font(.system(size: 7, weight: .medium))
+                                .foregroundStyle(Color(red: 0xDB / 255, green: 0xEA / 255, blue: 0xFE / 255))
+                                .lineLimit(1)
+                                .padding(.horizontal, 6)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
-                    .background(Color(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0D / 255))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(
+                        Color(red: 0x16 / 255, green: 0x68 / 255, blue: 0xF3 / 255),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
 
-                    // Middle minimap
+                    // Tile 2: Dark square map tile (#0F141C)
                     ZStack {
-                        Color(white: 0.08)
+                        Color(red: 0x0F / 255, green: 0x14 / 255, blue: 0x1C / 255)
                         if let mapImg = bleManager.latestDarkMapImage {
                             Image(uiImage: mapImg)
                                 .resizable()
                                 .scaledToFill()
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                    // Bottom rounded card (#151518): speed, status, royal-blue progress bar
-                    VStack(spacing: 4) {
-                        HStack(alignment: .lastTextBaseline, spacing: 3) {
-                            Text("\(speed)")
-                                .font(.system(size: 18, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                            Text("km/h")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Color(white: 0.7))
+                    // Tile 3: Graphite telemetry tile (#16181D)
+                    VStack(spacing: 5) {
+                        HStack(alignment: .lastTextBaseline) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("\(speed)")
+                                    .font(.system(size: 15, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                Text("km/h")
+                                    .font(.system(size: 7, weight: .medium))
+                                    .foregroundStyle(Color(white: 0.65))
+                            }
+                            Spacer(minLength: 4)
+                            Text(statusLine)
+                                .font(.system(size: 7, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(statusColor)
+                                .lineLimit(1)
                         }
-                        Text(statusLine)
-                            .font(.system(size: 9).monospacedDigit())
-                            .foregroundStyle(statusColor)
-                            .lineLimit(1)
+                        .padding(.horizontal, 10)
+
                         GeometryReader { bar in
                             let pct = (navEngine.isNavigating && navEngine.turnProgress >= 0)
                                 ? max(5, min(100, navEngine.turnProgress))
@@ -596,18 +610,20 @@ struct BandHomeTabView: View {
                                     .fill(Color(white: 0.18))
                                 Capsule()
                                     .fill(navEngine.isOffRoute ? palette.danger : previewBlue)
-                                    .frame(width: max(6, bar.size.width * CGFloat(pct) / 100.0))
+                                    .frame(width: max(5, bar.size.width * CGFloat(pct) / 100.0))
                             }
                         }
                         .frame(height: 4)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 2)
+                        .padding(.horizontal, 10)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(bandCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(
+                        Color(red: 0x16 / 255, green: 0x18 / 255, blue: 0x1D / 255),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
                 }
-                .padding(5)
+                .padding(8)
+                .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
             } else {
                 ZStack(alignment: .top) {

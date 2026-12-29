@@ -37,24 +37,24 @@ object MapFrameRenderer {
     var isOnline: () -> Boolean = { true }
 
     /**
-     * Renders a zoomed-in dark-mode segment map behind the turn arrow:
-     * - Portrait: 192x266 (matches band-app middle map slot, heading-up, rider anchor below center).
-     * - Landscape: 192x208 (drawn horizontal 208x192, rotated 90deg CW for band hardware).
+     * Renders a zoomed-in dark-mode segment map matching Concept C Tactile Bento Stack:
+     * - Portrait: 184x184 square (heading-up, rider anchor at x=92, y=128).
+     * - Landscape: 176x176 square (rotated 90deg CW for band hardware, rider anchor at x=88, y=120).
      */
     fun renderDarkSegmentMap(
         center: GeoCoord,
         headingDegrees: Float,
         route: RouteData?,
         landscape: Boolean = false,
-        jpegQuality: Int = 52,
+        jpegQuality: Int = 62,
         zoom: Int = BandConstants.BAND_MAP_ZOOM_DEFAULT,
         onTileNeeded: (z: Int, x: Int, y: Int) -> Unit = { _, _, _ -> }
     ): RenderedFrame {
-        val drawW = if (landscape) 208 else BAND_WIDTH
-        val drawH = if (landscape) BAND_WIDTH else 266
+        val drawW = if (landscape) 176 else 184
+        val drawH = if (landscape) 176 else 184
         val anchorX = drawW * 0.5f
         // Place the rider below the vertical midpoint so more upcoming road stays visible.
-        val anchorY = if (landscape) 132f else 182f
+        val anchorY = if (landscape) 120f else 128f
         val safeZoom = zoom.coerceIn(BandConstants.BAND_MAP_ZOOM_MIN, BandConstants.BAND_MAP_ZOOM_MAX)
 
         val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
@@ -123,15 +123,15 @@ object MapFrameRenderer {
             }
             if (started) {
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.argb(120, 22, 104, 243); strokeWidth = 14f
+                    style = Paint.Style.STROKE; color = Color.argb(125, 59, 130, 246); strokeWidth = 14f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.rgb(59, 130, 246); strokeWidth = 8f
+                    style = Paint.Style.STROKE; color = Color.rgb(96, 165, 250); strokeWidth = 8f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.argb(225, 191, 219, 254); strokeWidth = 3f
+                    style = Paint.Style.STROKE; color = Color.argb(245, 255, 255, 255); strokeWidth = 3f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 drawTurnArrows(canvas, screen, PointF(anchorX, anchorY))
@@ -139,14 +139,14 @@ object MapFrameRenderer {
         }
 
         val vigPaint = Paint()
-        for (y in 0 until 54) {
-            val a = (165 * (1f - y / 54f)).toInt()
-            vigPaint.color = Color.argb(a, 9, 9, 11)
+        for (y in 0 until 32) {
+            val a = (145 * (1f - y / 32f)).toInt()
+            vigPaint.color = Color.argb(a, 15, 20, 28)
             canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
         }
-        for (y in (drawH - 60) until drawH) {
-            val a = (180 * ((y - (drawH - 60)) / 60f)).toInt()
-            vigPaint.color = Color.argb(a, 9, 9, 11)
+        for (y in (drawH - 36) until drawH) {
+            val a = (165 * ((y - (drawH - 36)) / 36f)).toInt()
+            vigPaint.color = Color.argb(a, 15, 20, 28)
             canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
         }
 
