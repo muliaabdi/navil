@@ -11,7 +11,6 @@ import com.navil.android.BandConstants
 import com.navil.android.model.GeoCoord
 import com.navil.android.model.RouteData
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -30,7 +29,6 @@ data class RenderedFrame(
 /** Offscreen renderer for the dark map segment shown behind the turn arrow on Mi Band 9. */
 object MapFrameRenderer {
     private const val BAND_WIDTH = 192
-    private val lastQualityByConfig = ConcurrentHashMap<Pair<Boolean, Int>, Int>()
 
     /** Set by the application; false skips network tile downloads and renders from disk cache or plain canvas. */
     @Volatile
@@ -38,23 +36,23 @@ object MapFrameRenderer {
 
     /**
      * Renders a zoomed-in dark-mode segment map matching Concept C Tactile Bento Stack:
-     * - Portrait: 184x184 square (heading-up, rider anchor at x=92, y=128).
-     * - Landscape: 176x176 square (rotated 90deg CW for band hardware, rider anchor at x=88, y=120).
+     * - Unified exact 176x176 square (11x11 16px MCU blocks) for both Portrait and Landscape
+     *   (rotated 90deg CW in landscape), rider anchor at (88, 120).
      */
     fun renderDarkSegmentMap(
         center: GeoCoord,
         headingDegrees: Float,
         route: RouteData?,
         landscape: Boolean = false,
-        jpegQuality: Int = 62,
+        jpegQuality: Int = 78,
         zoom: Int = BandConstants.BAND_MAP_ZOOM_DEFAULT,
         onTileNeeded: (z: Int, x: Int, y: Int) -> Unit = { _, _, _ -> }
     ): RenderedFrame {
-        val drawW = if (landscape) 176 else 184
-        val drawH = if (landscape) 176 else 184
+        val drawW = 176
+        val drawH = 176
         val anchorX = drawW * 0.5f
         // Place the rider below the vertical midpoint so more upcoming road stays visible.
-        val anchorY = if (landscape) 120f else 128f
+        val anchorY = 120f
         val safeZoom = zoom.coerceIn(BandConstants.BAND_MAP_ZOOM_MIN, BandConstants.BAND_MAP_ZOOM_MAX)
 
         val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
@@ -95,8 +93,8 @@ object MapFrameRenderer {
             }
         }
         canvas.restore()
-        // Dim tile labels slightly so the white turn arrow and teal route line stay legible on AMOLED.
-        canvas.drawColor(Color.argb(45, 9, 12, 18))
+        // Keep wash minimal so road lines stay crisp on AMOLED.
+        canvas.drawColor(Color.argb(12, 9, 12, 18))
 
         val geom = route?.geometry?.takeIf { it.size >= 2 }
         if (geom != null) {
@@ -139,13 +137,13 @@ object MapFrameRenderer {
         }
 
         val vigPaint = Paint()
-        for (y in 0 until 32) {
-            val a = (145 * (1f - y / 32f)).toInt()
+        for (y in 0 until 18) {
+            val a = (75 * (1f - y / 18f)).toInt()
             vigPaint.color = Color.argb(a, 15, 20, 28)
             canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
         }
-        for (y in (drawH - 36) until drawH) {
-            val a = (165 * ((y - (drawH - 36)) / 36f)).toInt()
+        for (y in (drawH - 20) until drawH) {
+            val a = (85 * ((y - (drawH - 20)) / 20f)).toInt()
             vigPaint.color = Color.argb(a, 15, 20, 28)
             canvas.drawLine(0f, y.toFloat(), drawW.toFloat(), y.toFloat(), vigPaint)
         }
@@ -162,16 +160,14 @@ object MapFrameRenderer {
         }
 
         val out = ByteArrayOutputStream()
-        val configKey = landscape to safeZoom
-        val requestedQuality = jpegQuality.coerceIn(28, 80)
-        var quality = lastQualityByConfig[configKey]?.coerceAtMost(requestedQuality) ?: requestedQuality
+        val requestedQuality = jpegQuality.coerceIn(28, 88)
+        var quality = requestedQuality
         finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        while (out.size() > BandConstants.MAP_MAX_BYTES && quality > 5) {
-            quality -= 5
+        while (out.size() > BandConstants.MAP_MAX_BYTES && quality > 15) {
+            quality -= 6
             out.reset()
             finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
         }
-        lastQualityByConfig[configKey] = quality.coerceIn(5, requestedQuality)
         return RenderedFrame(bitmap = finalBmp, jpegBytes = out.toByteArray())
     }
 

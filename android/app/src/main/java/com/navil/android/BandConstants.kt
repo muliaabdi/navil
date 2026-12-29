@@ -23,8 +23,8 @@ object BandConstants {
     const val TURN_PASSED_MARGIN_METERS = 10.0
 
     const val MAP_REFRESH_METERS = 5f
-    // Cap at 2,800 B (~8 chunks) so Mi Band 9 FW 2.3.98 stays responsive with sharp 192x266 maps.
-    const val MAP_MAX_BYTES = 2_800
+    // Cap at 3,600 B (~10 chunks) for crisp 176x176 maps while keeping Mi Band 9 FW 2.3.98 responsive.
+    const val MAP_MAX_BYTES = 3_600
     const val MAP_REFRESH_HEADING_DEGREES = 10f
     const val MAP_MIN_INTERVAL_MS = 1_000L
     const val MAP_REFRESH_INTERVAL_MS = 5_000L

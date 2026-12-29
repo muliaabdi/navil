@@ -28,12 +28,15 @@
       </div>
       <div if="{{!arrowsOnly}}" class="p-bottom-card">
         <div class="p-bento-telemetry">
-          <div class="speed-row" onclick="toggleArrowsOnly">
+          <div class="p-bento-col" onclick="toggleArrowsOnly">
             <text class="speed" style="color:{{speedColor}};">{{speed}}</text>
-            <div class="unit-gap"></div>
             <text class="unit-muted">{{unit}}</text>
           </div>
-          <text class="status" style="color:{{statusColor}};">{{status}}</text>
+          <div class="p-bento-divider"></div>
+          <div class="p-bento-col">
+            <text class="speed" style="color:{{statusColor === '#f87171' ? '#f87171' : '#ffffff'}};">{{remVal}}</text>
+            <text class="unit-muted">{{remUnit}}</text>
+          </div>
         </div>
         <div if="{{showProgress}}" class="progress-track">
           <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:5px;background-color:{{$item.color}};"></div>
@@ -41,38 +44,38 @@
         <div if="{{!showProgress}}" class="p-prog-placeholder"></div>
       </div>
 
-      <div if="{{arrowsOnly}}" class="p-ao-rally-wrap">
-        <div class="p-ao-rally-top">
-          <stack class="p-ao-arrow-wrap">
-            <image class="p-ao-arrow" src="{{arrowSrc}}"></image>
-            <div if="{{roundaboutExit > 0}}" class="p-ao-exit-badge">
-              <text class="p-ao-exit-txt">{{roundaboutExit}}</text>
+      <stack if="{{arrowsOnly}}" class="p-ao-rally-wrap">
+        <image class="p-ao-arc" src="/common/rally_arc.png"></image>
+        <div class="p-ao-rally-col">
+          <div class="p-ao-rally-top">
+            <stack class="p-ao-arrow-wrap">
+              <image class="p-ao-arrow" src="{{arrowSrc}}"></image>
+              <div if="{{roundaboutExit > 0}}" class="p-ao-exit-badge">
+                <text class="p-ao-exit-txt">{{roundaboutExit}}</text>
+              </div>
+            </stack>
+          </div>
+          <div class="p-ao-rally-mid">
+            <text class="p-ao-dist">{{distance}}</text>
+            <text if="{{street}}" class="p-ao-street">{{street}}</text>
+          </div>
+          <div class="p-ao-rally-bottom">
+            <div class="p-ao-speed" onclick="toggleArrowsOnly">
+              <text class="p-ao-speed-txt" style="color:{{speedColor}};">{{speed}}</text>
+              <div class="unit-gap"></div>
+              <text class="p-ao-unit">{{unit}}</text>
             </div>
-          </stack>
-        </div>
-        <div if="{{showProgress}}" class="p-ao-progress-track">
-          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:6px;background-color:{{$item.color}};"></div>
-        </div>
-        <div if="{{!showProgress}}" class="p-ao-progress-track"></div>
-        <div class="p-ao-rally-mid">
-          <text class="p-ao-dist">{{distance}}</text>
-          <text if="{{street}}" class="p-ao-street">{{street}}</text>
-        </div>
-        <div class="p-ao-rally-bottom">
-          <div class="p-ao-speed" onclick="toggleArrowsOnly">
-            <text class="p-ao-speed-txt" style="color:{{speedColor}};">{{speed}}</text>
-            <div class="unit-gap"></div>
-            <text class="unit-muted">{{unit}}</text>
+            <div class="p-ao-next-slot">
+              <div if="{{showNextTurn && !showActions}}" class="p-ao-next-pill">
+                <image class="next-arrow" src="{{nextArrowSrc}}"></image>
+                <text if="{{nextDistance}}" class="next-dist">{{nextDistance}}</text>
+              </div>
+            </div>
           </div>
-          <div if="{{showNextTurn && !showActions}}" class="p-ao-next-pill">
-            <image class="next-arrow" src="{{nextArrowSrc}}"></image>
-            <text if="{{nextDistance}}" class="next-dist">{{nextDistance}}</text>
-          </div>
-          <text if="{{!showNextTurn || showActions}}" class="p-ao-status" style="color:{{statusColor}};">{{statusDisplay}}</text>
         </div>
-      </div>
+      </stack>
 
-      <div class="p-menu-pill" onclick="toggleActions">
+      <div class="p-menu-pill" style="background-color:{{arrowsOnly ? '#151518' : '#1253c7'}};" onclick="toggleActions">
         <text class="p-menu-text">{{showActions ? '×' : '•••'}}</text>
       </div>
       <div if="{{!arrowsOnly && showNextTurn && !showActions}}" class="p-next-pill">
@@ -113,7 +116,8 @@
         </div>
       </div>
 
-      <!-- Concept B Rally Cockpit Landscape Arrows-Only (pure #000000 open canvas) -->
+      <!-- Concept B Rally Cockpit Landscape Arrows-Only (pure #000000 open canvas + curved arc) -->
+      <image if="{{arrowsOnly}}" class="l-ao-arc" src="/common/rally_arc_land.png"></image>
       <div if="{{arrowsOnly}}" class="l-ao-rally-left" onclick="cycleZoom">
         <stack class="l-ao-arrow-wrap">
           <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
@@ -123,6 +127,7 @@
           <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
+      <div if="{{arrowsOnly}}" class="l-ao-rally-divider"></div>
       <div if="{{arrowsOnly}}" class="l-ao-rally-right" onclick="toggleArrowsOnly">
         <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
         <div class="l-ao-speed-digits">
@@ -130,8 +135,8 @@
         </div>
       </div>
 
-      <div if="{{showProgress}}" class="l-horiz-progress-rail">
-        <div for="{{landProgSegs}}" style="width:6px;height:{{$item.w}}px;background-color:{{$item.color}};"></div>
+      <div if="{{!arrowsOnly && showProgress}}" class="l-horiz-progress-rail">
+        <div for="{{landProgSegs}}" style="width:4px;height:{{$item.w}}px;background-color:{{$item.color}};"></div>
       </div>
     </stack>
 
@@ -183,8 +188,8 @@ function buildArrowMap(dir) {
 const ARROWS = buildArrowMap('arrows')
 const LAND_ARROWS = buildArrowMap('arrows_land')
 
-const PROGRESS_TRACK_PORTRAIT = 156
-const PROGRESS_TRACK_LAND = 298
+const PROGRESS_TRACK_PORTRAIT = 120
+const PROGRESS_TRACK_LAND = 94
 const RX_TIMEOUT_MS = 10000
 const MAX_MAP_B64_LEN = 16384
 const MAX_CHUNKS = 32
@@ -946,6 +951,18 @@ export default {
         return 'Off-route\nrecalculating'
       }
       return s
+    },
+    remVal() {
+      if (this._offRoute) return '!'
+      const s = String(this.status || '')
+      const m = s.match(/([0-9]+(?:\.[0-9]+)?)\s*(km|mi|m|ft)\b/i)
+      return m ? m[1] : '--'
+    },
+    remUnit() {
+      if (this._offRoute) return 'Off route'
+      const s = String(this.status || '')
+      const m = s.match(/([0-9]+(?:\.[0-9]+)?)\s*(km|mi|m|ft)\b/i)
+      return m ? m[2].toLowerCase() : (s.length > 0 && s.length <= 10 ? s : 'Live')
     }
   },
   wakePeek() {
@@ -1139,9 +1156,10 @@ export default {
   background-color: #0f141c;
 }
 .top-map-portrait {
-  width: 184px;
-  height: 184px;
-  border-radius: 22px;
+  margin-left: 4px;
+  margin-top: 4px;
+  width: 176px;
+  height: 176px;
 }
 .p-clock-pill {
   margin-left: 54px;
@@ -1254,26 +1272,38 @@ export default {
   margin-left: 4px;
   margin-top: 350px;
   width: 184px;
-  height: 136px;
+  height: 132px;
   border-radius: 22px;
   background-color: #16181d;
-  padding-left: 14px;
-  padding-right: 14px;
-  padding-top: 18px;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 16px;
   padding-bottom: 18px;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
 }
 .p-bento-telemetry {
   width: 156px;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+}
+.p-bento-col {
+  width: 74px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.p-bento-divider {
+  width: 1px;
+  height: 34px;
+  background-color: #27272a;
 }
 .p-prog-placeholder {
-  width: 156px;
+  width: 120px;
   height: 5px;
+  margin-top: 14px;
 }
 .street {
   color: #dbeafe;
@@ -1285,10 +1315,11 @@ export default {
   margin-top: 2px;
 }
 .progress-track {
-  width: 156px;
+  width: 120px;
   height: 5px;
   border-radius: 3px;
-  background-color: #27272a;
+  background-color: #1e293b;
+  margin-top: 14px;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
@@ -1329,7 +1360,7 @@ export default {
 }
 .speed {
   color: #ffffff;
-  font-size: 30px;
+  font-size: 28px;
   font-weight: bold;
 }
 .unit-gap {
@@ -1343,10 +1374,10 @@ export default {
   margin-top: 4px;
 }
 .unit-muted {
-  color: #9ca3af;
-  font-size: 13px;
+  color: #8e95a2;
+  font-size: 11px;
   font-weight: bold;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 .distance {
   color: #ffffff;
@@ -1360,8 +1391,8 @@ export default {
   font-size: 11px;
   font-weight: bold;
   text-align: right;
-  width: 68px;
-  lines: 2;
+  width: 86px;
+  lines: 1;
   text-overflow: ellipsis;
 }
 .sleep-curtain {
@@ -1446,7 +1477,6 @@ export default {
 .top-map-landscape {
   width: 176px;
   height: 176px;
-  border-radius: 18px;
 }
 .l-tile-speed {
   margin-left: 4px;
@@ -1460,12 +1490,12 @@ export default {
   justify-content: center;
 }
 .l-horiz-progress-rail {
-  margin-left: 6px;
-  margin-top: 96px;
-  width: 6px;
-  height: 298px;
-  border-radius: 3px;
-  background-color: #151518;
+  margin-left: 16px;
+  margin-top: 368px;
+  width: 4px;
+  height: 94px;
+  border-radius: 2px;
+  background-color: #1e293b;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
@@ -1550,30 +1580,43 @@ export default {
   width: 192px;
   height: 490px;
   background-color: #000000;
+}
+.p-ao-arc {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 490px;
+}
+.p-ao-rally-col {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 490px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   padding-left: 14px;
   padding-right: 14px;
   padding-top: 52px;
-  padding-bottom: 34px;
+  padding-bottom: 24px;
 }
 .p-ao-rally-top {
-  width: 164px;
+  width: 160px;
+  height: 128px;
   align-items: center;
   justify-content: center;
 }
 .p-ao-arrow-wrap {
-  width: 102px;
-  height: 102px;
+  width: 104px;
+  height: 104px;
 }
 .p-ao-arrow {
-  width: 102px;
-  height: 102px;
+  width: 104px;
+  height: 104px;
 }
 .p-ao-exit-badge {
-  margin-left: 72px;
-  margin-top: 72px;
+  margin-left: 74px;
+  margin-top: 74px;
   width: 28px;
   height: 28px;
   border-radius: 14px;
@@ -1587,24 +1630,15 @@ export default {
   font-weight: bold;
   text-align: center;
 }
-.p-ao-progress-track {
-  width: 164px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: #151518;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
 .p-ao-rally-mid {
-  width: 164px;
+  width: 160px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 .p-ao-dist {
   color: #ffffff;
-  font-size: 46px;
+  font-size: 50px;
   font-weight: bold;
   text-align: center;
 }
@@ -1612,23 +1646,29 @@ export default {
   color: #8e95a2;
   font-size: 12px;
   text-align: center;
-  width: 164px;
+  width: 160px;
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 6px;
 }
 .p-ao-rally-bottom {
-  width: 164px;
+  width: 160px;
+  height: 44px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
 }
-.p-ao-next-pill {
+.p-ao-next-slot {
   height: 28px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.p-ao-next-pill {
+  height: 26px;
   padding-left: 8px;
   padding-right: 10px;
-  border-radius: 14px;
-  background-color: #151518;
+  border-radius: 13px;
+  background-color: #1e2229;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -1640,25 +1680,33 @@ export default {
 }
 .p-ao-speed-txt {
   color: #ffffff;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: bold;
 }
-.p-ao-status {
-  color: #3b82f6;
+.p-ao-unit {
+  color: #9ca3af;
   font-size: 11px;
   font-weight: bold;
-  text-align: right;
-  width: 72px;
-  line-height: 15px;
-  lines: 2;
-  text-overflow: ellipsis;
+  margin-top: 6px;
+}
+.l-ao-arc {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 490px;
+}
+.l-ao-rally-divider {
+  margin-left: 24px;
+  margin-top: 245px;
+  width: 144px;
+  height: 1px;
+  background-color: #1e2229;
 }
 .l-ao-rally-left {
   margin-left: 0px;
   margin-top: 0px;
   width: 192px;
   height: 245px;
-  background-color: #000000;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -1669,7 +1717,6 @@ export default {
   margin-top: 245px;
   width: 192px;
   height: 245px;
-  background-color: #000000;
   flex-direction: row;
   align-items: center;
   justify-content: center;

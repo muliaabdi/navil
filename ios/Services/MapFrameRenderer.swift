@@ -7,21 +7,20 @@ import UIKit
 enum MapFrameRenderer {
     static let bandSize = CGSize(width: 192, height: 490)
     private static let snapshotTimeout: TimeInterval = 4
-    private static var cachedJpegQuality: [String: CGFloat] = [:]
 
-    /// Renders a zoomed-in dark-mode segment map matching Concept C Tactile Bento Stack (portrait 184x184 / landscape 176x176).
+    /// Renders a zoomed-in dark-mode segment map matching Concept C Tactile Bento Stack (unified 176x176 exact 16px MCU square).
     static func renderDarkSegmentMap(
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection,
         route: NavRoute?,
         landscape: Bool = false,
-        jpegQuality: CGFloat = 0.62,
+        jpegQuality: CGFloat = 0.78,
         zoom: Int = NavilConstants.bandMapZoomDefault
     ) async -> Data? {
-        let drawSize = landscape ? CGSize(width: 176, height: 176) : CGSize(width: 184, height: 184)
+        let drawSize = CGSize(width: 176, height: 176)
         // The rider sits below the middle so more of the road ahead shows: render a taller
         // snapshot centred on the rider, then keep only its top `drawSize` part.
-        let puck = CGPoint(x: drawSize.width / 2, y: landscape ? 120 : 128)
+        let puck = CGPoint(x: drawSize.width / 2, y: 120)
         let snapshotSize = CGSize(width: drawSize.width, height: puck.y * 2)
         let options = MKMapSnapshotter.Options()
         options.size = snapshotSize
@@ -74,10 +73,10 @@ enum MapFrameRenderer {
                 drawTurnArrows(cg, along: screen, rider: puck)
             }
             // Subtle dark vignettes for square tile contrast
-            let colors = [UIColor(red: 15/255, green: 20/255, blue: 28/255, alpha: 0.60).cgColor, UIColor.clear.cgColor] as CFArray
+            let colors = [UIColor(red: 15/255, green: 20/255, blue: 28/255, alpha: 0.34).cgColor, UIColor.clear.cgColor] as CFArray
             if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: 32), options: [])
-                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: drawSize.height), end: CGPoint(x: 0, y: drawSize.height - 36), options: [])
+                cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: 18), options: [])
+                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: drawSize.height), end: CGPoint(x: 0, y: drawSize.height - 20), options: [])
             }
             drawRider(cg, at: puck)
         }
@@ -94,14 +93,12 @@ enum MapFrameRenderer {
         } else {
             finalImg = baseImg
         }
-        let cacheKey = "\(landscape ? 1 : 0)_\(zoom)"
-        var quality = cachedJpegQuality[cacheKey] ?? jpegQuality
+        var quality = min(max(jpegQuality, 0.28), 0.88)
         var jpeg = finalImg.jpegData(compressionQuality: quality)
-        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.05 {
-            quality -= 0.07
+        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.15 {
+            quality -= 0.06
             jpeg = finalImg.jpegData(compressionQuality: quality)
         }
-        cachedJpegQuality[cacheKey] = quality
         return jpeg
     }
 
