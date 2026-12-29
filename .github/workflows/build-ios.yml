@@ -10,24 +10,6 @@ on:
         options:
           - macos-latest
           - macos-15-intel
-  pull_request:
-    paths:
-      - 'ios/**'
-      - 'iosShare/**'
-      - 'iosTests/**'
-      - 'project.yml'
-      - '.github/workflows/build-ios.yml'
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-    paths:
-      - 'ios/**'
-      - 'iosShare/**'
-      - 'iosTests/**'
-      - 'project.yml'
-      - '.github/workflows/build-ios.yml'
 
 permissions:
   contents: write
