@@ -343,6 +343,7 @@ class NavigationRepository(
         _state.update {
             it.copy(
                 activeRoute = route,
+                predictedLocation = startCoord,
                 isNavigating = true,
                 errorMessage = null,
                 currentStep = initialStep,
@@ -386,6 +387,7 @@ class NavigationRepository(
                         _state.update {
                             it.copy(
                                 location = interp,
+                                predictedLocation = interp,
                                 headingDegrees = if (preferences.northUpLocked) 0f else segBearing,
                                 speedKmh = if (step.maneuver == TurnManeuver.ARRIVE) 0 else SIMULATION_SPEED_KMH,
                                 isNavigating = true,
@@ -445,6 +447,7 @@ class NavigationRepository(
         _state.update {
             it.copy(
                 location = coord,
+                predictedLocation = coord,
                 speedKmh = speedKmh,
                 headingDegrees = if (preferences.northUpLocked) 0f else heading,
                 isNavigating = true,

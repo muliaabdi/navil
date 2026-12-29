@@ -38,7 +38,7 @@ object MapFrameRenderer {
 
     /**
      * Renders a zoomed-in dark-mode segment map behind the turn arrow:
-     * - Portrait: 192x345 (heading-up, rider anchor below center).
+     * - Portrait: 192x266 (matches band-app middle map slot, heading-up, rider anchor below center).
      * - Landscape: 192x208 (drawn horizontal 208x192, rotated 90deg CW for band hardware).
      */
     fun renderDarkSegmentMap(
@@ -46,15 +46,15 @@ object MapFrameRenderer {
         headingDegrees: Float,
         route: RouteData?,
         landscape: Boolean = false,
-        jpegQuality: Int = 46,
+        jpegQuality: Int = 52,
         zoom: Int = BandConstants.BAND_MAP_ZOOM_DEFAULT,
         onTileNeeded: (z: Int, x: Int, y: Int) -> Unit = { _, _, _ -> }
     ): RenderedFrame {
         val drawW = if (landscape) 208 else BAND_WIDTH
-        val drawH = if (landscape) BAND_WIDTH else 345
+        val drawH = if (landscape) BAND_WIDTH else 266
         val anchorX = drawW * 0.5f
         // Place the rider below the vertical midpoint so more upcoming road stays visible.
-        val anchorY = if (landscape) 132f else 236f
+        val anchorY = if (landscape) 132f else 182f
         val safeZoom = zoom.coerceIn(BandConstants.BAND_MAP_ZOOM_MIN, BandConstants.BAND_MAP_ZOOM_MAX)
 
         val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
@@ -123,15 +123,15 @@ object MapFrameRenderer {
             }
             if (started) {
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.argb(120, 15, 118, 110); strokeWidth = 14f
+                    style = Paint.Style.STROKE; color = Color.argb(120, 22, 104, 243); strokeWidth = 14f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.rgb(20, 184, 166); strokeWidth = 8f
+                    style = Paint.Style.STROKE; color = Color.rgb(59, 130, 246); strokeWidth = 8f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = Color.argb(225, 204, 251, 241); strokeWidth = 3f
+                    style = Paint.Style.STROKE; color = Color.argb(225, 191, 219, 254); strokeWidth = 3f
                     strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
                 })
                 drawTurnArrows(canvas, screen, PointF(anchorX, anchorY))
@@ -230,8 +230,8 @@ object MapFrameRenderer {
                 strokeJoin = Paint.Join.ROUND
                 strokeCap = Paint.Cap.ROUND
             }
-            // Dark outline first, then white on top, so the arrow reads against the teal route.
-            paint.color = Color.rgb(4, 47, 46)
+            // Dark outline first, then white on top, so the arrow reads against the blue route.
+            paint.color = Color.rgb(15, 23, 42)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 8f
             canvas.drawPath(line, paint)

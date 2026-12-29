@@ -6,8 +6,8 @@ enum NavilConstants {
     static let bandPackage = "com.bandnav.band"
     static let rpkResourceName = "navil"
     /// Keep in step with `versionName` / `versionCode` in band-app/src/manifest.json.
-    static let bundledRpkVersionName = "0.9.33"
-    static let bundledRpkVersionCode = 59
+    static let bundledRpkVersionName = "0.9.37"
+    static let bundledRpkVersionCode = 63
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
     static let httpUserAgent = "Navil-iOS/\(bundledRpkVersionName) (com.bandnav)"
@@ -27,8 +27,8 @@ enum NavilConstants {
     static let turnPassedMarginMeters = 10.0
 
     static let mapRefreshMeters = 5.0
-    // Every 360 bytes of JPEG add one 110 ms chunk to the upload.
-    static let mapMaxBytes = 2_000
+    // Cap at 2,800 B (~8 chunks) so Mi Band 9 FW 2.3.98 stays responsive with sharp 192x266 maps.
+    static let mapMaxBytes = 2_800
     static let mapRefreshHeadingDegrees = 10.0
     static let mapRefreshInterval: TimeInterval = 5.0
     static let mapMinInterval: TimeInterval = 1.0

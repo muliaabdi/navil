@@ -503,52 +503,70 @@ class BandHomeFragment : Fragment() {
         textPaint.typeface = boldTypeface
 
         if (isStandby) {
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawCircle(w / 2f, 140f, 40f, fill)
-            drawArrow(canvas, w / 2f, 140f, 22f, TurnManeuver.STRAIGHT)
+            val cx = w / 2f
+            val cy = 165f
+            val r = 22f
+            fill.color = Color.rgb(22, 104, 243)
+            canvas.drawCircle(cx, cy, 44f, fill)
+            // Crisp tilted ↗ paper-plane navigation arrow inside the royal-blue circle.
+            arrowHeadPath.reset()
+            arrowHeadPath.apply {
+                moveTo(cx + r * 0.90f, cy - r * 0.90f)
+                lineTo(cx - r * 0.95f, cy - r * 0.12f)
+                lineTo(cx - r * 0.10f, cy + r * 0.10f)
+                lineTo(cx + r * 0.12f, cy + r * 0.95f)
+                close()
+            }
+            canvas.drawPath(arrowHeadPath, arrowFillPaint)
             textPaint.color = Color.WHITE
-            textPaint.textSize = 52f
-            canvas.drawText(clockText, w / 2f, 250f, textPaint)
-            textPaint.textSize = 20f
-            canvas.drawText("Navil", w / 2f, 290f, textPaint)
+            textPaint.textSize = 24f
+            canvas.drawText("Navil", w / 2f, 254f, textPaint)
             textPaint.typeface = Typeface.DEFAULT
             textPaint.color = Color.rgb(161, 161, 170)
             textPaint.textSize = 14f
-            canvas.drawText("Ready to navigate", w / 2f, 314f, textPaint)
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(52f, 340f, 140f, 368f), 14f, 14f, fill)
-            textPaint.color = Color.rgb(94, 234, 212)
+            canvas.drawText("Ready to navigate", w / 2f, 282f, textPaint)
+            fill.color = if (connected) Color.rgb(16, 46, 28) else Color.rgb(21, 21, 24)
+            canvas.drawRoundRect(RectF(48f, 314f, 144f, 344f), 15f, 15f, fill)
+            textPaint.color = if (connected) Color.rgb(34, 197, 94) else Color.rgb(59, 130, 246)
+            textPaint.typeface = boldTypeface
             textPaint.textSize = 12f
-            canvas.drawText(if (connected) "Connected" else "Standby", w / 2f, 358f, textPaint)
+            canvas.drawText(if (connected) "Connected" else "Standby", w / 2f, 333f, textPaint)
         } else if (!isLandscape) {
+            // Map in the middle behind top turn header & bottom speed/ETA card.
             if (darkMap != null) {
-                canvas.drawBitmap(darkMap, 0f, 0f, null)
+                canvas.drawBitmap(darkMap, null, RectF(0f, 112f, w.toFloat(), 364f), null)
             }
-            fill.color = Color.argb(215, 9, 9, 11)
-            canvas.drawRoundRect(RectF(54f, 12f, 138f, 40f), 14f, 14f, fill)
-            textPaint.color = Color.rgb(228, 228, 231)
-            textPaint.textSize = 16f
-            canvas.drawText(clockText, w / 2f, 32f, textPaint)
 
-            drawArrow(canvas, w / 2f, 120f, 44f, maneuver)
-
-            fill.color = Color.argb(240, 15, 118, 110)
-            canvas.drawRoundRect(RectF(20f, 206f, 172f, 270f), 32f, 32f, fill)
+            // Top turn header (#0B0B0D)
+            fill.color = Color.rgb(11, 11, 13)
+            canvas.drawRect(0f, 0f, w.toFloat(), 112f, fill)
+            drawArrow(canvas, w / 2f, 44f, 24f, maneuver)
             textPaint.color = Color.WHITE
-            textPaint.textSize = 30f
-            canvas.drawText(speedText, w / 2f, 249f, textPaint)
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = 26f
+            canvas.drawText(distanceText, w / 2f, 96f, textPaint)
 
-            fill.color = Color.rgb(24, 24, 27)
-            canvas.drawRoundRect(RectF(0f, 320f, w.toFloat(), h.toFloat()), 32f, 32f, fill)
+            // Bottom rounded card (#151518): speed, status, royal-blue progress bar
+            fill.color = Color.rgb(21, 21, 24)
+            canvas.drawRoundRect(RectF(0f, 360f, w.toFloat(), h.toFloat()), 28f, 28f, fill)
 
             textPaint.color = Color.WHITE
-            textPaint.textSize = 42f
-            canvas.drawText(distanceText, w / 2f, 400f, textPaint)
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = 28f
+            canvas.drawText(speedText, w / 2f, 408f, textPaint)
 
-            textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.color = Color.rgb(59, 130, 246)
             textPaint.typeface = Typeface.DEFAULT
             textPaint.textSize = 12f
-            canvas.drawText(statusText, w / 2f, 452f, textPaint)
+            canvas.drawText(statusText, w / 2f, 434f, textPaint)
+
+            // Horizontal progress bar
+            fill.color = Color.rgb(39, 39, 42)
+            canvas.drawRoundRect(RectF(24f, 452f, w - 24f, 460f), 4f, 4f, fill)
+            val pct = if (nav.isNavigating && nav.turnProgress >= 0) nav.turnProgress.coerceIn(5, 100) else 35
+            fill.color = if (nav.isOffRoute) Color.rgb(220, 38, 38) else Color.rgb(59, 130, 246)
+            val barW = (w - 48f) * (pct / 100f)
+            canvas.drawRoundRect(RectF(24f, 452f, 24f + barW, 460f), 4f, 4f, fill)
         } else {
             if (darkMap != null) {
                 canvas.drawBitmap(darkMap, 0f, 0f, null)
@@ -560,21 +578,16 @@ class BandHomeFragment : Fragment() {
 
             drawArrow(canvas, 108f, 96f, 44f, maneuver)
 
-            fill.color = Color.rgb(24, 24, 27)
+            fill.color = Color.rgb(21, 21, 24)
             canvas.drawRoundRect(RectF(202f, 10f, 480f, 182f), 28f, 28f, fill)
 
             textPaint.color = Color.WHITE
             textPaint.textSize = 44f
-            canvas.drawText(distanceText, 341f, 78f, textPaint)
+            canvas.drawText(distanceText, 341f, 88f, textPaint)
 
-            textPaint.color = Color.rgb(94, 234, 212)
+            textPaint.color = Color.rgb(59, 130, 246)
             textPaint.textSize = 26f
-            canvas.drawText(speedText, 341f, 124f, textPaint)
-
-            textPaint.color = Color.rgb(161, 161, 170)
-            textPaint.typeface = Typeface.DEFAULT
-            textPaint.textSize = 18f
-            canvas.drawText(clockText, 341f, 158f, textPaint)
+            canvas.drawText(speedText, 341f, 136f, textPaint)
 
             canvas.restore()
         }

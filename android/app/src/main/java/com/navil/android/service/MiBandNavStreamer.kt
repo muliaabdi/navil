@@ -130,7 +130,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
             }
 
             sendJson(JSONObject().put("type", "jb").put("id", id).put("n", total))
-            Thread.sleep(15)
+            Thread.sleep(20)
 
             for (i in 0 until total) {
                 if (frameGeneration.get() != myGen) {
@@ -146,7 +146,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
                         .put("i", i)
                         .put("d", b64.substring(start, end))
                 )
-                Thread.sleep(15)
+                Thread.sleep(25)
             }
             if (frameGeneration.get() != myGen) {
                 return MiBandSppClient.AuthReport(true, "Frame #$id aborted")

@@ -507,9 +507,12 @@ struct BandHomeTabView: View {
             )
             : (bleManager.isAuthenticated ? "Connected" : "Standby")
         let statusLine = status.isEmpty ? "Live" : status
+        let previewBlue = Color(red: 0x3B / 255, green: 0x82 / 255, blue: 0xF6 / 255)
+        let previewGreen = Color(red: 0x22 / 255, green: 0xC5 / 255, blue: 0x5E / 255)
+        let previewGreenSoft = Color(red: 0x10 / 255, green: 0x2E / 255, blue: 0x1C / 255)
         let statusColor = (navEngine.isNavigating && navEngine.isOffRoute)
             ? Color(red: 0xF8 / 255, green: 0x71 / 255, blue: 0x71 / 255)
-            : bandMint
+            : previewBlue
 
         let isStandby = !navEngine.isNavigating && !(hudWithoutRoute && bleManager.isAuthenticated)
 
@@ -522,94 +525,87 @@ struct BandHomeTabView: View {
                 )
 
             if isStandby {
-                VStack(spacing: 8) {
-                    Image(systemName: "location.north.fill")
-                        .font(.system(size: 22, weight: .bold))
+                VStack(spacing: 10) {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 48, height: 48)
-                        .background(bandCard, in: Circle())
-                    Text(currentClock)
-                        .font(.system(size: 32, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .frame(width: 54, height: 54)
+                        .background(Color(red: 0x16 / 255, green: 0x68 / 255, blue: 0xF3 / 255), in: Circle())
                     Text("Navil")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(white: 0.9))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
                     Text("Ready to navigate")
                         .font(.system(size: 9))
                         .foregroundStyle(Color(white: 0.65))
                     Text(bleManager.isAuthenticated ? "Connected" : "Standby")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(bandMint)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(bleManager.isAuthenticated ? previewGreen : previewBlue)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(bandCard, in: Capsule())
+                        .background(bleManager.isAuthenticated ? previewGreenSoft : bandCard, in: Capsule())
                 }
             } else if !isLandscape {
-                ZStack(alignment: .top) {
-                    if let mapImg = bleManager.latestDarkMapImage {
-                        Image(uiImage: mapImg)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 116, height: 196)
-                            .clipped()
-                    }
-
-                    VStack(spacing: 0) {
-                        Text(currentClock)
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundStyle(Color(white: 0.9))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(bandBg.opacity(0.84), in: Capsule())
-                            .padding(.top, 12)
-
-                        Spacer()
-
+                VStack(spacing: 0) {
+                    // Top turn header (#0B0B0D)
+                    VStack(spacing: 4) {
                         Image(systemName: arrowIcon)
-                            .font(.system(size: 42, weight: .bold))
+                            .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(.white)
+                        Text(dist)
+                            .font(.system(size: 16, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 14)
+                    .padding(.bottom, 8)
+                    .background(Color(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0D / 255))
 
-                        Spacer()
+                    // Middle minimap
+                    ZStack {
+                        Color(white: 0.08)
+                        if let mapImg = bleManager.latestDarkMapImage {
+                            Image(uiImage: mapImg)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
 
-                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    // Bottom rounded card (#151518): speed, status, royal-blue progress bar
+                    VStack(spacing: 4) {
+                        HStack(alignment: .lastTextBaseline, spacing: 3) {
                             Text("\(speed)")
                                 .font(.system(size: 18, weight: .bold).monospacedDigit())
                                 .foregroundStyle(.white)
                             Text("km/h")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(red: 0xCC / 255, green: 0xFB / 255, blue: 0xF1 / 255))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Color(white: 0.7))
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(NavilPalette(isDark: false).primary.opacity(0.95), in: Capsule())
-                        .padding(.bottom, 10)
-
-                        VStack(spacing: 5) {
-                            if navEngine.isNavigating && navEngine.turnProgress >= 0 {
-                                GeometryReader { bar in
-                                    ZStack(alignment: .leading) {
-                                        Capsule()
-                                            .fill(Color(white: 0.16))
-                                        Capsule()
-                                            .fill(navEngine.isOffRoute ? palette.danger : NavilPalette(isDark: false).primary)
-                                            .frame(width: max(6, bar.size.width * CGFloat(navEngine.turnProgress) / 100.0))
-                                    }
-                                }
-                                .frame(height: 3)
-                                .padding(.horizontal, 12)
+                        Text(statusLine)
+                            .font(.system(size: 9).monospacedDigit())
+                            .foregroundStyle(statusColor)
+                            .lineLimit(1)
+                        GeometryReader { bar in
+                            let pct = (navEngine.isNavigating && navEngine.turnProgress >= 0)
+                                ? max(5, min(100, navEngine.turnProgress))
+                                : 35
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color(white: 0.18))
+                                Capsule()
+                                    .fill(navEngine.isOffRoute ? palette.danger : previewBlue)
+                                    .frame(width: max(6, bar.size.width * CGFloat(pct) / 100.0))
                             }
-                            Text(dist)
-                                .font(.system(size: 22, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                            Text(statusLine)
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundStyle(statusColor)
-                                .lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 96)
-                        .background(bandCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .frame(height: 4)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 2)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(bandCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .padding(5)
                 .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
@@ -636,10 +632,7 @@ struct BandHomeTabView: View {
                                 .foregroundStyle(.white)
                             Text("\(speed) km/h")
                                 .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                .foregroundStyle(bandMint)
-                            Text(currentClock)
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(Color(white: 0.65))
+                                .foregroundStyle(previewBlue)
                         }
                         .rotationEffect(.degrees(90))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

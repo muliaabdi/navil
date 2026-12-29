@@ -64,10 +64,14 @@ internal class MiBandRpkInstaller(
 
             stage = "verify"
             onLog("RPK: upload done. Waiting for band verification...")
-            Thread.sleep(2_500)
             // Drop the cached entry so only the band's fresh app list can confirm the install.
             onOldRemoved?.invoke()
-            val verify = probe(20, 0, "RpkVerify", onLog)
+            var verify = ""
+            for (attempt in 1..6) {
+                Thread.sleep(if (attempt == 1) 2_500L else 2_000L)
+                verify = probe(20, 0, "RpkVerify#$attempt", onLog)
+                if (getFingerprint() != null) break
+            }
             if (getFingerprint() == null) {
                 MiBandSppClient.AuthReport(false, "RPK failed: $packageId is not in the band app list after upload.")
             } else {

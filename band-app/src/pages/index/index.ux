@@ -2,21 +2,31 @@
   <stack class="root">
     <div if="{{isIdle}}" class="idle-wrap">
       <div class="idle-logo-wrap">
-        <image class="idle-logo" src="/common/icon.png"></image>
+        <image class="idle-logo" src="/common/navil_standby_v2.png"></image>
       </div>
-      <text class="idle-clock">{{clock}}</text>
       <text class="idle-title">Navil</text>
       <text class="idle-sub">Ready to navigate</text>
-      <div class="idle-pill">
-        <text class="idle-status">{{status}}</text>
+      <div class="idle-pill" style="background-color:{{status === 'Connected' ? '#102e1c' : '#1e2229'}};">
+        <text class="idle-status" style="color:{{status === 'Connected' ? '#22c55e' : '#3b82f6'}};">{{status}}</text>
       </div>
-      <text if="{{statusBadge}}" class="idle-badge" style="color:{{statusBadgeColor}};">{{statusBadge}}</text>
     </div>
 
     <!-- Vela FW 2.3.98 <stack>: position direct children with margin-left/top and hex colors only -->
     <stack if="{{showPortrait}}" class="portrait-wrap">
       <div if="{{!arrowsOnly}}" class="p-bg-wrap" onclick="cycleZoom">
         <image if="{{showMapImage}}" class="top-map-portrait" src="{{mapSrc}}"></image>
+      </div>
+      <div if="{{!arrowsOnly}}" class="p-top-header">
+        <div class="turn-row">
+          <stack class="arrow-wrap">
+            <image class="arrow-img" src="{{arrowSrc}}"></image>
+            <div if="{{roundaboutExit > 0}}" class="exit-badge">
+              <text class="exit-txt">{{roundaboutExit}}</text>
+            </div>
+          </stack>
+          <text class="distance">{{distance}}</text>
+        </div>
+        <text if="{{street}}" class="street">{{street}}</text>
       </div>
       <div if="{{arrowsOnly}}" class="p-ao-wrap">
         <div class="p-ao-hero">
@@ -46,14 +56,8 @@
           <text class="p-ao-status" style="color:{{statusColor}};">{{statusDisplay}}</text>
         </div>
       </div>
-      <div class="p-clock-pill" onclick="toggleNorthUp">
-        <text class="clock">{{clock}}</text>
-      </div>
       <div class="p-menu-pill" onclick="toggleActions">
         <text class="p-menu-text">{{showActions ? '×' : '•••'}}</text>
-      </div>
-      <div if="{{statusBadge}}" class="p-badge-pill">
-        <text class="p-badge-text" style="color:{{statusBadgeColor}};">{{statusBadge}}</text>
       </div>
       <div if="{{!arrowsOnly && showNextTurn && !showActions}}" class="p-next-pill">
         <image class="next-arrow" src="{{nextArrowSrc}}"></image>
@@ -71,25 +75,15 @@
         </div>
       </div>
       <div if="{{!arrowsOnly}}" class="p-bottom-card">
-        <div if="{{showProgress}}" class="progress-track">
-          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:4px;background-color:{{$item.color}};"></div>
-        </div>
-        <div class="turn-row">
-          <stack class="arrow-wrap">
-            <image class="arrow-img" src="{{arrowSrc}}"></image>
-            <div if="{{roundaboutExit > 0}}" class="exit-badge">
-              <text class="exit-txt">{{roundaboutExit}}</text>
-            </div>
-          </stack>
-          <text class="distance">{{distance}}</text>
-        </div>
-        <text if="{{street}}" class="street">{{street}}</text>
         <div class="speed-row" onclick="toggleArrowsOnly">
           <text class="speed" style="color:{{speedColor}};">{{speed}}</text>
           <div class="unit-gap"></div>
-          <text class="unit">{{unit}}</text>
+          <text class="unit-muted">{{unit}}</text>
         </div>
         <text class="status" style="color:{{statusColor}};">{{status}}</text>
+        <div if="{{showProgress}}" class="progress-track">
+          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:4px;background-color:{{$item.color}};"></div>
+        </div>
       </div>
     </stack>
 
@@ -111,10 +105,6 @@
         </div>
         <div class="l-col-divider"></div>
         <div class="l-col-right">
-          <div class="l-clock-zone" onclick="toggleNorthUp">
-            <image for="{{clockSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-          </div>
-          <div class="l-right-hairline"></div>
           <div class="l-speed-zone" onclick="toggleArrowsOnly">
             <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
             <div class="l-speed-digits">
@@ -135,10 +125,6 @@
         </div>
         <div class="l-ao-divider"></div>
         <div class="l-ao-right">
-          <div class="l-ao-clock-zone" onclick="toggleNorthUp">
-            <image for="{{clockSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-          </div>
-          <div class="l-ao-right-hairline"></div>
           <div class="l-ao-speed-zone" onclick="toggleArrowsOnly">
             <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
             <div class="l-ao-speed-digits">
@@ -232,10 +218,10 @@ function speedUnitSprite(unit, overspeed) {
 }
 
 const PROG_STEPS = [
-  { start: 0.0, end: 0.25, color: '#2dd4bf' },
-  { start: 0.25, end: 0.5, color: '#38bdf8' },
-  { start: 0.5, end: 0.75, color: '#fbbf24' },
-  { start: 0.75, end: 1.0, color: '#34d399' }
+  { start: 0.0, end: 0.25, color: '#1668f3' },
+  { start: 0.25, end: 0.5, color: '#3b82f6' },
+  { start: 0.5, end: 0.75, color: '#60a5fa' },
+  { start: 0.75, end: 1.0, color: '#3b82f6' }
 ]
 
 function buildProgressSegments(pct, totalWidth, mode) {
@@ -377,7 +363,7 @@ export default {
     statusBadge: '',
     statusBadgeColor: '#a1a1aa',
     status: 'Standby',
-    statusColor: '#5eead4',
+    statusColor: '#3b82f6',
     arrowsOnly: false,
     showMapImage: false,
     showProgress: false,
@@ -433,9 +419,7 @@ export default {
     this._pNextDistance = ''
     this._pShowNextTurn = false
     this._pStatus = 'Standby'
-    this._pStatusColor = '#5eead4'
-    this.updateClock()
-    this.clockTimer = setInterval(() => this.updateClock(), 15000)
+    this._pStatusColor = '#3b82f6'
     this.purgeMapFiles()
 
     const conn = interconnect.instance()
@@ -530,8 +514,8 @@ export default {
     if (this.nextDistance !== '') this.nextDistance = ''
     if (this._offRoute) {
       this._offRoute = false
-      this._pStatusColor = '#5eead4'
-      if (this.statusColor !== '#5eead4') this.statusColor = '#5eead4'
+      this._pStatusColor = '#3b82f6'
+      if (this.statusColor !== '#3b82f6') this.statusColor = '#3b82f6'
     }
     this._isOverspeed = false
     this._progPct = 0
@@ -676,7 +660,7 @@ export default {
       const nextOffRoute = (msg.offRoute === true)
       if (this._offRoute !== nextOffRoute) {
         this._offRoute = nextOffRoute
-        this._pStatusColor = nextOffRoute ? '#f87171' : '#5eead4'
+        this._pStatusColor = nextOffRoute ? '#f87171' : '#3b82f6'
         if (this.showPortrait && this.statusColor !== this._pStatusColor) {
           this.statusColor = this._pStatusColor
         }
@@ -947,27 +931,14 @@ export default {
     }
   },
   updateStatusBadge(msg) {
-    let changed = false
-    if (typeof msg.phoneBat === 'number' && isFinite(msg.phoneBat)) {
-      const nextBat = msg.phoneBat < 0 ? -1 : Math.min(100, Math.round(msg.phoneBat))
-      if (this._phoneBat !== nextBat) {
-        this._phoneBat = nextBat
-        changed = true
-      }
-    }
+    // Clock and battery displays are hidden by design; safely ignore phoneBat.
     if (typeof msg.gpsOk === 'boolean' && this._gpsOk !== msg.gpsOk) {
       this._gpsOk = msg.gpsOk
-      changed = true
+      const nextBadge = this._gpsOk === false ? 'No GPS' : ''
+      const nextColor = this._gpsOk === false ? '#fbbf24' : '#a1a1aa'
+      if (this.statusBadge !== nextBadge) this.statusBadge = nextBadge
+      if (this.statusBadgeColor !== nextColor) this.statusBadgeColor = nextColor
     }
-    if (!changed) return
-    const parts = []
-    if (this._phoneBat >= 0) parts.push(`${this._phoneBat}%`)
-    if (this._gpsOk === true) parts.push('GPS')
-    else if (this._gpsOk === false) parts.push('No GPS')
-    const nextBadge = parts.join(' · ')
-    const nextColor = this._gpsOk === false ? '#fbbf24' : '#a1a1aa'
-    if (this.statusBadge !== nextBadge) this.statusBadge = nextBadge
-    if (this.statusBadgeColor !== nextColor) this.statusBadgeColor = nextColor
   },
   computed: {
     statusDisplay() {
@@ -1080,7 +1051,7 @@ export default {
 .root {
   width: 192px;
   height: 490px;
-  background-color: #09090b;
+  background-color: #0b0b0d;
 }
 .idle-wrap {
   width: 192px;
@@ -1092,16 +1063,14 @@ export default {
   padding-right: 16px;
 }
 .idle-logo-wrap {
-  width: 84px;
-  height: 84px;
-  border-radius: 42px;
-  background-color: #18181b;
+  width: 88px;
+  height: 88px;
   align-items: center;
   justify-content: center;
 }
 .idle-logo {
-  width: 60px;
-  height: 60px;
+  width: 88px;
+  height: 88px;
 }
 .idle-clock {
   color: #ffffff;
@@ -1128,14 +1097,15 @@ export default {
   padding-left: 16px;
   padding-right: 16px;
   border-radius: 15px;
-  background-color: #18181b;
+  background-color: #1e2229;
   align-items: center;
   justify-content: center;
   margin-top: 28px;
 }
 .idle-status {
-  color: #5eead4;
+  color: #3b82f6;
   font-size: 12px;
+  font-weight: bold;
   text-align: center;
 }
 .idle-badge {
@@ -1148,12 +1118,29 @@ export default {
   height: 490px;
 }
 .p-bg-wrap {
+  margin-left: 0px;
+  margin-top: 118px;
   width: 192px;
-  height: 490px;
+  height: 266px;
+  background-color: #0b0b0d;
 }
 .top-map-portrait {
   width: 192px;
-  height: 345px;
+  height: 266px;
+}
+.p-top-header {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 118px;
+  background-color: #0b0b0d;
+  padding-top: 32px;
+  padding-bottom: 10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .p-clock-pill {
   margin-left: 54px;
@@ -1161,17 +1148,17 @@ export default {
   width: 84px;
   height: 28px;
   border-radius: 14px;
-  background-color: #09090bd8;
+  background-color: #0b0b0dd8;
   align-items: center;
   justify-content: center;
 }
 .p-menu-pill {
   margin-left: 150px;
-  margin-top: 16px;
+  margin-top: 12px;
   width: 32px;
-  height: 28px;
-  border-radius: 14px;
-  background-color: #18181b;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #151518;
   align-items: center;
   justify-content: center;
 }
@@ -1187,7 +1174,7 @@ export default {
   width: 104px;
   height: 20px;
   border-radius: 10px;
-  background-color: #18181b;
+  background-color: #151518;
   align-items: center;
   justify-content: center;
 }
@@ -1198,12 +1185,12 @@ export default {
 }
 .p-next-pill {
   margin-left: 12px;
-  margin-top: 286px;
+  margin-top: 348px;
   height: 26px;
   padding-left: 8px;
   padding-right: 10px;
   border-radius: 13px;
-  background-color: #18181b;
+  background-color: #151518;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -1220,11 +1207,11 @@ export default {
 }
 .p-action-bar {
   margin-left: 8px;
-  margin-top: 268px;
+  margin-top: 332px;
   width: 176px;
   height: 44px;
   border-radius: 22px;
-  background-color: #18181b;
+  background-color: #151518;
   border-width: 1px;
   border-color: #3f3f46;
   flex-direction: row;
@@ -1254,7 +1241,7 @@ export default {
   text-align: center;
 }
 .act-txt-dark {
-  color: #09090b;
+  color: #0b0b0d;
 }
 .clock {
   color: #e4e4e7;
@@ -1264,15 +1251,15 @@ export default {
 }
 .p-bottom-card {
   margin-left: 0px;
-  margin-top: 320px;
+  margin-top: 384px;
   width: 192px;
-  height: 170px;
-  border-radius: 32px;
-  background-color: #18181b;
-  padding-left: 8px;
-  padding-right: 8px;
+  height: 106px;
+  border-radius: 28px;
+  background-color: #151518;
+  padding-left: 12px;
+  padding-right: 12px;
   padding-top: 12px;
-  padding-bottom: 16px;
+  padding-bottom: 14px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
@@ -1281,9 +1268,10 @@ export default {
   color: #a1a1aa;
   font-size: 11px;
   text-align: center;
-  width: 164px;
+  width: 168px;
   lines: 1;
   text-overflow: ellipsis;
+  margin-top: 4px;
 }
 .progress-track {
   width: 140px;
@@ -1300,26 +1288,26 @@ export default {
   justify-content: center;
 }
 .arrow-wrap {
-  width: 52px;
-  height: 52px;
-  margin-right: 4px;
+  width: 44px;
+  height: 44px;
+  margin-right: 6px;
 }
 .arrow-img {
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
 }
 .exit-badge {
-  margin-left: 34px;
+  margin-left: 26px;
   margin-top: 0px;
   width: 18px;
   height: 18px;
   border-radius: 9px;
-  background-color: #14b8a6;
+  background-color: #1668f3;
   align-items: center;
   justify-content: center;
 }
 .exit-txt {
-  color: #09090b;
+  color: #ffffff;
   font-size: 11px;
   font-weight: bold;
   text-align: center;
@@ -1339,20 +1327,27 @@ export default {
   height: 1px;
 }
 .unit {
-  color: #ccfbf1;
-  font-size: 16px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: bold;
+  margin-top: 4px;
+}
+.unit-muted {
+  color: #a1a1aa;
+  font-size: 14px;
   font-weight: bold;
   margin-top: 4px;
 }
 .distance {
   color: #ffffff;
-  font-size: 34px;
+  font-size: 28px;
   font-weight: bold;
   text-align: center;
 }
 .status {
-  color: #5eead4;
-  font-size: 12px;
+  color: #3b82f6;
+  font-size: 11px;
+  font-weight: bold;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
@@ -1378,9 +1373,9 @@ export default {
   width: 176px;
   height: 112px;
   border-radius: 24px;
-  background-color: #18181b;
+  background-color: #151518;
   border-width: 2px;
-  border-color: #14b8a6;
+  border-color: #1668f3;
   padding-top: 14px;
   padding-bottom: 14px;
   padding-left: 12px;
@@ -1390,7 +1385,7 @@ export default {
   justify-content: center;
 }
 .call-app {
-  color: #5eead4;
+  color: #3b82f6;
   font-size: 11px;
   font-weight: bold;
   text-align: center;
@@ -1413,14 +1408,14 @@ export default {
 .landscape-wrap {
   width: 192px;
   height: 490px;
-  background-color: #09090b;
+  background-color: #0b0b0d;
 }
 .l-bg-wrap {
   margin-left: 0px;
   margin-top: 0px;
   width: 192px;
   height: 210px;
-  background-color: #09090b;
+  background-color: #0b0b0d;
 }
 .top-map-landscape {
   width: 192px;
@@ -1449,7 +1444,7 @@ export default {
   margin-top: 211px;
   width: 192px;
   height: 279px;
-  background-color: #09090b;
+  background-color: #0b0b0d;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
@@ -1549,25 +1544,29 @@ export default {
   justify-content: center;
 }
 .p-ao-arrow-wrap {
-  width: 96px;
-  height: 96px;
+  width: 104px;
+  height: 104px;
+  border-radius: 52px;
+  background-color: #151518;
 }
 .p-ao-arrow {
-  width: 96px;
-  height: 96px;
+  width: 68px;
+  height: 68px;
+  margin-left: 18px;
+  margin-top: 18px;
 }
 .p-ao-exit-badge {
-  margin-left: 68px;
-  margin-top: 68px;
+  margin-left: 72px;
+  margin-top: 72px;
   width: 28px;
   height: 28px;
   border-radius: 14px;
-  background-color: #14b8a6;
+  background-color: #1668f3;
   align-items: center;
   justify-content: center;
 }
 .p-ao-exit-txt {
-  color: #09090b;
+  color: #ffffff;
   font-size: 14px;
   font-weight: bold;
   text-align: center;
@@ -1593,7 +1592,7 @@ export default {
   padding-left: 8px;
   padding-right: 10px;
   border-radius: 13px;
-  background-color: #18181b;
+  background-color: #151518;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -1623,17 +1622,23 @@ export default {
   flex-direction: row;
   align-items: center;
   justify-content: center;
+  background-color: #1668f3;
+  border-radius: 22px;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 .p-ao-speed-txt {
   color: #ffffff;
-  font-size: 40px;
+  font-size: 36px;
   font-weight: bold;
 }
 .p-ao-status {
-  color: #5eead4;
+  color: #3b82f6;
   font-size: 12px;
   text-align: center;
-  margin-top: 4px;
+  margin-top: 6px;
   width: 108px;
   line-height: 18px;
   lines: 2;
@@ -1644,7 +1649,7 @@ export default {
   margin-top: 0px;
   width: 192px;
   height: 490px;
-  background-color: #09090b;
+  background-color: #0b0b0d;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;

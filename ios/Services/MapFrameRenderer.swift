@@ -9,19 +9,19 @@ enum MapFrameRenderer {
     private static let snapshotTimeout: TimeInterval = 4
     private static var cachedJpegQuality: [String: CGFloat] = [:]
 
-    /// Renders a zoomed-in dark-mode segment map behind the large turn arrow (portrait 192x345 / landscape 192x208).
+    /// Renders a zoomed-in dark-mode segment map for the band display (portrait 192x266 / landscape 192x208).
     static func renderDarkSegmentMap(
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection,
         route: NavRoute?,
         landscape: Bool = false,
-        jpegQuality: CGFloat = 0.36,
+        jpegQuality: CGFloat = 0.52,
         zoom: Int = NavilConstants.bandMapZoomDefault
     ) async -> Data? {
-        let drawSize = landscape ? CGSize(width: 208, height: 192) : CGSize(width: 192, height: 345)
+        let drawSize = landscape ? CGSize(width: 208, height: 192) : CGSize(width: 192, height: 266)
         // The rider sits below the middle so more of the road ahead shows: render a taller
         // snapshot centred on the rider, then keep only its top `drawSize` part.
-        let puck = CGPoint(x: drawSize.width / 2, y: landscape ? 132 : 236)
+        let puck = CGPoint(x: drawSize.width / 2, y: landscape ? 132 : 182)
         let snapshotSize = CGSize(width: drawSize.width, height: puck.y * 2)
         let options = MKMapSnapshotter.Options()
         options.size = snapshotSize
@@ -61,13 +61,13 @@ enum MapFrameRenderer {
                 }
                 path.lineJoinStyle = .round
                 path.lineCapStyle = .round
-                cg.setStrokeColor(UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 0.47).cgColor)
+                cg.setStrokeColor(UIColor(red: 22/255, green: 104/255, blue: 243/255, alpha: 0.47).cgColor)
                 cg.setLineWidth(14)
                 cg.addPath(path.cgPath); cg.strokePath()
-                cg.setStrokeColor(UIColor(red: 20/255, green: 184/255, blue: 166/255, alpha: 1.0).cgColor)
+                cg.setStrokeColor(UIColor(red: 59/255, green: 130/255, blue: 246/255, alpha: 1.0).cgColor)
                 cg.setLineWidth(8)
                 cg.addPath(path.cgPath); cg.strokePath()
-                cg.setStrokeColor(UIColor(red: 204/255, green: 251/255, blue: 241/255, alpha: 0.88).cgColor)
+                cg.setStrokeColor(UIColor(red: 191/255, green: 219/255, blue: 254/255, alpha: 0.88).cgColor)
                 cg.setLineWidth(3)
                 cg.addPath(path.cgPath); cg.strokePath()
                 let screen = (0..<poly.pointCount).map { snapshot.point(for: pts[$0].coordinate) }
@@ -206,8 +206,8 @@ enum MapFrameRenderer {
 
             cg.setLineJoin(.round)
             cg.setLineCap(.round)
-            // Dark outline first, then white on top, so the arrow reads against the teal route.
-            for (color, width, outline) in [(UIColor(red: 4/255, green: 47/255, blue: 46/255, alpha: 1), CGFloat(8), CGFloat(3)),
+            // Dark outline first, then white on top, so the arrow reads against the blue route.
+            for (color, width, outline) in [(UIColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1), CGFloat(8), CGFloat(3)),
                                             (UIColor.white, CGFloat(4), CGFloat(0))] {
                 cg.setStrokeColor(color.cgColor)
                 cg.setFillColor(color.cgColor)
@@ -229,7 +229,7 @@ enum MapFrameRenderer {
     private static func drawRider(_ cg: CGContext, at p: CGPoint) {
         cg.setFillColor(UIColor.white.cgColor)
         cg.fillEllipse(in: CGRect(x: p.x - 12, y: p.y - 12, width: 24, height: 24))
-        cg.setFillColor(UIColor(red: 15/255, green: 118/255, blue: 110/255, alpha: 1).cgColor)
+        cg.setFillColor(UIColor(red: 22/255, green: 104/255, blue: 243/255, alpha: 1).cgColor)
         cg.move(to: CGPoint(x: p.x, y: p.y - 8))
         cg.addLine(to: CGPoint(x: p.x + 7, y: p.y + 7))
         cg.addLine(to: CGPoint(x: p.x, y: p.y + 3))

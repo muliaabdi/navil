@@ -19,14 +19,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.transition.ChangeBounds
-import androidx.transition.Fade
-import androidx.transition.TransitionManager
-import androidx.transition.TransitionSet
 import com.navil.android.BandNavApplication
 import com.navil.android.R
 import com.navil.android.data.SavedPlacesModel
@@ -374,10 +369,8 @@ class NavigationFragment : Fragment() {
         binding.searchCard.visibility = if (activeNav) View.GONE else View.VISIBLE
         binding.secondaryToolsRow.visibility = if (activeNav) View.GONE else View.VISIBLE
         if (activeNav) {
-            if (isHistoryExpanded) {
-                isHistoryExpanded = false
-                binding.navBottomSheet.isExpanded = false
-                binding.sheetHistorySection.visibility = View.GONE
+            if (isHistoryExpanded || binding.navBottomSheet.expansionFraction > 0f) {
+                binding.navBottomSheet.setExpanded(false, animate = false)
             }
             binding.resultsList.visibility = View.GONE
             binding.hudCard.visibility = View.VISIBLE
@@ -843,7 +836,7 @@ class NavigationFragment : Fragment() {
         fun renderNow() {
             sheetBinding.bandPreviewMeta.text = "Loading map..."
             viewLifecycleOwner.lifecycleScope.launch {
-                val frame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 55) }
+                val frame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 52) }
                 lastFrame = frame
                 sheetBinding.bandPreviewImage.setImageBitmap(frame.bitmap)
                 sheetBinding.bandPreviewMeta.text = String.format(
@@ -875,7 +868,7 @@ class NavigationFragment : Fragment() {
                     ble.logExternal(conn.details)
                     return@launch
                 }
-                val mapFrame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 36) }
+                val mapFrame = withContext(Dispatchers.IO) { renderSegment(jpegQuality = 52) }
                 val report = spp.sendNavFrame(
                     jpegBytes = mapFrame.jpegBytes,
                     onLog = { msg -> ble.logExternal(msg) }
@@ -891,40 +884,50 @@ class NavigationFragment : Fragment() {
     private var isHistoryExpanded = false
 
     private fun setupSheetHandlePullUp() {
-        binding.navBottomSheet.onPullUp = { setHistoryExpanded(true) }
-        binding.navBottomSheet.onPullDown = { setHistoryExpanded(false) }
-        binding.navBottomSheet.canCollapse = {
+        val targetHeightPx = 264f * resources.displayMetrics.density
+        val sheet = binding.navBottomSheet
+        val section = binding.sheetHistorySection
+
+        sheet.targetExpandedHeightPx = targetHeightPx
+        sheet.canCollapse = {
             !binding.sheetHistoryScroll.canScrollVertically(-1)
         }
-        binding.sheetHandleArea.setOnClickListener { toggleHistoryExpanded() }
-        binding.sheetHistoryCollapse.setOnClickListener { setHistoryExpanded(false) }
+        sheet.onBeforeExpand = {
+            renderInlineTripHistory()
+            val lp = section.layoutParams
+            lp.height = (targetHeightPx * sheet.expansionFraction).toInt()
+            section.layoutParams = lp
+            section.alpha = sheet.expansionFraction.coerceIn(0f, 1f)
+            section.visibility = View.VISIBLE
+        }
+        sheet.onExpansionChanged = { fraction ->
+            val clamped = fraction.coerceIn(0f, 1f)
+            val lp = section.layoutParams
+            lp.height = (targetHeightPx * clamped).toInt()
+            section.layoutParams = lp
+            section.alpha = clamped
+            if (clamped > 0f && section.visibility != View.VISIBLE) {
+                section.visibility = View.VISIBLE
+            }
+        }
+        sheet.onSettled = { expanded ->
+            isHistoryExpanded = expanded
+            if (!expanded) {
+                section.visibility = View.GONE
+                val lp = section.layoutParams
+                lp.height = 0
+                section.layoutParams = lp
+                section.alpha = 0f
+            } else {
+                section.alpha = 1f
+            }
+        }
+        binding.sheetHandleArea.setOnClickListener { sheet.toggleExpanded() }
+        binding.sheetHistoryCollapse.setOnClickListener { sheet.setExpanded(false, animate = true) }
     }
 
     private fun toggleHistoryExpanded() {
-        setHistoryExpanded(!isHistoryExpanded)
-    }
-
-    private fun setHistoryExpanded(expanded: Boolean) {
-        if (isHistoryExpanded == expanded &&
-            binding.sheetHistorySection.visibility == (if (expanded) View.VISIBLE else View.GONE)
-        ) {
-            return
-        }
-        isHistoryExpanded = expanded
-        binding.navBottomSheet.isExpanded = expanded
-        if (expanded) {
-            renderInlineTripHistory()
-        }
-        val root = binding.navBottomSheet.parent as? ViewGroup
-        if (root != null) {
-            val transition = TransitionSet()
-                .addTransition(ChangeBounds())
-                .addTransition(Fade())
-                .setDuration(240L)
-                .setInterpolator(FastOutSlowInInterpolator())
-            TransitionManager.beginDelayedTransition(root, transition)
-        }
-        binding.sheetHistorySection.visibility = if (expanded) View.VISIBLE else View.GONE
+        binding.navBottomSheet.toggleExpanded()
     }
 
     private fun renderInlineTripHistory() {

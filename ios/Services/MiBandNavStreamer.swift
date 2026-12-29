@@ -324,7 +324,7 @@ final class MiBandNavStreamer {
         }
 
         sendJson(["type": "jb", "id": id, "n": total])
-        try? await Task.sleep(nanoseconds: link.hasPendingWrites ? 20_000_000 : 15_000_000)
+        try? await Task.sleep(nanoseconds: 20_000_000)
 
         let utf8 = b64.utf8
         var chunkStart = utf8.startIndex
@@ -339,7 +339,7 @@ final class MiBandNavStreamer {
                     try? await Task.sleep(nanoseconds: 15_000_000)
                 }
             } else {
-                try? await Task.sleep(nanoseconds: 15_000_000)
+                try? await Task.sleep(nanoseconds: 25_000_000)
             }
         }
         guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated else { return }

@@ -22,9 +22,10 @@ struct NavigationTabView: View {
     @State private var showFavoritesSheet: Bool = false
     @State private var showRecentsSheet: Bool = false
     @State private var showTripHistorySheet: Bool = false
-    @State private var isHistoryExpanded: Bool = false
+    @State private var historyProgress: CGFloat = 0
+    @State private var historyDragStart: CGFloat? = nil
     @State private var selectedTrip: TripRecord?
-    @State private var sheetDragOffset: CGFloat = 0
+    private static let historyExpandedHeight: CGFloat = 280
     @State private var lastSavedTripMessage: String?
     @State private var placeHintMessage: String?
 
@@ -616,9 +617,7 @@ struct NavigationTabView: View {
             .frame(height: 24)
             .contentShape(Rectangle())
             .onTapGesture {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                    isHistoryExpanded.toggle()
-                }
+                setHistoryExpanded(historyProgress < 0.5)
             }
             .accessibilityLabel("Trip history")
             .accessibilityHint("Tap or pull up to expand trip history")
@@ -669,9 +668,7 @@ struct NavigationTabView: View {
                     )
 
                     Button {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                            isHistoryExpanded.toggle()
-                        }
+                        setHistoryExpanded(historyProgress < 0.5)
                     } label: {
                         Text("History")
                             .lineLimit(1)
@@ -692,9 +689,12 @@ struct NavigationTabView: View {
                 }
             }
 
-            if isHistoryExpanded {
+            if !isActiveNav && historyProgress > 0.001 {
                 inlineTripHistorySection
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .frame(height: Self.historyExpandedHeight * historyProgress, alignment: .top)
+                    .opacity(Double(min(1, max(0, historyProgress * 1.15))))
+                    .clipped()
+                    .allowsHitTesting(historyProgress > 0.5)
             }
         }
         .padding(.horizontal, 16)
@@ -711,33 +711,37 @@ struct NavigationTabView: View {
             )
         )
         .shadow(color: Color.black.opacity(palette.isDark ? 0.40 : 0.10), radius: 14, x: 0, y: -4)
-        .offset(y: sheetDragOffset)
         .simultaneousGesture(
-            DragGesture(minimumDistance: 16)
+            DragGesture(minimumDistance: 12)
                 .onChanged { value in
+                    guard !isActiveNav else { return }
                     let dy = value.translation.height
                     let dx = value.translation.width
                     guard abs(dy) > abs(dx) else { return }
-                    if !isHistoryExpanded && dy < 0 {
-                        sheetDragOffset = max(-28, dy * 0.4)
-                    } else if isHistoryExpanded && dy > 0 {
-                        sheetDragOffset = min(28, dy * 0.4)
+                    let start = historyDragStart ?? historyProgress
+                    if historyDragStart == nil {
+                        historyDragStart = start
                     }
+                    let next = min(1, max(0, start + (-dy / Self.historyExpandedHeight)))
+                    historyProgress = next
                 }
                 .onEnded { value in
-                    let dy = value.translation.height
-                    let dx = value.translation.width
-                    let isVertical = abs(dy) > abs(dx)
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        sheetDragOffset = 0
-                        if isVertical && dy < -32 {
-                            isHistoryExpanded = true
-                        } else if isVertical && dy > 32 {
-                            isHistoryExpanded = false
-                        }
+                    guard !isActiveNav else {
+                        historyDragStart = nil
+                        return
                     }
+                    let start = historyDragStart ?? historyProgress
+                    historyDragStart = nil
+                    let predicted = start + (-value.predictedEndTranslation.height / Self.historyExpandedHeight)
+                    setHistoryExpanded(predicted >= 0.45)
                 }
         )
+    }
+
+    private func setHistoryExpanded(_ expanded: Bool) {
+        withAnimation(.interactiveSpring(response: 0.32, dampingFraction: 0.88)) {
+            historyProgress = expanded ? 1 : 0
+        }
     }
 
     private var inlineTripHistorySection: some View {
@@ -751,9 +755,7 @@ struct NavigationTabView: View {
                     .foregroundStyle(palette.ink)
                 Spacer()
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        isHistoryExpanded = false
-                    }
+                    setHistoryExpanded(false)
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
