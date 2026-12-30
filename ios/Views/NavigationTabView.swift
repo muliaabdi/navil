@@ -336,8 +336,7 @@ struct NavigationTabView: View {
             }
         }
         .mapControls {
-            MapUserLocationButton()
-            MapCompass()
+            // Disabled here so MapKit's top-right buttons never overlap the floating search button.
         }
         // Arrowheads are screen views, so they counter the map's rotation.
         .onMapCameraChange(frequency: .continuous) { context in
@@ -843,6 +842,7 @@ struct NavigationTabView: View {
                     }
                 }
                 .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
+                .frame(maxWidth: .infinity)
 
                 if navEngine.isNavigating {
                     Button("Stop") {
@@ -1065,7 +1065,7 @@ struct NavigationTabView: View {
     }
 
     private var routeOptionsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Button {
                     if !bleManager.isAuthenticated {
@@ -1087,6 +1087,8 @@ struct NavigationTabView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(bleManager.isAuthenticated ? "Band connected" : "Connect band")
+
+                Spacer(minLength: 8)
 
                 Button {
                     navEngine.setNorthUpLocked(!navEngine.northUpLocked)
@@ -1149,6 +1151,21 @@ struct NavigationTabView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 2)
+
+            if navEngine.isSearching {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(palette.primary)
+                    Text("Loading location...")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(palette.surface, in: Capsule())
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
+            }
         }
     }
 
