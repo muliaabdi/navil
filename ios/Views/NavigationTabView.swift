@@ -948,17 +948,17 @@ struct NavigationTabView: View {
         .padding(.horizontal, 16)
         .padding(.top, isActiveNav ? 12 : 2)
         .padding(.bottom, NavilLayout.tabBarClearance)
-        .background(
-            palette.surface
-                .ignoresSafeArea(edges: .bottom),
-            in: UnevenRoundedRectangle(
+        .background {
+            UnevenRoundedRectangle(
                 topLeadingRadius: NavilRadius.sheet,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
                 topTrailingRadius: NavilRadius.sheet,
                 style: .continuous
             )
-        )
+            .fill(palette.surface)
+            .ignoresSafeArea(edges: .bottom)
+        }
         .shadow(color: Color.black.opacity(palette.isDark ? 0.40 : 0.10), radius: 14, x: 0, y: -4)
         .simultaneousGesture(
             DragGesture(minimumDistance: 12)
