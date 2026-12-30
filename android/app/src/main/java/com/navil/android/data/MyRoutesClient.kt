@@ -248,15 +248,15 @@ class MyRoutesClient(
             val dest = geom.last()
             if (geom.size < 3) {
                 return listOf(
-                    WeatherCheckpoint("origin", "origin", "Awal", origin.latitude, origin.longitude, 0),
-                    WeatherCheckpoint("dest", "destination", "Tujuan", dest.latitude, dest.longitude, totalMinutes)
+                    WeatherCheckpoint("origin", "origin", "Start", origin.latitude, origin.longitude, 0),
+                    WeatherCheckpoint("dest", "destination", "Destination", dest.latitude, dest.longitude, totalMinutes)
                 )
             }
             val mid = geom[geom.size / 2]
             return listOf(
-                WeatherCheckpoint("origin", "origin", "Awal", origin.latitude, origin.longitude, 0),
-                WeatherCheckpoint("mid", "midpoint", "Tengah", mid.latitude, mid.longitude, totalMinutes / 2),
-                WeatherCheckpoint("dest", "destination", "Tujuan", dest.latitude, dest.longitude, totalMinutes)
+                WeatherCheckpoint("origin", "origin", "Start", origin.latitude, origin.longitude, 0),
+                WeatherCheckpoint("mid", "midpoint", "Midpoint", mid.latitude, mid.longitude, totalMinutes / 2),
+                WeatherCheckpoint("dest", "destination", "Destination", dest.latitude, dest.longitude, totalMinutes)
             )
         }
 
@@ -316,6 +316,27 @@ class MyRoutesClient(
                 cam to nearestIdx
             }.sortedBy { it.second }.map { it.first }
         }
+
+        // The server writes its text in Indonesian, so the UI derives English from the structured fields.
+        fun weatherHeadline(data: RouteWeatherResponse): String {
+            val condition = when (data.overallSeverity.lowercase(Locale.US)) {
+                "severe" -> "Severe weather along the route"
+                "rain" -> "Rain expected along the route"
+                else -> "Weather along the route"
+            }
+            return data.maxRainProbability?.let { "$condition · up to $it% chance of rain" } ?: condition
+        }
+
+        fun floodStatusLabel(status: String): String = when (status.lowercase(Locale.US)) {
+            "bahaya" -> "DANGER"
+            "siaga" -> "ALERT"
+            "waspada" -> "WARNING"
+            else -> "NORMAL"
+        }
+
+        fun cameraAngleLabel(label: String): String = label
+            .replace(Regex("^Kamera\\b"), "Camera")
+            .replace(Regex("^Arah\\b"), "Toward")
 
         fun parseWeatherResponse(body: String): RouteWeatherResponse? {
             val root = JSONObject(body)
@@ -390,7 +411,7 @@ class MyRoutesClient(
                     add(
                         FloodStation(
                             id = obj.optString("id").ifBlank { "st-$i" },
-                            name = obj.optString("name").ifBlank { "Pos TMA" },
+                            name = obj.optString("name").ifBlank { "Water level station" },
                             river = obj.optString("river")?.takeIf { it.isNotBlank() && it != "null" },
                             area = obj.optString("area"),
                             lat = lat,
@@ -473,8 +494,7 @@ class MyRoutesClient(
                     )
                     val distanceMeters = stepObj.optJSONObject("distance")?.optDoubleSafe("meters") ?: 0.0
                     val street = stepObj.optString("roadName").takeIf { it.isNotBlank() }
-                        ?: stepObj.optString("instruction").takeIf { it.isNotBlank() }
-                        ?: destinationName
+                        ?: maneuver.label
 
                     add(
                         NavStep(

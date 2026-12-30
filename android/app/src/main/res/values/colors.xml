@@ -18,6 +18,8 @@
     <color name="navil_success_soft">#DCFCE7</color>
     <color name="navil_warning">#F97316</color>
     <color name="navil_warning_soft">#FFF7ED</color>
+    <color name="navil_navbar_fill">#F4F4F5</color>
+    <color name="navil_navbar_ring">#FFFFFF</color>
     <!-- Legacy aliases kept for backwards compatibility -->
     <color name="navil_teal">@color/navil_primary</color>
     <color name="navil_on_teal">@color/navil_on_primary</color>

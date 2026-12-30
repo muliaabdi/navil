@@ -542,6 +542,32 @@ actor MyRoutesClient {
 
     // MARK: - Static Helpers & Decoders
 
+    // The server writes its text in Indonesian, so the UI translates the known values.
+    static func floodStatusLabel(_ status: String) -> String {
+        switch status.lowercased() {
+        case "bahaya": return "DANGER"
+        case "siaga": return "ALERT"
+        case "waspada": return "WARNING"
+        default: return "NORMAL"
+        }
+    }
+
+    static func thresholdLabel(_ label: String) -> String {
+        switch label.lowercased() {
+        case "peringatan", "waspada": return "Warning"
+        case "siaga": return "Alert"
+        case "kritis": return "Critical"
+        case "bahaya": return "Danger"
+        default: return label.capitalized
+        }
+    }
+
+    static func cameraAngleLabel(_ label: String) -> String {
+        label
+            .replacingOccurrences(of: #"^Kamera\b"#, with: "Camera", options: .regularExpression)
+            .replacingOccurrences(of: #"^Arah\b"#, with: "Toward", options: .regularExpression)
+    }
+
     static func travelModeString(for mode: TravelMode) -> String? {
         switch mode {
         case .motor: return "motorcycle"
@@ -622,15 +648,14 @@ actor MyRoutesClient {
         let navSteps = steps.compactMap { step -> NavRouteStep? in
             guard let maneuver = step.maneuver, let loc = step.location else { return nil }
             let exitCount = step.exit ?? maneuver.exit ?? 0
-            let street = step.roadName.flatMap { $0.isEmpty ? nil : $0 }
-                ?? step.instruction.flatMap { $0.isEmpty ? nil : $0 }
-                ?? destinationName
+            let turn = TurnManeuver.fromMyRoutes(
+                type: maneuver.type,
+                modifier: maneuver.modifier,
+                exit: exitCount
+            )
+            let street = step.roadName.flatMap { $0.isEmpty ? nil : $0 } ?? turn.label
             return NavRouteStep(
-                maneuver: TurnManeuver.fromMyRoutes(
-                    type: maneuver.type,
-                    modifier: maneuver.modifier,
-                    exit: exitCount
-                ),
+                maneuver: turn,
                 distance: step.distance?.meters ?? 0,
                 streetName: street,
                 endCoordinate: loc.coordinate,
@@ -656,8 +681,8 @@ actor MyRoutesClient {
 
     static func buildRouteCheckpoints(
         from route: NavRoute,
-        originName: String = "Titik Awal",
-        destinationName: String = "Tujuan"
+        originName: String = "Start",
+        destinationName: String = "Destination"
     ) -> [MyRoutesWeatherCheckpointRequest] {
         let count = route.polyline.pointCount
         guard count >= 2 else { return [] }
@@ -679,7 +704,7 @@ actor MyRoutesClient {
             MyRoutesWeatherCheckpointRequest(
                 id: "midpoint",
                 role: "midpoint",
-                label: "Tengah Rute",
+                label: "Midpoint",
                 lat: mid.latitude,
                 lng: mid.longitude,
                 etaMinutes: max(1, totalMinutes / 2)
@@ -687,7 +712,7 @@ actor MyRoutesClient {
             MyRoutesWeatherCheckpointRequest(
                 id: "dest",
                 role: "destination",
-                label: destinationName.isEmpty ? "Tujuan" : destinationName,
+                label: destinationName.isEmpty ? "Destination" : destinationName,
                 lat: dest.latitude,
                 lng: dest.longitude,
                 etaMinutes: totalMinutes

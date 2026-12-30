@@ -32,7 +32,7 @@ struct ContentView: View {
             }
             .toolbar(.hidden, for: .tabBar)
 
-            CradledTabBar(selection: $selectedTab, palette: palette)
+            PillTabBar(selection: $selectedTab, palette: palette)
                 .padding(.bottom, 2)
         }
         .background(palette.pageBg.ignoresSafeArea())

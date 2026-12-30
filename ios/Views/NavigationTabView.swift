@@ -1298,7 +1298,7 @@ struct NavigationTabView: View {
         }
 
         layerChip(
-            title: nearbyAlertFloodCount > 0 ? "Banjir (\(nearbyAlertFloodCount))" : "Banjir",
+            title: nearbyAlertFloodCount > 0 ? "Flood (\(nearbyAlertFloodCount))" : "Flood",
             systemImage: "drop.fill",
             isActive: showFloodLayer,
             activeBg: nearbyAlertFloodCount > 0 ? palette.danger : palette.primary,
@@ -1312,11 +1312,11 @@ struct NavigationTabView: View {
             }
         }
         .contextMenu {
-            Button(showFloodLayer ? "Sembunyikan Banjir" : "Tampilkan Banjir") {
+            Button(showFloodLayer ? "Hide Flood" : "Show Flood") {
                 showFloodLayer.toggle()
             }
             if !floodStations.isEmpty {
-                Button("Lihat Detail Banjir & TMA") {
+                Button("View Flood & Water Levels") {
                     selectedFloodStation = nil
                     showFloodSheet = true
                 }
@@ -1349,9 +1349,9 @@ struct NavigationTabView: View {
 
     private var weatherChipTitle: String {
         if showWeatherLayer, let temp = routeWeather?.checkpoints.last?.displayTemperature {
-            return "Cuaca \(Int(temp.rounded()))°"
+            return "Weather \(Int(temp.rounded()))°"
         }
-        return "Cuaca"
+        return "Weather"
     }
 
     private func layerChip(
@@ -1521,15 +1521,15 @@ private struct FloodDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if !nearbyStations.isEmpty {
-                        NavilSectionHeader(title: "Di Sekitar Rute (< 1 km)", palette: palette)
+                        NavilSectionHeader(title: "Near Route (< 1 km)", palette: palette)
                         ForEach(nearbyStations) { item in
                             stationCard(item.station, distanceMeters: item.distanceMeters)
                         }
                     }
 
-                    NavilSectionHeader(title: "Pantauan Bandung Raya", palette: palette)
+                    NavilSectionHeader(title: "Greater Bandung Stations", palette: palette)
                     if otherStations.isEmpty && nearbyStations.isEmpty {
-                        Text("Belum ada data tinggi muka air.")
+                        Text("No water level data yet.")
                             .font(.subheadline)
                             .foregroundStyle(palette.muted)
                             .padding(.vertical, 24)
@@ -1543,11 +1543,11 @@ private struct FloodDetailSheet: View {
                 .padding(16)
             }
             .background(palette.pageBg)
-            .navigationTitle("Info Banjir & TMA")
+            .navigationTitle("Flood & Water Levels")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Tutup") { dismiss() }
+                    Button("Close") { dismiss() }
                         .foregroundStyle(palette.teal)
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -1570,7 +1570,7 @@ private struct FloodDetailSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.ink)
                 Spacer()
-                Text(station.status.uppercased())
+                Text(MyRoutesClient.floodStatusLabel(station.status))
                     .font(.caption2.bold())
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -1588,14 +1588,14 @@ private struct FloodDetailSheet: View {
                         .foregroundStyle(delta > 0 ? palette.dangerText : palette.teal)
                 }
                 if let distanceMeters {
-                    Text("\(Int(distanceMeters.rounded())) m dari rute")
+                    Text("\(Int(distanceMeters.rounded())) m from route")
                         .font(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(palette.muted)
                 }
             }
 
             if let river = station.river, !river.isEmpty {
-                Text("Sungai \(river) · \(station.area ?? "-")")
+                Text("River \(river) · \(station.area ?? "-")")
                     .font(.caption)
                     .foregroundStyle(palette.muted)
             }
@@ -1603,7 +1603,7 @@ private struct FloodDetailSheet: View {
             if let thresholds = station.thresholds, !thresholds.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(thresholds.enumerated()), id: \.offset) { _, threshold in
-                        Text("\(threshold.label.capitalized): \(Int(threshold.cm.rounded()))")
+                        Text("\(MyRoutesClient.thresholdLabel(threshold.label)): \(Int(threshold.cm.rounded()))")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(palette.muted)
                     }
@@ -1673,14 +1673,14 @@ private struct CctvPreviewSheet: View {
                                 VideoPlayer(player: player)
                                     .clipShape(RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous))
                             } else {
-                                ProgressView("Memuat stream...")
+                                ProgressView("Loading stream...")
                                     .tint(palette.teal)
                             }
                         } else {
                             AsyncImage(url: proxyUrl) { phase in
                                 switch phase {
                                 case .empty:
-                                    ProgressView("Memuat gambar...")
+                                    ProgressView("Loading image...")
                                         .tint(palette.teal)
                                 case .success(let image):
                                     image
@@ -1728,12 +1728,12 @@ private struct CctvPreviewSheet: View {
                             .foregroundStyle(palette.muted)
                     }
                     if let angle = camera.angleLabel, !angle.isEmpty {
-                        Text(angle)
+                        Text(MyRoutesClient.cameraAngleLabel(angle))
                             .font(.caption)
                             .foregroundStyle(palette.muted)
                     }
                     if let owner = camera.owner, !owner.isEmpty {
-                        Text("Sumber: \(owner)")
+                        Text("Source: \(owner)")
                             .font(.caption2)
                             .foregroundStyle(palette.muted)
                     }
@@ -1760,7 +1760,7 @@ private struct CctvPreviewSheet: View {
 
                     Spacer()
 
-                    Button("Coba lagi") {
+                    Button("Retry") {
                         reloadToken += 1
                         setupPlayerIfNeeded()
                     }
@@ -1789,7 +1789,7 @@ private struct CctvPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Tutup") { dismiss() }
+                    Button("Close") { dismiss() }
                         .foregroundStyle(palette.teal)
                 }
             }
@@ -1812,7 +1812,7 @@ private struct CctvPreviewSheet: View {
             Image(systemName: "video.slash")
                 .font(.title2)
                 .foregroundStyle(palette.muted)
-            Text("Stream tidak tersedia")
+            Text("Stream unavailable")
                 .font(.caption)
                 .foregroundStyle(palette.muted)
         }

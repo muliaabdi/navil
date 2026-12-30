@@ -82,7 +82,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tinggi Air"
+                android:text="Water level"
                 android:textColor="@color/navil_muted"
                 android:textSize="11sp" />
 
@@ -110,7 +110,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Perubahan"
+                android:text="Change"
                 android:textColor="@color/navil_muted"
                 android:textSize="11sp" />
 
@@ -137,7 +137,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Batas Siaga"
+                android:text="Alert level"
                 android:textColor="@color/navil_muted"
                 android:textSize="11sp" />
 

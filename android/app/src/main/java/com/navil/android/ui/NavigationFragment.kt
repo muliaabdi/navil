@@ -863,8 +863,8 @@ class NavigationFragment : Fragment() {
 
         val destWeather = weatherData?.checkpoints?.lastOrNull()
         val weatherLabel = if (prefs.showWeatherLayer && destWeather?.temperature != null) {
-            "Cuaca ${destWeather.temperature.toInt()}°"
-        } else "Cuaca"
+            "Weather ${destWeather.temperature.toInt()}°"
+        } else "Weather"
         b.layerWeatherChip.text = weatherLabel
         styleLayerChip(b.layerWeatherChip, prefs.showWeatherLayer, ctx)
 
@@ -872,7 +872,7 @@ class NavigationFragment : Fragment() {
             MyRoutesClient.filterFloodStationsNearRoute(floodStations, route.geometry)
                 .count { it.first.isAlert }
         } else 0
-        b.layerFloodChip.text = if (nearAlerts > 0) "Banjir ($nearAlerts)" else "Banjir"
+        b.layerFloodChip.text = if (nearAlerts > 0) "Flood ($nearAlerts)" else "Flood"
         if (nearAlerts > 0 && prefs.showFloodLayer) {
             b.layerFloodChip.setBackgroundResource(R.drawable.bg_button_danger)
             b.layerFloodChip.setTextColor(ContextCompat.getColor(ctx, R.color.navil_on_danger))
@@ -968,7 +968,7 @@ class NavigationFragment : Fragment() {
             return
         }
         b.weatherStripCard.visibility = View.VISIBLE
-        b.weatherStripHeadline.text = data.headline.ifBlank { "Cuaca sepanjang rute" }
+        b.weatherStripHeadline.text = MyRoutesClient.weatherHeadline(data)
         val headlineColor = when (data.overallSeverity.lowercase(Locale.US)) {
             "severe" -> R.color.navil_danger_text
             "rain" -> R.color.navil_warning_text
@@ -996,7 +996,7 @@ class NavigationFragment : Fragment() {
             val statusLower = station.status.lowercase(Locale.US)
             val marker = Marker(binding.mapView).apply {
                 position = GeoPoint(station.lat, station.lng)
-                title = "${station.name} (${station.status.uppercase(Locale.US)})"
+                title = "${station.name} (${MyRoutesClient.floodStatusLabel(station.status)})"
                 snippet = "${station.cm.toInt()} cm"
                 icon = getFloodMarkerIcon(statusLower)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -1194,7 +1194,7 @@ class NavigationFragment : Fragment() {
             setPadding(pad, pad, pad, pad)
         }
         container.addView(TextView(ctx).apply {
-            text = "Pos Tinggi Muka Air (Banjir)"
+            text = "Water level stations (Flood)"
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
@@ -1216,7 +1216,7 @@ class NavigationFragment : Fragment() {
             }
             val deltaText = station.deltaCm?.let { d -> if (d >= 0) "+${d.toInt()} cm" else "${d.toInt()} cm" }.orEmpty()
             row.addView(TextView(ctx).apply {
-                text = "${station.name} · ${station.status.uppercase(Locale.US)}"
+                text = "${station.name} · ${MyRoutesClient.floodStatusLabel(station.status)}"
                 textSize = 13f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(ctx, R.color.navil_ink))
@@ -1260,16 +1260,15 @@ class NavigationFragment : Fragment() {
         val dialog = makeRoundedSheet(ctx)
         val view = layoutInflater.inflate(R.layout.sheet_flood_detail, null)
         val statusLower = station.status.lowercase(Locale.US)
-        val statusUpper = station.status.uppercase(Locale.US).ifBlank { "NORMAL" }
 
         view.findViewById<TextView>(R.id.floodTitle).text = station.name
         view.findViewById<TextView>(R.id.floodSubtitle).text = listOfNotNull(
             station.river?.takeIf { it.isNotBlank() },
             station.area.takeIf { it.isNotBlank() }
-        ).joinToString(" · ").ifBlank { "Bandung Raya" }
+        ).joinToString(" · ").ifBlank { "Greater Bandung" }
 
         val pill = view.findViewById<TextView>(R.id.floodStatusPill)
-        pill.text = statusUpper
+        pill.text = MyRoutesClient.floodStatusLabel(station.status)
         val pillColor = when (statusLower) {
             "bahaya", "siaga" -> ContextCompat.getColor(ctx, R.color.navil_danger)
             "waspada" -> ContextCompat.getColor(ctx, R.color.navil_warning_text)
@@ -1301,8 +1300,8 @@ class NavigationFragment : Fragment() {
 
         view.findViewById<TextView>(R.id.floodFooter).text = listOfNotNull(
             station.readAt.takeIf { it.isNotBlank() }?.let { "Update: $it" },
-            station.owner.takeIf { it.isNotBlank() }?.let { "Sumber: $it" }
-        ).joinToString(" · ").ifBlank { "Sumber: MyRoutes /api/flood" }
+            station.owner.takeIf { it.isNotBlank() }?.let { "Source: $it" }
+        ).joinToString(" · ").ifBlank { "Source: MyRoutes /api/flood" }
 
         dialog.setContentView(view)
         dialog.show()
@@ -1340,7 +1339,7 @@ class NavigationFragment : Fragment() {
             releasePlayer()
             titleView.text = target.name
             val online = target.online == true
-            subtitleView.text = listOf(target.area, target.angleLabel)
+            subtitleView.text = listOf(target.area, MyRoutesClient.cameraAngleLabel(target.angleLabel))
                 .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { target.owner.ifBlank { "CCTV" } }
             statusPill.text = if (online) "LIVE" else "OFFLINE"
             statusPill.background = GradientDrawable().apply {
@@ -1357,7 +1356,7 @@ class NavigationFragment : Fragment() {
 
             retryBtn.visibility = View.GONE
             statusOverlay.visibility = View.VISIBLE
-            statusOverlay.text = "Memuat stream…"
+            statusOverlay.text = "Loading stream…"
 
             val targetOpenUrl = proxyUrl.ifBlank { target.sourceUrl }
             browserBtn.visibility = if (targetOpenUrl.isNotBlank()) View.VISIBLE else View.GONE
@@ -1383,7 +1382,7 @@ class NavigationFragment : Fragment() {
                                     retryBtn.visibility = View.GONE
                                 }
                                 androidx.media3.common.Player.STATE_BUFFERING -> {
-                                    statusOverlay.text = "Memuat stream…"
+                                    statusOverlay.text = "Loading stream…"
                                     statusOverlay.visibility = View.VISIBLE
                                 }
                                 else -> Unit
@@ -1391,7 +1390,7 @@ class NavigationFragment : Fragment() {
                         }
 
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            statusOverlay.text = "Stream offline / gagal dimuat"
+                            statusOverlay.text = "Stream offline / failed to load"
                             statusOverlay.visibility = View.VISIBLE
                             retryBtn.visibility = View.VISIBLE
                         }
@@ -1427,7 +1426,7 @@ class NavigationFragment : Fragment() {
                         snapshotView.setImageBitmap(bitmap)
                         statusOverlay.visibility = View.GONE
                     } else {
-                        statusOverlay.text = "Snapshot gagal dimuat"
+                        statusOverlay.text = "Snapshot failed to load"
                         retryBtn.visibility = View.VISIBLE
                         retryBtn.setOnClickListener { bindCamera(target) }
                     }
@@ -1435,7 +1434,7 @@ class NavigationFragment : Fragment() {
             } else {
                 playerView.visibility = View.GONE
                 snapshotView.visibility = View.GONE
-                statusOverlay.text = "Stream tidak tersedia"
+                statusOverlay.text = "Stream unavailable"
             }
         }
 

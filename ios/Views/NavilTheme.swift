@@ -14,6 +14,9 @@ struct NavilPalette {
     var onInk: Color { pick(dark: 0x09090B, light: 0xFFFFFF) }
     var muted: Color { pick(dark: 0xA1A1AA, light: 0x6B7280) }
 
+    var navBarFill: Color { pick(dark: 0x151518, light: 0xF4F4F5) }
+    var navBarRing: Color { pick(dark: 0x27272A, light: 0xFFFFFF) }
+
     var primary: Color { pick(dark: 0x3B82F6, light: 0x1668F3) }
     var onPrimary: Color { Color.white }
     var primarySoft: Color { pick(dark: 0x10203F, light: 0xEBF2FF) }
@@ -56,7 +59,7 @@ enum NavilRadius {
 }
 
 enum NavilLayout {
-    /// Bottom scroll/sheet clearance for floating CradledTabBar (bar height 64 + elevated FAB cradle).
+    /// Bottom scroll/sheet clearance for floating PillTabBar (bar height 64 plus breathing room).
     static let tabBarClearance: CGFloat = 90
 }
 
