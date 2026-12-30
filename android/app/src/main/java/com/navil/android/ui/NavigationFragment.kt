@@ -85,6 +85,9 @@ class NavigationFragment : Fragment() {
     private var weatherData: RouteWeatherResponse? = null
     private var floodStations: List<FloodStation> = emptyList()
     private var cctvRecords: List<CctvRecord> = emptyList()
+    private var filteredCctvRecords: List<CctvRecord> = emptyList()
+    private var lastCctvRouteGeometry: List<GeoCoord> = emptyList()
+    private var lastCctvShown: Boolean = false
     private var weatherFetchJob: Job? = null
     private var floodFetchJob: Job? = null
     private var cctvFetchJob: Job? = null
@@ -940,13 +943,18 @@ class NavigationFragment : Fragment() {
                     val fetched = withContext(Dispatchers.IO) { app.myRoutesClient.fetchCctvs() }
                     if (fetched != null) {
                         cctvRecords = fetched
-                        renderCctvMarkers()
+                        if (app.preferences.myRoutesEnabled && app.preferences.showCctvLayer) {
+                            renderCctvMarkers(app.navigationRepository.state.value, force = true)
+                        }
                     }
                 }
             } else {
-                renderCctvMarkers()
+                renderCctvMarkers(state)
             }
         } else {
+            filteredCctvRecords = emptyList()
+            lastCctvRouteGeometry = emptyList()
+            lastCctvShown = false
             clearMarkers(cctvMarkers)
         }
     }
@@ -1054,11 +1062,20 @@ class NavigationFragment : Fragment() {
         override fun onClose() = Unit
     }
 
-    private fun renderCctvMarkers() {
+    private fun renderCctvMarkers(state: NavUiState, force: Boolean = false) {
+        val geom = state.activeRoute?.geometry.orEmpty()
+        if (!force && lastCctvShown && geom == lastCctvRouteGeometry) return
         if (context == null) return
+        lastCctvRouteGeometry = geom
+        lastCctvShown = true
         clearMarkers(cctvMarkers)
+        if (geom.size < 2) {
+            filteredCctvRecords = emptyList()
+            return
+        }
+        filteredCctvRecords = MyRoutesClient.filterCctvAlongRoute(cctvRecords, geom)
         val overlays = binding.mapView.overlays
-        for (cam in cctvRecords) {
+        for (cam in filteredCctvRecords) {
             val isOnline = cam.online == true
             val marker = Marker(binding.mapView).apply {
                 position = GeoPoint(cam.lat, cam.lng)
@@ -1309,7 +1326,7 @@ class NavigationFragment : Fragment() {
 
         listOf(prevBtn, nextBtn, retryBtn, browserBtn).forEach { applyPressScale(it) }
 
-        val orderedCams = if (cctvRecords.isNotEmpty()) cctvRecords else listOf(cam)
+        val orderedCams = if (filteredCctvRecords.isNotEmpty()) filteredCctvRecords else listOf(cam)
         var currentIndex = orderedCams.indexOfFirst { it.id == cam.id }.takeIf { it >= 0 } ?: 0
         var activePlayer: androidx.media3.exoplayer.ExoPlayer? = null
 
@@ -1788,6 +1805,9 @@ class NavigationFragment : Fragment() {
         sharedMarkerOverlay = null
         lastSharedMarker = null
         lastRouteGeometry = emptyList()
+        filteredCctvRecords = emptyList()
+        lastCctvRouteGeometry = emptyList()
+        lastCctvShown = false
         lastSearchLabels = emptyList()
         lastWeatherRouteKey = null
         super.onDestroyView()

@@ -718,6 +718,63 @@ actor MyRoutesClient {
             }
     }
 
+    static func filterCctvAlongRoute(
+        _ cameras: [MyRoutesCctvRecord],
+        route: [CLLocationCoordinate2D],
+        maxDistanceMeters: Double = 180.0
+    ) -> [MyRoutesCctvRecord] {
+        guard route.count >= 2, !cameras.isEmpty else { return [] }
+
+        var minLat = route[0].latitude
+        var maxLat = route[0].latitude
+        var minLng = route[0].longitude
+        var maxLng = route[0].longitude
+        for coord in route.dropFirst() {
+            if coord.latitude < minLat { minLat = coord.latitude }
+            if coord.latitude > maxLat { maxLat = coord.latitude }
+            if coord.longitude < minLng { minLng = coord.longitude }
+            if coord.longitude > maxLng { maxLng = coord.longitude }
+        }
+
+        let degBuffer = (maxDistanceMeters * 2.5) / 111_000.0
+        let paddedMinLat = minLat - degBuffer
+        let paddedMaxLat = maxLat + degBuffer
+        let paddedMinLng = minLng - degBuffer
+        let paddedMaxLng = maxLng + degBuffer
+
+        var matched: [(camera: MyRoutesCctvRecord, routeOrder: Int)] = []
+        for camera in cameras {
+            guard camera.lat >= paddedMinLat,
+                  camera.lat <= paddedMaxLat,
+                  camera.lng >= paddedMinLng,
+                  camera.lng <= paddedMaxLng else {
+                continue
+            }
+            let distance = minDistanceToPolylineMeters(
+                point: camera.coordinate,
+                coordinates: route
+            )
+            guard distance <= maxDistanceMeters else { continue }
+
+            var nearestIndex = 0
+            var bestDistSq = Double.infinity
+            for (index, coord) in route.enumerated() {
+                let dLat = camera.lat - coord.latitude
+                let dLng = camera.lng - coord.longitude
+                let distSq = dLat * dLat + dLng * dLng
+                if distSq < bestDistSq {
+                    bestDistSq = distSq
+                    nearestIndex = index
+                }
+            }
+            matched.append((camera: camera, routeOrder: nearestIndex))
+        }
+
+        return matched
+            .sorted { $0.routeOrder < $1.routeOrder }
+            .map(\.camera)
+    }
+
     static func coordinates(from polyline: MKPolyline) -> [CLLocationCoordinate2D] {
         let count = polyline.pointCount
         guard count > 0 else { return [] }

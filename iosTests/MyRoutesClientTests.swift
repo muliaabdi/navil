@@ -269,4 +269,74 @@ final class MyRoutesClientTests: XCTestCase {
         XCTAssertEqual(proxy?.path, "/api/proxy-stream")
         XCTAssertNil(MyRoutesClient.proxyStreamURL(for: "file:///etc/passwd"))
     }
+
+    func testFilterCctvAlongRouteFiltersByCorridorKeepsOfflineAndSortsByRouteOrder() {
+        // Straight north-south route ~1.1 km along lng 107.6191
+        let route = [
+            CLLocationCoordinate2D(latitude: -6.9200, longitude: 107.6191), // index 0
+            CLLocationCoordinate2D(latitude: -6.9150, longitude: 107.6191), // index 1
+            CLLocationCoordinate2D(latitude: -6.9100, longitude: 107.6191)  // index 2
+        ]
+
+        let nearEndOnline = MyRoutesCctvRecord(
+            id: "cam-end-online",
+            name: "Near End",
+            lat: -6.9102,
+            lng: 107.6198, // ~77 m east of route
+            streamUrl: "https://example.com/end.m3u8",
+            online: true
+        )
+        let nearStartOffline = MyRoutesCctvRecord(
+            id: "cam-start-offline",
+            name: "Near Start Offline",
+            lat: -6.9198,
+            lng: 107.6186, // ~55 m west of route
+            streamUrl: "https://example.com/start.m3u8",
+            online: false
+        )
+        let nearMidOnline = MyRoutesCctvRecord(
+            id: "cam-mid-online",
+            name: "Near Mid",
+            lat: -6.9150,
+            lng: 107.6203, // ~132 m east of route
+            streamUrl: "https://example.com/mid.m3u8",
+            online: true
+        )
+        let outsideCorridor = MyRoutesCctvRecord(
+            id: "cam-outside",
+            name: "Outside 180m",
+            lat: -6.9150,
+            lng: 107.6215, // ~265 m east of route
+            streamUrl: "https://example.com/far.m3u8",
+            online: true
+        )
+
+        let filtered = MyRoutesClient.filterCctvAlongRoute(
+            [nearEndOnline, outsideCorridor, nearMidOnline, nearStartOffline],
+            route: route
+        )
+        XCTAssertEqual(
+            filtered.map(\.id),
+            ["cam-start-offline", "cam-mid-online", "cam-end-online"]
+        )
+    }
+
+    func testFilterCctvAlongRouteReturnsEmptyForEmptyOrSinglePointRoute() {
+        let camera = MyRoutesCctvRecord(
+            id: "cam-1",
+            name: "Cam 1",
+            lat: -6.9175,
+            lng: 107.6191,
+            streamUrl: "https://example.com/1.m3u8",
+            online: true
+        )
+
+        XCTAssertTrue(MyRoutesClient.filterCctvAlongRoute([camera], route: []).isEmpty)
+        XCTAssertTrue(
+            MyRoutesClient.filterCctvAlongRoute(
+                [camera],
+                route: [CLLocationCoordinate2D(latitude: -6.9175, longitude: 107.6191)]
+            ).isEmpty
+        )
+    }
 }

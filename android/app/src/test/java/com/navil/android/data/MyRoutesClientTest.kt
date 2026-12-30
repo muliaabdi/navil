@@ -304,4 +304,67 @@ class MyRoutesClientTest {
         assertEquals(1, valhallaCalls)
         assertEquals("Braga", route.destinationName)
     }
+
+    private fun testCam(id: String, lat: Double, lng: Double, online: Boolean? = true) = CctvRecord(
+        id = id,
+        groupId = id,
+        name = id,
+        area = "Bandung",
+        owner = "Dishub",
+        angleLabel = "",
+        lat = lat,
+        lng = lng,
+        streamUrl = "",
+        streamType = "image",
+        sourceUrl = "",
+        region = "bandung",
+        online = online
+    )
+
+    @Test
+    fun filterCctvAlongRoute_includesOnlineAndOfflineWithin180m_excludesBeyond() {
+        // North-south route along lng=107.6000 from lat=-6.9000 to -6.9200
+        val route = listOf(
+            GeoCoord(-6.9000, 107.6000),
+            GeoCoord(-6.9100, 107.6000),
+            GeoCoord(-6.9200, 107.6000)
+        )
+        // ~100m east (0.0009 deg lng at -6.91 lat ≈ 99.3m)
+        val nearOnline = testCam("near-online", -6.9050, 107.6009, online = true)
+        // ~150m west (0.00135 deg lng at -6.91 lat ≈ 149.0m)
+        val nearOffline = testCam("near-offline", -6.9120, 107.59865, online = false)
+        // ~250m east (0.00226 deg lng at -6.91 lat ≈ 249.5m)
+        val farInsideBbox = testCam("far-bbox", -6.9100, 107.60226, online = true)
+        // Far outside bbox
+        val farOutside = testCam("far-out", -6.9500, 107.7000, online = true)
+
+        val result = MyRoutesClient.filterCctvAlongRoute(
+            listOf(nearOnline, nearOffline, farInsideBbox, farOutside),
+            route
+        )
+        assertEquals(listOf("near-online", "near-offline"), result.map { it.id })
+    }
+
+    @Test
+    fun filterCctvAlongRoute_sortsByRouteOrderAscending() {
+        val route = listOf(
+            GeoCoord(-6.9000, 107.6000),
+            GeoCoord(-6.9050, 107.6000),
+            GeoCoord(-6.9100, 107.6000),
+            GeoCoord(-6.9150, 107.6000)
+        )
+        val camEnd = testCam("end", -6.9148, 107.6002, online = true)
+        val camMid = testCam("mid", -6.9052, 107.6002, online = false)
+        val camStart = testCam("start", -6.9002, 107.6001, online = true)
+
+        val result = MyRoutesClient.filterCctvAlongRoute(listOf(camEnd, camMid, camStart), route)
+        assertEquals(listOf("start", "mid", "end"), result.map { it.id })
+    }
+
+    @Test
+    fun filterCctvAlongRoute_emptyOrSinglePointRouteReturnsEmpty() {
+        val cams = listOf(testCam("c1", -6.9000, 107.6000))
+        assertTrue(MyRoutesClient.filterCctvAlongRoute(cams, emptyList()).isEmpty())
+        assertTrue(MyRoutesClient.filterCctvAlongRoute(cams, listOf(GeoCoord(-6.9000, 107.6000))).isEmpty())
+    }
 }

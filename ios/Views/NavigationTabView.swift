@@ -79,6 +79,12 @@ struct NavigationTabView: View {
         nearbyFloodStations.filter { $0.station.isAlertStatus }.count
     }
 
+    private var routeCctvCameras: [MyRoutesCctvRecord] {
+        guard let route = navEngine.activeRoute else { return [] }
+        let coords = MyRoutesClient.coordinates(from: route.polyline)
+        return MyRoutesClient.filterCctvAlongRoute(cctvCameras, route: coords)
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -154,7 +160,8 @@ struct NavigationTabView: View {
                 )
             }
             .sheet(item: $selectedCctv) { camera in
-                CctvPreviewSheet(palette: palette, cameras: cctvCameras.isEmpty ? [camera] : cctvCameras, initialCamera: camera)
+                let corridor = routeCctvCameras
+                CctvPreviewSheet(palette: palette, cameras: corridor.isEmpty ? [camera] : corridor, initialCamera: camera)
             }
             .task {
                 await refreshMyRoutesLayers()
@@ -316,7 +323,7 @@ struct NavigationTabView: View {
                 }
             }
             if myRoutesEnabled && showCctvLayer {
-                ForEach(cctvCameras) { camera in
+                ForEach(routeCctvCameras) { camera in
                     Annotation(camera.name, coordinate: camera.coordinate, anchor: .center) {
                         Button {
                             selectedCctv = camera

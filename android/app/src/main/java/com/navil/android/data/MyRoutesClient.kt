@@ -231,6 +231,7 @@ class MyRoutesClient(
         const val ROUTE_TTL_MS = 75_000L
         const val CCTV_TTL_MS = 15L * 60_000L
         const val FLOOD_NEAR_ROUTE_METERS = 1_000.0
+        const val CCTV_NEAR_ROUTE_METERS = 180.0
         const val MAX_WEATHER_CHECKPOINTS = 6
 
         fun buildProxyStreamUrl(baseUrl: String, streamUrl: String): String {
@@ -269,6 +270,51 @@ class MyRoutesClient(
                 val dist = GeoMath.distanceToPolylineMeters(GeoCoord(station.lat, station.lng), routeGeometry)
                 if (dist.isFinite() && dist < maxMeters) station to dist else null
             }.sortedBy { it.second }
+        }
+
+        fun filterCctvAlongRoute(
+            cameras: List<CctvRecord>,
+            route: List<GeoCoord>,
+            maxDistanceMeters: Double = CCTV_NEAR_ROUTE_METERS
+        ): List<CctvRecord> {
+            if (route.size < 2 || cameras.isEmpty()) return emptyList()
+            val degBuffer = (maxDistanceMeters * 2.5) / 111_000.0
+            var minLat = Double.POSITIVE_INFINITY
+            var maxLat = Double.NEGATIVE_INFINITY
+            var minLng = Double.POSITIVE_INFINITY
+            var maxLng = Double.NEGATIVE_INFINITY
+            for (pt in route) {
+                if (pt.latitude < minLat) minLat = pt.latitude
+                if (pt.latitude > maxLat) maxLat = pt.latitude
+                if (pt.longitude < minLng) minLng = pt.longitude
+                if (pt.longitude > maxLng) maxLng = pt.longitude
+            }
+            minLat -= degBuffer
+            maxLat += degBuffer
+            minLng -= degBuffer
+            maxLng += degBuffer
+
+            return cameras.mapNotNull { cam ->
+                if (cam.lat < minLat || cam.lat > maxLat || cam.lng < minLng || cam.lng > maxLng) {
+                    return@mapNotNull null
+                }
+                val dist = GeoMath.distanceToPolylineMeters(GeoCoord(cam.lat, cam.lng), route)
+                if (!dist.isFinite() || dist > maxDistanceMeters) {
+                    return@mapNotNull null
+                }
+                var nearestIdx = 0
+                var bestDegSq = Double.POSITIVE_INFINITY
+                for (i in route.indices) {
+                    val dLat = cam.lat - route[i].latitude
+                    val dLng = cam.lng - route[i].longitude
+                    val degSq = dLat * dLat + dLng * dLng
+                    if (degSq < bestDegSq) {
+                        bestDegSq = degSq
+                        nearestIdx = i
+                    }
+                }
+                cam to nearestIdx
+            }.sortedBy { it.second }.map { it.first }
         }
 
         fun parseWeatherResponse(body: String): RouteWeatherResponse? {
