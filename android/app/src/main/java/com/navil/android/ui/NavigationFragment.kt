@@ -1599,7 +1599,7 @@ class NavigationFragment : Fragment() {
             val s = navRepo.state.value
             val orient = prefs.bandOrientation
             return MapFrameRenderer.renderDarkSegmentMap(
-                center = s.location ?: GeoCoord(-6.2088, 106.8456),
+                center = s.predictedLocation ?: s.location ?: GeoCoord(-6.2088, 106.8456),
                 headingDegrees = s.headingDegrees,
                 route = s.activeRoute,
                 landscape = BandPreferences.isLandscapeOrientation(orient),

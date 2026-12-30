@@ -10,17 +10,20 @@ class TurnVibrationPolicyTest {
 
     @Test
     fun buzzesShortOnceThenLongOnce() {
-        assertEquals("", policy.resolve(65.0, "a", 20))
-        assertEquals("short", policy.resolve(60.0, "a", 20))
-        assertEquals("", policy.resolve(50.0, "a", 20))
-        assertEquals("long", policy.resolve(40.0, "a", 20))
+        assertEquals("", policy.resolve(55.0, "a", 20))
+        assertEquals("short", policy.resolve(50.0, "a", 20))
+        assertEquals("", policy.resolve(40.0, "a", 20))
+        assertEquals("long", policy.resolve(30.0, "a", 20))
         assertEquals("", policy.resolve(25.0, "a", 20))
         assertEquals("", policy.resolve(12.0, "a", 20))
     }
 
     @Test
-    fun fasterRidersAreCuedEarlier() {
-        assertEquals("long", policy.resolve(60.0, "a", 60))
+    fun doesNotDoubleCountExtraSpeedLeadOnProjectedDistance() {
+        // `distanceMeters` is already 2.0 s lookahead-projected; 51 m at 60 km/h must not fire early.
+        assertEquals("", policy.resolve(51.0, "a", 60))
+        assertEquals("short", policy.resolve(50.0, "a", 60))
+        assertEquals("long", policy.resolve(30.0, "a", 60))
     }
 
     @Test
@@ -39,9 +42,9 @@ class TurnVibrationPolicyTest {
 
     @Test
     fun sameNamedTurnFarAheadRearmsTheShortCue() {
-        assertEquals("short", policy.resolve(55.0, "a", 20))
+        assertEquals("short", policy.resolve(45.0, "a", 20))
         assertEquals("", policy.resolve(200.0, "a", 20))
-        assertEquals("short", policy.resolve(55.0, "a", 20))
+        assertEquals("short", policy.resolve(45.0, "a", 20))
     }
 
     @Test

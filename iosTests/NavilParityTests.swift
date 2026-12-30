@@ -343,6 +343,16 @@ final class NavilParityTests: XCTestCase {
         XCTAssertEqual(rightPayload["orientation"] as? String, "landscape_right")
     }
 
+    func testTotalNavigationAndVibrationLeadIsStrictlyTwoSeconds() {
+        XCTAssertEqual(NavilConstants.lookaheadSeconds, 2.0, accuracy: 1e-6)
+        XCTAssertEqual(NavilConstants.vibrateLeadSeconds, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(
+            NavilConstants.lookaheadSeconds + NavilConstants.vibrateLeadSeconds,
+            2.0,
+            accuracy: 1e-6
+        )
+    }
+
     private func encodePolyline6(_ coords: [CLLocationCoordinate2D]) -> String {
         var out = ""
         var prevLat = 0

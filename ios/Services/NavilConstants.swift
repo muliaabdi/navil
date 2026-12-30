@@ -82,8 +82,8 @@ enum NavilConstants {
     static let vibrateShortMeters = 50.0
     static let vibrateLongMeters = 30.0
     static let vibrateRepeatMinSpeedKmh = 3
-    /// Cues fire this much travel time early to cover the delay until the band updates.
-    static let vibrateLeadSeconds = 2.0
+    /// Zero extra vibration lead because `step.distanceMeters` is already projected 2.0 s forward via `lookaheadSeconds = 2.0`.
+    static let vibrateLeadSeconds = 0.0
     static let vibrateRearmMeters = 80.0
     static let arrivalRadiusMeters = 20.0
     static let lookaheadSeconds = 2.0

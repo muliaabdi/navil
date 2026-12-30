@@ -11,8 +11,8 @@ object BandConstants {
     const val VIBRATE_SHORT_METERS = 50.0
     const val VIBRATE_LONG_METERS = 30.0
     const val VIBRATE_REPEAT_MIN_SPEED_KMH = 3
-    /** Cues fire this much travel time early to cover the delay until the band updates. */
-    const val VIBRATE_LEAD_SECONDS = 2.0
+    /** `distanceMeters` is already projected 2.0 s forward via `LOOKAHEAD_SECONDS = 2.0`; keep at 0.0 to avoid double-counting. */
+    const val VIBRATE_LEAD_SECONDS = 0.0
     const val VIBRATE_REARM_METERS = 80.0
     const val LOOKAHEAD_SECONDS = 2.0
     const val LOOKAHEAD_MIN_SPEED_MS = 2.0

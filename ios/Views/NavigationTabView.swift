@@ -1252,7 +1252,7 @@ struct NavigationTabView: View {
     }
 
     private func refreshBandFrame() async {
-        guard let loc = navEngine.userLocation?.coordinate else { return }
+        guard let loc = (navEngine.predictedLocation ?? navEngine.userLocation)?.coordinate else { return }
         isRenderingFrame = true
         defer { isRenderingFrame = false }
 
