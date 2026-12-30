@@ -85,9 +85,10 @@ enum NavilConstants {
     /// Cues fire this much travel time early to cover the delay until the band updates.
     static let vibrateLeadSeconds = 2.0
     static let vibrateRearmMeters = 80.0
-    static let lookaheadSeconds = 1.0
+    static let arrivalRadiusMeters = 20.0
+    static let lookaheadSeconds = 2.0
     static let lookaheadMinSpeedMs = 2.0
-    static let lookaheadMaxMeters = 18.0
+    static let lookaheadMaxMeters = 36.0
     static let lookaheadMaxAccuracyMeters = 25.0
     static let turnReachedMeters = 10.0
     static let turnNearbyMeters = 30.0

@@ -578,6 +578,13 @@ final class NavigationEngine: NSObject, ObservableObject {
         )
     }
 
+    /// Uses raw GPS, not the lookahead point, so navigation does not end early.
+    private func hasArrived(at fix: CLLocation) -> Bool {
+        guard let steps = activeRoute?.steps, let last = steps.last,
+              last.maneuver == .arrive, stepIndex == steps.count - 1 else { return false }
+        return fix.distance(from: location(of: last)) <= NavilConstants.arrivalRadiusMeters
+    }
+
     func stopNavigation() {
         endSimulation()
         routeRequestId += 1
@@ -796,7 +803,11 @@ extension NavigationEngine: CLLocationManagerDelegate {
 
             if self.isNavigating {
                 self.updateCurrentStep()
-                self.maybeReroute(from: latest)
+                if self.hasArrived(at: latest) {
+                    self.stopNavigation()
+                } else {
+                    self.maybeReroute(from: latest)
+                }
             }
             self.onStateChange?()
         }

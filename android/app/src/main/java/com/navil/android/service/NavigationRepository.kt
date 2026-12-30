@@ -579,6 +579,16 @@ class NavigationRepository(
 
         if (route != null && current.isNavigating) {
             val step = resolveCurrentStep(route, navCoord)
+            // Raw GPS, not the lookahead point, so navigation does not end early.
+            if (!_isSimulating.value && step?.maneuver == TurnManeuver.ARRIVE &&
+                stepIndex == route.steps.lastIndex &&
+                distanceMeters(coord, step.endCoord) <= BandConstants.ARRIVAL_RADIUS_METERS
+            ) {
+                onLog("Arrived at destination. Navigation stopped.")
+                _state.update { it.copy(location = coord, predictedLocation = coord, speedKmh = speedKmh) }
+                stopNavigation()
+                return
+            }
             val nextStep = resolveNextStep(route)
             val proj = RouteProgressProjector.project(route, navCoord)
             val polyDist = if (route.geometry.size >= 2) {

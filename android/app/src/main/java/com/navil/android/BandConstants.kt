@@ -14,10 +14,11 @@ object BandConstants {
     /** Cues fire this much travel time early to cover the delay until the band updates. */
     const val VIBRATE_LEAD_SECONDS = 2.0
     const val VIBRATE_REARM_METERS = 80.0
-    const val LOOKAHEAD_SECONDS = 1.0
+    const val LOOKAHEAD_SECONDS = 2.0
     const val LOOKAHEAD_MIN_SPEED_MS = 2.0
-    const val LOOKAHEAD_MAX_METERS = 18.0
+    const val LOOKAHEAD_MAX_METERS = 36.0
     const val LOOKAHEAD_MAX_ACCURACY_METERS = 25.0
+    const val ARRIVAL_RADIUS_METERS = 20.0
     const val TURN_REACHED_METERS = 10.0
     const val TURN_NEARBY_METERS = 30.0
     const val TURN_PASSED_MARGIN_METERS = 10.0
