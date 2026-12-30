@@ -154,7 +154,7 @@ struct NavigationTabView: View {
                 )
             }
             .sheet(item: $selectedCctv) { camera in
-                CctvPreviewSheet(palette: palette, cameras: cctvRecords.isEmpty ? [camera] : cctvRecords, initialCamera: camera)
+                CctvPreviewSheet(palette: palette, cameras: cctvCameras.isEmpty ? [camera] : cctvCameras, initialCamera: camera)
             }
             .task {
                 await refreshMyRoutesLayers()
