@@ -8,6 +8,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import com.navil.android.BandConstants
 import com.navil.android.data.GeocodingService
+import com.navil.android.data.GoogleMapsWebViewResolver
 import com.navil.android.data.RoutingService
 import com.navil.android.data.SavedPlacesStore
 import com.navil.android.data.SharedPlaceResolver
@@ -36,7 +37,7 @@ class NavigationRepository(
     private val preferences: BandPreferences,
     private val geocodingService: GeocodingService = GeocodingService(),
     private val routingService: RoutingService = RoutingService(),
-    private val sharedPlaceResolver: SharedPlaceResolver = SharedPlaceResolver(),
+    private val sharedPlaceResolver: SharedPlaceResolver = defaultSharedPlaceResolver(context),
     private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val onLog: (String) -> Unit = {},
     private val onLocationUpdate: (Location) -> Unit = {}
@@ -141,17 +142,39 @@ class NavigationRepository(
         geocodingService.search(query, _state.value.location)
     }
 
-    /** Lists the shared destination so one tap starts the route. */
-    suspend fun searchSharedPlace(sharedText: String) = showSearchResults {
-        val place = sharedPlaceResolver.resolve(sharedText)
-        val coord = place.coord
-        if (coord != null) {
-            listOf(PlaceResult(place.name ?: "Shared location", "Shared from Maps", coord))
-        } else {
-            val name = checkNotNull(place.name) { "no place found in the shared text" }
-            geocodingService.search(name, _state.value.location)
-                .ifEmpty { error("no match for $name") }
+    /** Extracts only coordinates from a shared Maps link and places a temporary marker. */
+    suspend fun searchSharedPlace(sharedText: String) {
+        _state.update { it.copy(isSearching = true, errorMessage = null, searchResults = emptyList()) }
+        runCatching {
+            val place = sharedPlaceResolver.resolve(sharedText)
+            val coord = checkNotNull(place.coord) { "no coordinates found in the shared link" }
+            PlaceResult(
+                name = place.name?.takeIf { it.isNotBlank() } ?: "Shared location",
+                subtitle = "Shared from Maps",
+                coord = coord
+            )
+        }.onSuccess { marker ->
+            _state.update {
+                it.copy(
+                    isSearching = false,
+                    searchResults = emptyList(),
+                    sharedMarker = marker,
+                    errorMessage = null
+                )
+            }
+        }.onFailure { err ->
+            _state.update {
+                it.copy(
+                    isSearching = false,
+                    searchResults = emptyList(),
+                    errorMessage = "Could not read shared coordinates: ${err.message}"
+                )
+            }
         }
+    }
+
+    fun clearSharedMarker() {
+        _state.update { it.copy(sharedMarker = null) }
     }
 
     private suspend fun showSearchResults(search: suspend () -> List<PlaceResult>) {
@@ -244,7 +267,7 @@ class NavigationRepository(
             viaPoints = viaPoints.map { it.coord }
         )
 
-    suspend fun startRouteTo(place: PlaceResult) {
+    suspend fun startRouteTo(place: PlaceResult, clearSharedMarker: Boolean = true) {
         val origin = _state.value.location
         if (origin == null) {
             _state.update { it.copy(errorMessage = "GPS location not available yet. Check that location permission is granted.") }
@@ -260,8 +283,12 @@ class NavigationRepository(
             activeDestination = place
             savedPlacesStore.recordRecent(place)
             offRouteTracker.resetAll()
+            if (clearSharedMarker) {
+                _state.update { it.copy(sharedMarker = null) }
+            }
             applyRoute(route, origin)
         }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
             if (requestId != routeRequestId) return@onFailure
             _state.update { it.copy(errorMessage = "Route calculation failed: ${err.message}") }
         }
@@ -321,11 +348,29 @@ class NavigationRepository(
     }
 
     /**
-     * Simulates movement along the active route, or runs a 7-maneuver demo loop if no route is set.
+     * Simulates movement along the active route, routes to a pending shared marker first if present,
+     * or runs a 7-maneuver demo loop if neither is set.
      * Feeds the same StateFlow used by the UI and app-scoped Mi Band streamer.
      */
     fun startSimulation(scope: CoroutineScope) {
         stopSimulation()
+        val pendingMarker = _state.value.sharedMarker
+        if (pendingMarker != null) {
+            _isSimulating.value = true
+            simulationJob = scope.launch {
+                startRouteTo(pendingMarker, clearSharedMarker = false)
+                if (!isActive) return@launch
+                val routed = _state.value.activeRoute
+                if (routed == null || routed.geometry.size < 2 || activeDestination != pendingMarker) {
+                    _isSimulating.value = false
+                    return@launch
+                }
+                prepareSimulationState(routed)
+                runRouteSimulationLoop(routed)
+            }
+            return
+        }
+
         _isSimulating.value = true
         val existingRoute = _state.value.activeRoute
         val route = if (existingRoute != null && existingRoute.geometry.size >= 2) {
@@ -334,28 +379,7 @@ class NavigationRepository(
             buildDemoRoute(_state.value.location ?: GeoCoord(-6.9175, 107.6191))
         }
 
-        stepIndex = 0
-        turnProgressPolicy.reset()
-        val startCoord = route.geometry.first()
-        val initialStep = resolveCurrentStep(route, startCoord)
-        val initialNextStep = resolveNextStep(route)
-        val initialProj = RouteProgressProjector.project(route, startCoord)
-        _state.update {
-            it.copy(
-                activeRoute = route,
-                predictedLocation = startCoord,
-                isNavigating = true,
-                errorMessage = null,
-                currentStep = initialStep,
-                nextStep = initialNextStep,
-                remainingDistanceMeters = initialProj.remainingDistanceMeters,
-                etaSeconds = initialProj.etaSeconds,
-                turnProgress = computeTurnProgress(initialStep),
-                isOffRoute = false,
-                offRouteMeters = 0,
-                northUpLocked = preferences.northUpLocked
-            )
-        }
+        prepareSimulationState(route)
 
         simulationJob = scope.launch {
             val isDemo = existingRoute == null
@@ -406,38 +430,67 @@ class NavigationRepository(
                     idx++
                 }
             } else {
-                val points = route.geometry
-                val strideMeters = SIMULATION_SPEED_KMH / 3.6 * SIMULATION_TICK_MS / 1000.0
-                var segment = 0
-                var offsetMeters = 0.0
-                while (isActive && segment < points.lastIndex) {
-                    val from = points[segment]
-                    val to = points[segment + 1]
-                    val length = distanceMeters(from, to)
-                    if (offsetMeters >= length) {
-                        offsetMeters -= length
-                        segment++
-                        continue
-                    }
-                    val fraction = offsetMeters / length
-                    publishSimulatedPosition(
-                        route,
-                        GeoCoord(
-                            from.latitude + (to.latitude - from.latitude) * fraction,
-                            from.longitude + (to.longitude - from.longitude) * fraction
-                        ),
-                        geoBearingDegrees(from, to),
-                        SIMULATION_SPEED_KMH
-                    )
-                    delay(SIMULATION_TICK_MS)
-                    offsetMeters += strideMeters
-                }
-                if (isActive) {
-                    publishSimulatedPosition(route, points.last(), _state.value.headingDegrees, 0)
-                }
-                _isSimulating.value = false
+                runRouteSimulationLoop(route)
             }
         }
+    }
+
+    private fun prepareSimulationState(route: RouteData) {
+        stepIndex = 0
+        turnProgressPolicy.reset()
+        val startCoord = route.geometry.first()
+        val initialStep = resolveCurrentStep(route, startCoord)
+        val initialNextStep = resolveNextStep(route)
+        val initialProj = RouteProgressProjector.project(route, startCoord)
+        _state.update {
+            it.copy(
+                activeRoute = route,
+                predictedLocation = startCoord,
+                isNavigating = true,
+                errorMessage = null,
+                currentStep = initialStep,
+                nextStep = initialNextStep,
+                remainingDistanceMeters = initialProj.remainingDistanceMeters,
+                etaSeconds = initialProj.etaSeconds,
+                turnProgress = computeTurnProgress(initialStep),
+                isOffRoute = false,
+                offRouteMeters = 0,
+                northUpLocked = preferences.northUpLocked
+            )
+        }
+    }
+
+    private suspend fun kotlinx.coroutines.CoroutineScope.runRouteSimulationLoop(route: RouteData) {
+        val points = route.geometry
+        val strideMeters = SIMULATION_SPEED_KMH / 3.6 * SIMULATION_TICK_MS / 1000.0
+        var segment = 0
+        var offsetMeters = 0.0
+        while (isActive && segment < points.lastIndex) {
+            val from = points[segment]
+            val to = points[segment + 1]
+            val length = distanceMeters(from, to)
+            if (offsetMeters >= length) {
+                offsetMeters -= length
+                segment++
+                continue
+            }
+            val fraction = offsetMeters / length
+            publishSimulatedPosition(
+                route,
+                GeoCoord(
+                    from.latitude + (to.latitude - from.latitude) * fraction,
+                    from.longitude + (to.longitude - from.longitude) * fraction
+                ),
+                geoBearingDegrees(from, to),
+                SIMULATION_SPEED_KMH
+            )
+            delay(SIMULATION_TICK_MS)
+            offsetMeters += strideMeters
+        }
+        if (isActive) {
+            publishSimulatedPosition(route, points.last(), _state.value.headingDegrees, 0)
+        }
+        _isSimulating.value = false
     }
 
     private fun publishSimulatedPosition(route: RouteData, coord: GeoCoord, heading: Float, speedKmh: Int) {
@@ -695,5 +748,12 @@ class NavigationRepository(
         const val SIMULATION_TICK_MS = 1_200L
         const val MAX_OFF_ROUTE_ACCURACY_M = 40f
         const val GPS_OK_ACCURACY_M = 30f
+
+        fun defaultSharedPlaceResolver(context: Context): SharedPlaceResolver {
+            val appContext = context.applicationContext
+            return SharedPlaceResolver(
+                browserCoordOf = { url -> GoogleMapsWebViewResolver.resolve(appContext, url) }
+            )
+        }
     }
 }

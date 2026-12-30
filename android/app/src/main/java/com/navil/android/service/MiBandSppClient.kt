@@ -33,7 +33,23 @@ class MiBandSppClient(context: Context) {
     private val installer = MiBandRpkInstaller(transport, ::sendEncryptedProbe)
     private val streamer = MiBandNavStreamer(transport)
 
+    sealed class BandProtocolEvent {
+        data class Command(val action: String) : BandProtocolEvent()
+        data class Hello(val width: Int, val height: Int, val version: String = "") : BandProtocolEvent()
+        data class Visibility(val visible: Boolean) : BandProtocolEvent()
+        data class FrameAck(val frameId: Int, val ok: Boolean, val missing: List<Int> = emptyList()) : BandProtocolEvent()
+        data class Pan(val dx: Int, val dy: Int) : BandProtocolEvent()
+        object Recenter : BandProtocolEvent()
+    }
+
     @Volatile var onBandCommand: ((String) -> Unit)? = null
+    @Volatile var onBandEvent: ((BandProtocolEvent) -> Unit)? = null
+    @Volatile var bandVisible: Boolean = true
+        private set
+    @Volatile var bandScreenWidth: Int = 192
+        private set
+    @Volatile var bandScreenHeight: Int = 490
+        private set
 
     init {
         transport.onIncomingData = { payload ->
@@ -41,7 +57,25 @@ class MiBandSppClient(context: Context) {
             if (keys != null && payload.opcode == MiWearProtocol.OP_ENCRYPTED) {
                 runCatching {
                     val decoded = MiWearProtocol.aes128Ctr(keys.decKey, payload.payload)
-                    extractBandCommandAction(decoded)?.let { onBandCommand?.invoke(it) }
+                    when (val event = parseBandProtocolEvent(decoded)) {
+                        is BandProtocolEvent.Command -> {
+                            onBandCommand?.invoke(event.action)
+                            onBandEvent?.invoke(event)
+                        }
+                        is BandProtocolEvent.Hello -> {
+                            bandScreenWidth = event.width
+                            bandScreenHeight = event.height
+                            onBandEvent?.invoke(event)
+                        }
+                        is BandProtocolEvent.Visibility -> {
+                            bandVisible = event.visible
+                            onBandEvent?.invoke(event)
+                        }
+                        is BandProtocolEvent.FrameAck -> onBandEvent?.invoke(event)
+                        is BandProtocolEvent.Pan -> onBandEvent?.invoke(event)
+                        is BandProtocolEvent.Recenter -> onBandEvent?.invoke(event)
+                        null -> Unit
+                    }
                 }.onFailure { err ->
                     runCatching { android.util.Log.w("NavilSPP", "Failed to decode incoming band command: ${err.message}") }
                 }
@@ -54,6 +88,7 @@ class MiBandSppClient(context: Context) {
     private val appDisplayNames = ConcurrentHashMap<String, String>()
     private val connectMutex = Mutex()
     private val streamMutex = Mutex()
+    private val frameMutex = Mutex()
     private val installDepth = AtomicInteger(0)
 
     private val _authState = MutableStateFlow(false)
@@ -200,8 +235,24 @@ class MiBandSppClient(context: Context) {
     ): AuthReport = withContext(Dispatchers.IO) {
         val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
             ?: return@withContext AuthReport(false, "Not authenticated, or fingerprint for $packageName is not available yet.")
-        // Do not hold streamMutex across chunk sleeps; transport.writeRaw synchronizes each packet so HUD/call updates preempt.
-        streamer.sendFrame(keys, packageName, fp, jpegBytes, onLog)
+        // Bump generation before acquiring frameMutex so an in-flight frame/retransmit aborts immediately.
+        val gen = streamer.nextFrameGeneration()
+        frameMutex.withLock {
+            streamer.sendFrame(keys, packageName, fp, jpegBytes, gen, onLog)
+        }
+    }
+
+    suspend fun retransmitFrameChunks(
+        packageName: String = BandConstants.BAND_PACKAGE,
+        frameId: Int,
+        missingIndices: List<Int>,
+        onLog: (String) -> Unit
+    ): AuthReport = withContext(Dispatchers.IO) {
+        val (keys, fp) = requireSessionAndFingerprint(packageName, onLog)
+            ?: return@withContext AuthReport(false, "Not authenticated.")
+        frameMutex.withLock {
+            streamer.retransmitChunks(keys, packageName, fp, frameId, missingIndices, onLog)
+        }
     }
 
     suspend fun sendNavIdle(
@@ -590,9 +641,58 @@ class MiBandSppClient(context: Context) {
         }.getOrNull()
 
         fun extractBandCommandAction(decodedBytes: ByteArray): String? {
+            return (parseBandProtocolEvent(decodedBytes) as? BandProtocolEvent.Command)?.action
+        }
+
+        fun parseBandProtocolEvent(decodedBytes: ByteArray): BandProtocolEvent? {
             val text = decodedBytes.toString(Charsets.UTF_8)
-            if (!text.contains("\"cmd\"")) return null
-            return CMD_ACTION_REGEX.find(text)?.groupValues?.getOrNull(1)
+            val start = text.indexOf('{')
+            val end = text.lastIndexOf('}')
+            if (start < 0 || end <= start) return null
+            val jsonStr = text.substring(start, end + 1)
+            val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return null
+            return when (obj.optString("type", obj.optString("t", ""))) {
+                "cmd" -> {
+                    val action = obj.optString("action", "").trim()
+                    if (action.matches(Regex("[a-z_]+"))) BandProtocolEvent.Command(action) else null
+                }
+                "hi" -> {
+                    val w = obj.optInt("w", 0).coerceIn(120, 600)
+                    val h = obj.optInt("h", 0).coerceIn(120, 800)
+                    if (obj.has("w") && obj.has("h") && obj.optInt("w", 0) > 0 && obj.optInt("h", 0) > 0) {
+                        BandProtocolEvent.Hello(w, h, obj.optString("ver", "").trim())
+                    } else {
+                        null
+                    }
+                }
+                "vis" -> {
+                    if (obj.has("on")) BandProtocolEvent.Visibility(obj.optBoolean("on", true)) else null
+                }
+                "ack" -> {
+                    if (!obj.has("id")) return null
+                    val id = obj.optInt("id", -1)
+                    if (id < 0) return null
+                    val ok = obj.optBoolean("ok", true)
+                    val missArr = obj.optJSONArray("miss")
+                    val missing = buildList {
+                        if (missArr != null) {
+                            for (i in 0 until missArr.length()) {
+                                val idx = missArr.optInt(i, -1)
+                                if (idx >= 0) add(idx)
+                            }
+                        }
+                    }
+                    BandProtocolEvent.FrameAck(id, ok, missing)
+                }
+                "pan" -> {
+                    if (!obj.has("dx") && !obj.has("dy")) return null
+                    val dx = obj.optInt("dx", 0).coerceIn(-240, 240)
+                    val dy = obj.optInt("dy", 0).coerceIn(-240, 240)
+                    BandProtocolEvent.Pan(dx, dy)
+                }
+                "recenter" -> BandProtocolEvent.Recenter
+                else -> null
+            }
         }
     }
 }

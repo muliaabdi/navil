@@ -30,5 +30,26 @@ class GoogleMapsNotificationListenerTest {
         assertEquals(TurnManeuver.U_TURN, GoogleMapsNotificationListener.parseManeuver("Putar balik"))
         assertEquals(TurnManeuver.ARRIVE, GoogleMapsNotificationListener.parseManeuver("Anda tiba di tujuan"))
         assertEquals(TurnManeuver.STRAIGHT, GoogleMapsNotificationListener.parseManeuver("Lurus terus 300 m"))
+        assertEquals(TurnManeuver.SLIGHT_LEFT, GoogleMapsNotificationListener.parseManeuver("Bear left onto Exit 4"))
+        assertEquals(TurnManeuver.SLIGHT_RIGHT, GoogleMapsNotificationListener.parseManeuver("Bear right"))
+        assertEquals(TurnManeuver.STRAIGHT, GoogleMapsNotificationListener.parseManeuverOrNull("Continue straight"))
+        assertEquals(TurnManeuver.STRAIGHT, GoogleMapsNotificationListener.parseManeuverOrNull("Merge onto I-90"))
+        assertNull(GoogleMapsNotificationListener.parseManeuverOrNull("150 m"))
+    }
+
+    @Test
+    fun parsesSubTextAndCleansRoadName() {
+        assertEquals("10 min" to "4.5 km", GoogleMapsNotificationListener.parseSubText("10 min • 4.5 km"))
+        assertEquals("12 min" to "6 km", GoogleMapsNotificationListener.parseSubText("12 min · 6 km"))
+        assertEquals("10-12 min" to "4.5 km", GoogleMapsNotificationListener.parseSubText("10-12 min · 4.5 km"))
+        assertEquals("10 min" to "4.5 km", GoogleMapsNotificationListener.parseSubText("10 min - 4.5 km"))
+        assertEquals("8 min" to "", GoogleMapsNotificationListener.parseSubText("8 min"))
+        assertEquals("" to "", GoogleMapsNotificationListener.parseSubText(""))
+
+        assertEquals("Main St", GoogleMapsNotificationListener.cleanRoadName("Turn left onto Main St"))
+        assertEquals("Jl. Braga", GoogleMapsNotificationListener.cleanRoadName("Belok kanan ke Jl. Braga"))
+        assertEquals("Bandung", GoogleMapsNotificationListener.cleanRoadName("Menuju Bandung"))
+        assertEquals("Main St", GoogleMapsNotificationListener.cleanRoadName("Toward Main St"))
+        assertEquals("Main St", GoogleMapsNotificationListener.cleanRoadName("Towards Main St"))
     }
 }

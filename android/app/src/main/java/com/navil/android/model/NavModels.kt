@@ -111,6 +111,7 @@ data class NavUiState(
     val northUpLocked: Boolean = false,
     val viaPoints: List<PlaceResult> = emptyList(),
     val activeDestination: PlaceResult? = null,
+    val sharedMarker: PlaceResult? = null,
     val phoneBatteryPct: Int = -1,
     val gpsOk: Boolean = false
 )

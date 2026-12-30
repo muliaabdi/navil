@@ -31,12 +31,32 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var isOnFoot: Bool { self == .walk || self == .hike }
 }
 
+struct SharedPlaceMarker: Identifiable, Equatable {
+    let id = UUID()
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+
+    static func == (lhs: SharedPlaceMarker, rhs: SharedPlaceMarker) -> Bool {
+        lhs.id == rhs.id
+            && lhs.name == rhs.name
+            && lhs.coordinate.latitude == rhs.coordinate.latitude
+            && lhs.coordinate.longitude == rhs.coordinate.longitude
+    }
+
+    var mapItem: MKMapItem {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        item.name = name
+        return item
+    }
+}
+
 @MainActor
 final class NavigationEngine: NSObject, ObservableObject {
     @Published var userLocation: CLLocation?
     @Published var speedKmh: Int = 0
     @Published var headingDegrees: CLLocationDirection = 0
     @Published var searchResults: [MKMapItem] = []
+    @Published var sharedMarker: SharedPlaceMarker?
     @Published var isSearching: Bool = false
     private var searchGeneration: Int = 0
     @Published var activeRoute: NavRoute?
@@ -252,26 +272,31 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
+    /// Extracts only coordinates from a shared Maps link and places a temporary marker.
     func searchSharedPlace(_ sharedText: String) async {
         searchGeneration += 1
         let generation = searchGeneration
         isSearching = true
+        searchResults = []
         errorMessage = nil
         let place = await SharedPlaceResolver().resolve(sharedText)
         guard generation == searchGeneration else { return }
         if let coordinate = place.coordinate {
-            let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-            item.name = place.name ?? "Shared location"
-            searchResults = [item]
+            let trimmedName = place.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (trimmedName?.isEmpty == false) ? trimmedName! : "Shared location"
+            sharedMarker = SharedPlaceMarker(name: name, coordinate: coordinate)
+            searchResults = []
             errorMessage = nil
             isSearching = false
-        } else if let name = place.name {
-            await searchByName(name, generation: generation)
         } else {
             searchResults = []
-            errorMessage = "Search failed: no place found in the shared text"
+            errorMessage = "Could not read shared coordinates: no coordinates found in the shared link"
             isSearching = false
         }
+    }
+
+    func clearSharedMarker() {
+        sharedMarker = nil
     }
 
     private func searchByName(_ trimmed: String, generation: Int) async {
@@ -300,11 +325,33 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     func startSimulation() {
         endSimulation()
+        if let pendingMarker = sharedMarker {
+            isSimulating = true
+            errorMessage = nil
+            simulationTask = Task { [weak self] in
+                guard let self else { return }
+                await self.calculateRoute(
+                    to: pendingMarker.mapItem,
+                    stopActiveSimulation: false,
+                    clearSharedMarker: false
+                )
+                guard !Task.isCancelled else { return }
+                guard let routed = self.activeRoute,
+                      routed.polyline.pointCount >= 2,
+                      self.activeDestination === pendingMarker.mapItem else {
+                    self.isSimulating = false
+                    self.simulationTask = nil
+                    return
+                }
+                await self.runSimulationLoop(route: routed, isDemo: false)
+            }
+            return
+        }
+
         let existingRoute = activeRoute.flatMap { $0.polyline.pointCount >= 2 ? $0 : nil }
         let isDemo = existingRoute == nil
         let route = existingRoute ?? Self.demoRoute(from: userLocation?.coordinate
             ?? CLLocationCoordinate2D(latitude: -6.9175, longitude: 107.6191))
-        let points = (0..<route.polyline.pointCount).map { route.polyline.points()[$0].coordinate }
 
         activeRoute = route
         if isDemo { destinationName = "Demo Route" }
@@ -316,38 +363,45 @@ final class NavigationEngine: NSObject, ObservableObject {
         errorMessage = nil
 
         simulationTask = Task { [weak self] in
-            let speedKmh = 20
-            let tickSeconds = 1.2
-            let stride = Double(speedKmh) / 3.6 * tickSeconds
-            repeat {
-                self?.stepIndex = 0
-                self?.trackedTurn = nil
-                self?.turnProgressPolicy.reset()
-                var offset = 0.0
-                for (from, to) in zip(points, points.dropFirst()) {
-                    let length = CLLocation(latitude: from.latitude, longitude: from.longitude)
-                        .distance(from: CLLocation(latitude: to.latitude, longitude: to.longitude))
-                    while offset < length {
-                        guard !Task.isCancelled, let self else { return }
-                        let fraction = offset / length
-                        self.publishSimulated(
-                            CLLocationCoordinate2D(
-                                latitude: from.latitude + (to.latitude - from.latitude) * fraction,
-                                longitude: from.longitude + (to.longitude - from.longitude) * fraction
-                            ),
-                            heading: Self.bearing(from: from, to: to),
-                            speedKmh: speedKmh
-                        )
-                        try? await Task.sleep(nanoseconds: UInt64(tickSeconds * 1_000_000_000))
-                        offset += stride
-                    }
-                    offset -= length
-                }
-            } while isDemo && !Task.isCancelled
-            guard !Task.isCancelled, let self, let last = points.last else { return }
-            self.publishSimulated(last, heading: self.lastGpsCourse ?? self.headingDegrees, speedKmh: 0)
-            self.isSimulating = false
+            guard let self else { return }
+            await self.runSimulationLoop(route: route, isDemo: isDemo)
         }
+    }
+
+    private func runSimulationLoop(route: NavRoute, isDemo: Bool) async {
+        let points = (0..<route.polyline.pointCount).map { route.polyline.points()[$0].coordinate }
+        let speedKmh = 20
+        let tickSeconds = 1.2
+        let stride = Double(speedKmh) / 3.6 * tickSeconds
+        repeat {
+            stepIndex = 0
+            trackedTurn = nil
+            turnProgressPolicy.reset()
+            var offset = 0.0
+            for (from, to) in zip(points, points.dropFirst()) {
+                let length = CLLocation(latitude: from.latitude, longitude: from.longitude)
+                    .distance(from: CLLocation(latitude: to.latitude, longitude: to.longitude))
+                while offset < length {
+                    guard !Task.isCancelled else { return }
+                    let fraction = offset / length
+                    publishSimulated(
+                        CLLocationCoordinate2D(
+                            latitude: from.latitude + (to.latitude - from.latitude) * fraction,
+                            longitude: from.longitude + (to.longitude - from.longitude) * fraction
+                        ),
+                        heading: Self.bearing(from: from, to: to),
+                        speedKmh: speedKmh
+                    )
+                    try? await Task.sleep(nanoseconds: UInt64(tickSeconds * 1_000_000_000))
+                    offset += stride
+                }
+                offset -= length
+            }
+        } while isDemo && !Task.isCancelled
+        guard !Task.isCancelled, let last = points.last else { return }
+        publishSimulated(last, heading: lastGpsCourse ?? headingDegrees, speedKmh: 0)
+        isSimulating = false
+        simulationTask = nil
     }
 
     private func publishSimulated(_ coordinate: CLLocationCoordinate2D, heading: CLLocationDirection, speedKmh: Int) {
@@ -398,8 +452,14 @@ final class NavigationEngine: NSObject, ObservableObject {
         return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
     }
 
-    func calculateRoute(to destination: MKMapItem) async {
-        endSimulation()
+    func calculateRoute(
+        to destination: MKMapItem,
+        stopActiveSimulation: Bool = true,
+        clearSharedMarker: Bool = true
+    ) async {
+        if stopActiveSimulation {
+            endSimulation()
+        }
         guard let origin = (userLocation ?? locationManager.location)?.coordinate else {
             errorMessage = "GPS location unavailable. Enable location permission."
             return
@@ -411,6 +471,9 @@ final class NavigationEngine: NSObject, ObservableObject {
             let route = try await fetchRoute(from: origin, to: destination)
             guard requestId == routeRequestId else { return }
             let place = SavedPlaceEntry.fromMapItem(destination)
+            if clearSharedMarker {
+                sharedMarker = nil
+            }
             activeDestination = destination
             activeDestinationPlace = place
             savedPlaces.recordRecent(place)

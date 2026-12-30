@@ -121,4 +121,28 @@ class AlertPoliciesTest {
         policy.reset()
         assertTrue(policy.shouldNotify(32_500L, TurnManeuver.TURN_RIGHT, 300.0, "Jalan B", false))
     }
+
+    @Test
+    fun universalNotifPolicyRefreshesSilentlyAndSkipsExactDuplicates() {
+        val policy = UniversalNotifPolicy()
+        assertEquals(
+            UniversalNotifDecision(shouldPost = true, alert = true),
+            policy.resolveUpdate(0L, TurnManeuver.TURN_LEFT, 400.0, "Jalan A", "400 m", "10 min", false)
+        )
+        // Exact duplicate skipped
+        assertEquals(
+            UniversalNotifDecision(shouldPost = false, alert = false),
+            policy.resolveUpdate(1_000L, TurnManeuver.TURN_LEFT, 400.0, "  jalan   a ", "400 m", "10 min", false)
+        )
+        // Distance/ETA refresh posts silently
+        assertEquals(
+            UniversalNotifDecision(shouldPost = true, alert = false),
+            policy.resolveUpdate(2_000L, TurnManeuver.TURN_LEFT, 350.0, "Jalan A", "350 m", "9 min", false)
+        )
+        // Same direction onto different street alerts again
+        assertEquals(
+            UniversalNotifDecision(shouldPost = true, alert = true),
+            policy.resolveUpdate(3_000L, TurnManeuver.TURN_LEFT, 300.0, "Jalan B", "300 m", "8 min", false)
+        )
+    }
 }

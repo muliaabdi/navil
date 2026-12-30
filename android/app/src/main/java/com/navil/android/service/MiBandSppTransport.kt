@@ -62,14 +62,16 @@ internal class MiBandSppTransport {
     }
 
     fun sendEncrypted(keys: MiWearProtocol.SessionKeys, plainPayload: ByteArray) {
-        writeRaw(
-            MiWearProtocol.encodeDataFrame(
+        synchronized(writeLock) {
+            val frame = MiWearProtocol.encodeDataFrame(
                 seq = nextSeq(),
                 channel = MiWearProtocol.CH_PB,
                 opcode = MiWearProtocol.OP_ENCRYPTED,
                 payload = MiWearProtocol.aes128Ctr(keys.encKey, plainPayload)
             )
-        )
+            output?.write(frame)
+            output?.flush()
+        }
     }
 
     fun readNextFrame(timeoutMs: Long): MiWearProtocol.Frame? {

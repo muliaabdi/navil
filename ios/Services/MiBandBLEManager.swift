@@ -92,6 +92,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private lazy var installer = MiBandRpkInstaller(link: self)
     private lazy var streamer = MiBandNavStreamer(link: self)
     var onBandCommand: ((String) -> Void)?
+    var onBandEvent: ((MiBandNavStreamer.BandProtocolEvent) -> Void)?
+    private(set) var bandVisible: Bool = true
+    private(set) var bandScreenWidth: Int = 192
+    private(set) var bandScreenHeight: Int = 490
 
     var hasSessionKeys: Bool { sessionKeys != nil }
 
@@ -387,6 +391,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         await streamer.sendNavFrame(jpegData: jpegData)
     }
 
+    func retransmitFrameChunks(frameId: Int, missingIndices: [Int]) async {
+        await streamer.retransmitFrameChunks(frameId: frameId, missingIndices: missingIndices)
+    }
+
     func installBundledRpk() async {
         await installer.install()
         if rpkStatus?.hasPrefix("RPK OK") == true {
@@ -616,9 +624,24 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             } else {
                 decoded = data.payload
             }
-            if let action = MiBandNavStreamer.extractBandCommandAction(from: decoded) {
-                appendLog("Band cmd: \(action)")
-                onBandCommand?(action)
+            if let event = MiBandNavStreamer.parseBandProtocolEvent(from: decoded) {
+                switch event {
+                case let .command(action):
+                    appendLog("Band cmd: \(action)")
+                    onBandCommand?(action)
+                    onBandEvent?(event)
+                case let .hello(width, height, version):
+                    bandScreenWidth = width
+                    bandScreenHeight = height
+                    appendLog("Band hello: \(width)x\(height) v\(version.isEmpty ? "?" : version)")
+                    onBandEvent?(event)
+                case let .visibility(visible):
+                    bandVisible = visible
+                    appendLog("Band visibility: \(visible ? "shown" : "hidden")")
+                    onBandEvent?(event)
+                case .frameAck, .pan, .recenter:
+                    onBandEvent?(event)
+                }
                 return
             }
             let cmd = MiWearProtocol.parsePb(decoded)

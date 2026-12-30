@@ -111,8 +111,10 @@ class DarkMapSyncPolicy {
     private var lastManeuver = ""
     private var lastRoute: RouteData? = null
     private var lastOrientation = ""
+    private var forcePending = false
 
     /** Returns true when an upload is due, and records these inputs as the last upload. */
+    @Synchronized
     fun shouldSend(
         nowMs: Long,
         center: GeoCoord,
@@ -124,19 +126,22 @@ class DarkMapSyncPolicy {
         val prev = lastCenter
         val headingDelta = abs(((headingDegrees - lastHeading + 540f) % 360f) - 180f)
         val elapsed = nowMs - lastTimeMs
+        val cooldownOk = elapsed >= BandConstants.MAP_MIN_INTERVAL_MS
         val due = prev == null ||
             lastRoute !== route ||
             lastManeuver != maneuver ||
             lastOrientation != orientation ||
             (
-                elapsed >= BandConstants.MAP_MIN_INTERVAL_MS && (
-                    headingDelta >= BandConstants.MAP_REFRESH_HEADING_DEGREES ||
+                cooldownOk && (
+                    forcePending ||
+                        headingDelta >= BandConstants.MAP_REFRESH_HEADING_DEGREES ||
                         metersBetween(prev, center) >= BandConstants.MAP_REFRESH_METERS ||
                         elapsed >= BandConstants.MAP_REFRESH_INTERVAL_MS
                 )
             )
         if (!due) return false
 
+        forcePending = false
         lastCenter = center
         lastTimeMs = nowMs
         lastHeading = headingDegrees
@@ -146,7 +151,15 @@ class DarkMapSyncPolicy {
         return true
     }
 
+    /** Schedules a fresh frame once [BandConstants.MAP_MIN_INTERVAL_MS] has elapsed. */
+    @Synchronized
+    fun forceNext() {
+        forcePending = true
+    }
+
+    @Synchronized
     fun reset() {
+        forcePending = false
         lastCenter = null
         lastTimeMs = 0L
         lastHeading = 0f

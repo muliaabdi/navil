@@ -17,8 +17,21 @@ final class MiBandNavStreamer {
         "ttsMuted", "arrowsOnly", "nextManeuver", "nextDistance",
         "roundaboutExit", "statusText"
     ]
+    enum BandProtocolEvent: Equatable {
+        case command(String)
+        case hello(width: Int, height: Int, version: String)
+        case visibility(Bool)
+        case frameAck(frameId: Int, ok: Bool, missing: [Int])
+        case pan(dx: Int, dy: Int)
+        case recenter
+    }
+
     private var frameGeneration: Int = 0
     private var lastUploadedJpeg: Data?
+    private var lastFrameId: Int = -1
+    private var lastFrameChunks: [String] = []
+    private var isTransmittingFrame = false
+    private static let maxRetransmitChunks = 8
 
     func resetStatusKeepalive() {
         lastStatusDate = .distantPast
@@ -110,17 +123,57 @@ final class MiBandNavStreamer {
     }
 
     static func extractBandCommandAction(from decodedData: Data) -> String? {
+        if case let .command(action) = parseBandProtocolEvent(from: decodedData) {
+            return action
+        }
+        return nil
+    }
+
+    static func parseBandProtocolEvent(from decodedData: Data) -> BandProtocolEvent? {
         guard let text = String(data: decodedData, encoding: .utf8),
-              text.contains("\"cmd\""),
-              let regex = cmdActionRegex else {
+              let start = text.firstIndex(of: "{"),
+              let end = text.lastIndex(of: "}"),
+              start < end,
+              let jsonData = text[start...end].data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
             return nil
         }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, options: [], range: range),
-              let actionRange = Range(match.range(at: 1), in: text) else {
+        let type = (obj["type"] as? String) ?? (obj["t"] as? String) ?? ""
+        switch type {
+        case "cmd":
+            guard let action = (obj["action"] as? String)?.trimmingCharacters(in: .whitespaces),
+                  !action.isEmpty,
+                  action.range(of: #"^[a-z_]+$"#, options: .regularExpression) != nil else {
+                return nil
+            }
+            return .command(action)
+        case "hi":
+            guard let rawW = obj["w"] as? Int, rawW > 0,
+                  let rawH = obj["h"] as? Int, rawH > 0 else {
+                return nil
+            }
+            let w = min(max(rawW, 120), 600)
+            let h = min(max(rawH, 120), 800)
+            let ver = (obj["ver"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return .hello(width: w, height: h, version: ver)
+        case "vis":
+            guard let on = obj["on"] as? Bool else { return nil }
+            return .visibility(on)
+        case "ack":
+            guard let id = obj["id"] as? Int, id >= 0 else { return nil }
+            let ok = (obj["ok"] as? Bool) ?? true
+            let miss = (obj["miss"] as? [Int])?.filter { $0 >= 0 } ?? []
+            return .frameAck(frameId: id, ok: ok, missing: miss)
+        case "pan":
+            guard obj["dx"] != nil || obj["dy"] != nil else { return nil }
+            let dx = min(max((obj["dx"] as? Int) ?? 0, -240), 240)
+            let dy = min(max((obj["dy"] as? Int) ?? 0, -240), 240)
+            return .pan(dx: dx, dy: dy)
+        case "recenter":
+            return .recenter
+        default:
             return nil
         }
-        return String(text[actionRange])
     }
 
     static func dedupSignature(
@@ -308,15 +361,38 @@ final class MiBandNavStreamer {
 
     func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data) async {
         guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
+        if jpegData.count > NavilConstants.mapMaxBytes {
+            link.appendLog("Map skipped: \(jpegData.count)B exceeds \(NavilConstants.mapMaxBytes)B cap")
+            return
+        }
         if jpegData == lastUploadedJpeg { return }
         frameGeneration += 1
         let gen = frameGeneration
+        while isTransmittingFrame && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
+            try? await Task.sleep(nanoseconds: 15_000_000)
+        }
+        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated, !link.isInstallingRpk else { return }
+        isTransmittingFrame = true
+        defer { isTransmittingFrame = false }
+
         let b64 = jpegData.base64EncodedString()
         let chunkSize = 480
         let total = (b64.count + chunkSize - 1) / chunkSize
         let id = frameCounter
         let started = Date()
         frameCounter += 1
+
+        var chunks: [String] = []
+        chunks.reserveCapacity(total)
+        let utf8 = b64.utf8
+        var chunkStart = utf8.startIndex
+        for _ in 0..<total {
+            let chunkEnd = utf8.index(chunkStart, offsetBy: chunkSize, limitedBy: utf8.endIndex) ?? utf8.endIndex
+            chunks.append(String(b64[chunkStart..<chunkEnd]))
+            chunkStart = chunkEnd
+        }
+        lastFrameId = id
+        lastFrameChunks = chunks
 
         func sendJson(_ obj: [String: Any]) {
             guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
@@ -326,13 +402,9 @@ final class MiBandNavStreamer {
         sendJson(["type": "jb", "id": id, "n": total])
         try? await Task.sleep(nanoseconds: 20_000_000)
 
-        let utf8 = b64.utf8
-        var chunkStart = utf8.startIndex
         for i in 0..<total {
             guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen else { return }
-            let chunkEnd = utf8.index(chunkStart, offsetBy: chunkSize, limitedBy: utf8.endIndex) ?? utf8.endIndex
-            sendJson(["type": "jc", "id": id, "i": i, "d": String(b64[chunkStart..<chunkEnd])])
-            chunkStart = chunkEnd
+            sendJson(["type": "jc", "id": id, "i": i, "d": chunks[i]])
             if link.hasPendingWrites {
                 // Sleeping alone lets chunks pile up on a slow link and reach the band in a burst.
                 while link.hasPendingWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
@@ -348,5 +420,30 @@ final class MiBandNavStreamer {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
         link.appendLog("Map #\(id): \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(jpegData.count)B, \(total) chunks")
+    }
+
+    func retransmitFrameChunks(
+        packageName: String = NavilConstants.bandPackage,
+        frameId: Int,
+        missingIndices: [Int]
+    ) async {
+        guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
+        guard frameId == lastFrameId, !lastFrameChunks.isEmpty else { return }
+        let gen = frameGeneration
+        guard !isTransmittingFrame else { return }
+        let valid = Array(Set(missingIndices.filter { $0 >= 0 && $0 < lastFrameChunks.count })).sorted().prefix(Self.maxRetransmitChunks)
+        guard !valid.isEmpty else { return }
+        isTransmittingFrame = true
+        defer { isTransmittingFrame = false }
+
+        for i in valid {
+            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen, frameId == lastFrameId else { return }
+            let obj: [String: Any] = ["type": "jc", "id": frameId, "i": i, "d": lastFrameChunks[i]]
+            if let data = try? JSONSerialization.data(withJSONObject: obj) {
+                link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
+            }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        link.appendLog("Retransmitted \(valid.count) chunk(s) for frame #\(frameId): \(Array(valid))")
     }
 }

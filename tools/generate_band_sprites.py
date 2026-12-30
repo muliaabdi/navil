@@ -346,24 +346,24 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
         img = render_tight_text_glyph(ch, d_font, 40, COLOR_DIST, d_base)
         dims[f"d_{ch}.png"] = save_rotated_rgba(img, OUT_DIR / f"d_{ch}.png", tight_h_pad=1)
 
-    # 3. Speed set: s_* (#5feed9) and s_red_* (#f87171) (Bold, upright height 32px)
-    s_font = find_font_for_cap_height(font_bold_path, target_cap_px=22)
-    s_base, s_mid, _ = compute_digit_metrics(s_font, 32)
+    # 3. Speed set: s_* (#5feed9) and s_red_* (#f87171) (Bold, upright height 58px)
+    s_font = find_font_for_cap_height(font_bold_path, target_cap_px=42)
+    s_base, s_mid, _ = compute_digit_metrics(s_font, 58)
     for prefix, color in [("s_", COLOR_SPEED), ("s_red_", COLOR_OVERSPEED)]:
         for digit in "0123456789":
-            img = render_tight_text_glyph(digit, s_font, 32, color, s_base)
+            img = render_tight_text_glyph(digit, s_font, 58, color, s_base)
             dims[f"{prefix}{digit}.png"] = save_rotated_rgba(img, OUT_DIR / f"{prefix}{digit}.png", tight_h_pad=1)
         dims[f"{prefix}dash.png"] = save_rotated_rgba(
-            render_dash(32, color, s_mid, bar_w_px=8.0, bar_h_px=3.2),
+            render_dash(58, color, s_mid, bar_w_px=14.0, bar_h_px=5.5),
             OUT_DIR / f"{prefix}dash.png",
             tight_h_pad=1,
         )
         dims[f"{prefix}kmh.png"] = save_rotated_rgba(
-            render_unit_label("km/h", font_bold_path, 48, 22, color, h_margin=2, v_margin=3),
+            render_unit_label("km/h", font_bold_path, 76, 32, color, h_margin=2, v_margin=3),
             OUT_DIR / f"{prefix}kmh.png",
         )
         dims[f"{prefix}mph.png"] = save_rotated_rgba(
-            render_unit_label("mph", font_bold_path, 48, 22, color, h_margin=2, v_margin=3),
+            render_unit_label("mph", font_bold_path, 76, 32, color, h_margin=2, v_margin=3),
             OUT_DIR / f"{prefix}mph.png",
         )
 
@@ -375,7 +375,7 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
 
     metrics = {
         "d_w": 40,
-        "s_w": 32,
+        "s_w": 58,
         "c_w": 22,
         "d_h": {k[2:-4]: v[1] for k, v in sorted(dims.items()) if k.startswith("d_")},
         "s_h": {k[2:-4]: v[1] for k, v in sorted(dims.items()) if k.startswith("s_") and not k.startswith("s_red_") and k not in ("s_kmh.png", "s_mph.png")},

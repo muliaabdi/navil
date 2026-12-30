@@ -41,8 +41,58 @@ final class BandStreamController {
         self.bleManager.onBandCommand = { [weak self] action in
             self?.handleBandCommand(action)
         }
+        self.bleManager.onBandEvent = { [weak self] event in
+            self?.handleBandEvent(event)
+        }
         self.navEngine.onStateChange = { [weak self] in
             self?.signalWake()
+        }
+    }
+
+    private var mapPanOffsetX: CGFloat = 0
+    private var mapPanOffsetY: CGFloat = 0
+    private var retransmitTask: Task<Void, Never>?
+    private var frameRetryCounts: [Int: Int] = [:]
+    private static let maxFrameRetransmitRetries = 2
+
+    private func handleBandEvent(_ event: MiBandNavStreamer.BandProtocolEvent) {
+        switch event {
+        case .hello:
+            break
+        case let .visibility(visible):
+            if visible {
+                forceNextMapRefresh()
+                signalWake()
+            }
+        case let .frameAck(frameId, ok, missing):
+            if ok {
+                frameRetryCounts.removeValue(forKey: frameId)
+                return
+            }
+            guard bleManager.bandVisible, !bleManager.isInstallingRpk, !missing.isEmpty else { return }
+            let count = frameRetryCounts[frameId] ?? 0
+            guard count < Self.maxFrameRetransmitRetries, retransmitTask == nil else { return }
+            frameRetryCounts[frameId] = count + 1
+            retransmitTask = Task { [weak self] in
+                guard let self else { return }
+                await self.bleManager.retransmitFrameChunks(frameId: frameId, missingIndices: missing)
+                self.retransmitTask = nil
+            }
+        case let .pan(dx, dy):
+            let isLandscape = orientation == "landscape"
+            let mapDx = isLandscape ? CGFloat(dy) : CGFloat(dx)
+            let mapDy = isLandscape ? CGFloat(-dx) : CGFloat(dy)
+            mapPanOffsetX = min(max(mapPanOffsetX + mapDx, -240), 240)
+            mapPanOffsetY = min(max(mapPanOffsetY + mapDy, -240), 240)
+            forceNextMapRefresh()
+            signalWake()
+        case .recenter:
+            mapPanOffsetX = 0
+            mapPanOffsetY = 0
+            forceNextMapRefresh()
+            signalWake()
+        case .command:
+            break
         }
     }
 
@@ -298,6 +348,14 @@ final class BandStreamController {
         try? await Task.sleep(nanoseconds: 650_000_000)
     }
 
+    private func forceNextMapRefresh() {
+        lastMapLocation = nil
+        lastMapOrientation = ""
+        lastMapHeading = 0
+        lastMapManeuver = ""
+        lastMapRouteId = nil
+    }
+
     private func resetMapCache() {
         lastMapLocation = nil
         lastMapDate = .distantPast
@@ -310,6 +368,11 @@ final class BandStreamController {
     private func enterStandby() {
         mapTask?.cancel()
         mapTask = nil
+        retransmitTask?.cancel()
+        retransmitTask = nil
+        frameRetryCounts.removeAll()
+        mapPanOffsetX = 0
+        mapPanOffsetY = 0
         inFlightMapManeuver = nil
         inFlightMapOrientation = nil
         if wasStreaming {
@@ -367,7 +430,11 @@ final class BandStreamController {
     }
 
     private func sendDarkMapIfNeeded() async {
-        guard let loc = navEngine.userLocation, bleManager.isAuthenticated, !bleManager.isInstallingRpk else { return }
+        guard let loc = navEngine.userLocation, bleManager.isAuthenticated, !bleManager.isInstallingRpk, bleManager.bandVisible else { return }
+        if navEngine.speedKmh > 5 && (mapPanOffsetX != 0 || mapPanOffsetY != 0) {
+            mapPanOffsetX = 0
+            mapPanOffsetY = 0
+        }
         let moved = lastMapLocation.map { loc.distance(from: $0) } ?? 999
         let elapsed = Date().timeIntervalSince(lastMapDate)
         let heading = navEngine.headingDegrees
@@ -395,7 +462,9 @@ final class BandStreamController {
             headingDegrees: heading,
             route: route,
             landscape: isLandscape,
-            zoom: zoom
+            zoom: zoom,
+            panOffsetX: mapPanOffsetX,
+            panOffsetY: mapPanOffsetY
         )
         guard !Task.isCancelled else { return }
         guard let jpeg else {

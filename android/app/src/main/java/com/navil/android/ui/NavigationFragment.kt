@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
@@ -48,7 +49,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +68,8 @@ class NavigationFragment : Fragment() {
     private var lastRouteGeometry: List<GeoCoord> = emptyList()
     private var routeOverlay: Polyline? = null
     private var markersOverlay: RouteMarkersOverlay? = null
+    private var sharedMarkerOverlay: Marker? = null
+    private var lastSharedMarker: PlaceResult? = null
     private var centeredOnce = false
     private var pendingAddStop = false
     private var defaultSearchHint: CharSequence? = null
@@ -313,6 +319,8 @@ class NavigationFragment : Fragment() {
             binding.resultsList.visibility = View.GONE
         }
 
+        binding.searchLoadingPill.visibility = if (state.isSearching) View.VISIBLE else View.GONE
+
         if (state.errorMessage != null) {
             binding.errorBanner.text = state.errorMessage
             binding.errorBanner.visibility = View.VISIBLE
@@ -322,10 +330,13 @@ class NavigationFragment : Fragment() {
 
         state.location?.let { loc ->
             if (!centeredOnce || state.isNavigating) {
-                binding.mapView.controller.setCenter(GeoPoint(loc.latitude, loc.longitude))
-                centeredOnce = true
+                if (state.sharedMarker == null || state.isNavigating) {
+                    binding.mapView.controller.setCenter(GeoPoint(loc.latitude, loc.longitude))
+                    centeredOnce = true
+                }
             }
         }
+        updateSharedMarkerOverlay(state.sharedMarker, state.isNavigating)
 
         binding.compassLockPill.setText(
             if (state.northUpLocked) R.string.compass_north_up else R.string.compass_heading_up
@@ -669,6 +680,121 @@ class NavigationFragment : Fragment() {
         binding.mapView.invalidate()
     }
 
+    private fun updateSharedMarkerOverlay(shared: PlaceResult?, isNavigating: Boolean) {
+        val overlays = binding.mapView.overlays
+        if (shared == null) {
+            sharedMarkerOverlay?.let {
+                it.closeInfoWindow()
+                overlays.remove(it)
+            }
+            sharedMarkerOverlay = null
+            lastSharedMarker = null
+            return
+        }
+        val existing = sharedMarkerOverlay
+        if (shared == lastSharedMarker && existing != null) {
+            if (isNavigating && existing.isInfoWindowShown) {
+                existing.closeInfoWindow()
+                binding.mapView.invalidate()
+            } else if (!isNavigating && !existing.isInfoWindowShown) {
+                binding.mapView.controller.setCenter(existing.position)
+                existing.showInfoWindow()
+                binding.mapView.invalidate()
+            }
+            return
+        }
+        lastSharedMarker = shared
+        existing?.let {
+            it.closeInfoWindow()
+            overlays.remove(it)
+        }
+        val ctx = context ?: return
+        val point = GeoPoint(shared.coord.latitude, shared.coord.longitude)
+        val overlay = Marker(binding.mapView).apply {
+            position = point
+            icon = ContextCompat.getDrawable(ctx, R.drawable.ic_shared_place_pin)
+            // Anchor teardrop tip (y≈40/46) onto the coordinate.
+            setAnchor(Marker.ANCHOR_CENTER, 40f / 46f)
+            setInfoWindowAnchor(Marker.ANCHOR_CENTER, 0.05f)
+            infoWindow = SharedPlaceInfoWindow(
+                mapView = binding.mapView,
+                place = shared,
+                onNavigate = { onSearchResultPicked(shared) },
+                onDismiss = { app.navigationRepository.clearSharedMarker() }
+            )
+            setOnMarkerClickListener { clicked, _ ->
+                if (clicked.isInfoWindowShown) {
+                    onSearchResultPicked(shared)
+                } else {
+                    clicked.showInfoWindow()
+                }
+                true
+            }
+        }
+        overlays.add(overlay)
+        sharedMarkerOverlay = overlay
+        if (!isNavigating) {
+            binding.mapView.controller.setCenter(point)
+            if (binding.mapView.zoomLevelDouble < 15.0) {
+                binding.mapView.controller.setZoom(16.0)
+            }
+            overlay.showInfoWindow()
+            centeredOnce = true
+        }
+        binding.mapView.invalidate()
+    }
+
+    private fun splitPlaceLabel(raw: String): Pair<String, String?> {
+        val trimmed = raw.trim()
+        val commaIndex = trimmed.indexOf(',')
+        if (commaIndex <= 0 || commaIndex >= trimmed.length - 1) {
+            return trimmed to null
+        }
+        val title = trimmed.substring(0, commaIndex).trim()
+        val subtitle = trimmed.substring(commaIndex + 1).trim().takeIf { it.isNotEmpty() }
+        return title to subtitle
+    }
+
+    private inner class SharedPlaceInfoWindow(
+        mapView: MapView,
+        private val place: PlaceResult,
+        private val onNavigate: () -> Unit,
+        private val onDismiss: () -> Unit
+    ) : InfoWindow(R.layout.view_shared_marker_info, mapView) {
+        override fun onOpen(item: Any?) {
+            val (shortTitle, parsedSubtitle) = splitPlaceLabel(place.name)
+            val fallbackSubtitle = place.subtitle
+                .trim()
+                .takeIf { it.isNotEmpty() && !it.equals(place.name.trim(), ignoreCase = true) }
+            val subtitleText = parsedSubtitle ?: fallbackSubtitle
+
+            val card = mView.findViewById<View>(R.id.shared_marker_card)
+            val titleView = mView.findViewById<TextView>(R.id.shared_marker_title)
+            val subtitleView = mView.findViewById<TextView>(R.id.shared_marker_subtitle)
+            val coordsView = mView.findViewById<TextView>(R.id.shared_marker_coords)
+            val navigateButton = mView.findViewById<TextView>(R.id.shared_marker_navigate)
+            val dismissButton = mView.findViewById<ImageButton>(R.id.shared_marker_dismiss)
+
+            titleView.text = shortTitle
+            if (subtitleText != null) {
+                subtitleView.text = subtitleText
+                subtitleView.visibility = View.VISIBLE
+            } else {
+                subtitleView.visibility = View.GONE
+            }
+            coordsView.text = String.format(Locale.US, "%.5f, %.5f", place.coord.latitude, place.coord.longitude)
+
+            card.setOnClickListener { onNavigate() }
+            navigateButton.setOnClickListener { onNavigate() }
+            dismissButton.setOnClickListener {
+                close()
+                onDismiss()
+            }
+        }
+
+        override fun onClose() = Unit
+    }
+
     private val markerScale get() = resources.displayMetrics.density * 1.2f
 
     private fun TurnManeuver.arrowIcon(): Int = when (this) {
@@ -1006,6 +1132,8 @@ class NavigationFragment : Fragment() {
         binding.mapView.onDetach()
         routeOverlay = null
         markersOverlay = null
+        sharedMarkerOverlay = null
+        lastSharedMarker = null
         lastRouteGeometry = emptyList()
         lastSearchLabels = emptyList()
         super.onDestroyView()

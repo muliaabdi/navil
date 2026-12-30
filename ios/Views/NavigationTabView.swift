@@ -38,6 +38,20 @@ struct NavigationTabView: View {
     }()
     private static let displayedModes: [TravelMode] = [.motor, .car, .walk]
 
+    private static func splitPlaceLabel(_ raw: String) -> (title: String, subtitle: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let comma = trimmed.firstIndex(of: ",") else {
+            return (trimmed, nil)
+        }
+        let title = String(trimmed[..<comma]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let after = trimmed.index(after: comma)
+        let rest = String(trimmed[after...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.isEmpty {
+            return (trimmed, nil)
+        }
+        return (title, rest.isEmpty ? nil : rest)
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -121,6 +135,83 @@ struct NavigationTabView: View {
             } else {
                 UserAnnotation()
             }
+            if let marker = navEngine.sharedMarker {
+                Annotation("", coordinate: marker.coordinate, anchor: .bottom) {
+                    let parts = Self.splitPlaceLabel(marker.name)
+                    VStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(parts.title)
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(palette.ink)
+                                        .lineLimit(1)
+                                    if let subtitle = parts.subtitle {
+                                        Text(subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(palette.muted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                Button {
+                                    navEngine.clearSharedMarker()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(palette.muted)
+                                        .frame(width: 24, height: 24)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Dismiss marker")
+                            }
+
+                            HStack(spacing: 8) {
+                                Text(String(format: "%.5f, %.5f", marker.coordinate.latitude, marker.coordinate.longitude))
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                Spacer(minLength: 4)
+
+                                Button {
+                                    Task {
+                                        query = marker.name
+                                        await navEngine.calculateRoute(to: marker.mapItem)
+                                        await refreshBandFrame()
+                                    }
+                                } label: {
+                                    Text("Navigate")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(palette.onPrimary)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(palette.primary, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(12)
+                        .frame(width: 256)
+                        .background(
+                            palette.surface,
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(palette.border, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(palette.isDark ? 0.35 : 0.14), radius: 10, x: 0, y: 4)
+
+                        SharedPlacePinView(color: palette.primary)
+                            .accessibilityLabel("\(parts.title)")
+                    }
+                }
+            }
             if let route = navEngine.activeRoute {
                 MapPolyline(route.polyline)
                     .stroke(palette.primary, lineWidth: 6)
@@ -146,6 +237,13 @@ struct NavigationTabView: View {
         // Arrowheads are screen views, so they counter the map's rotation.
         .onMapCameraChange(frequency: .continuous) { context in
             mapHeading = context.camera.heading
+        }
+        .onChange(of: navEngine.sharedMarker) { _, marker in
+            guard let marker else { return }
+            cameraPosition = .region(MKCoordinateRegion(
+                center: marker.coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+            ))
         }
         .onChange(of: navEngine.userLocation) { _, location in
             guard navEngine.isSimulating, let location else { return }
@@ -280,6 +378,7 @@ struct NavigationTabView: View {
                         query = ""
                         lastAutoSearchQuery = ""
                         navEngine.searchResults = []
+                        navEngine.clearSharedMarker()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.subheadline)
@@ -1258,5 +1357,66 @@ private struct SavedPlacesSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct SharedPlacePinView: View {
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Ellipse()
+                .fill(Color.black.opacity(0.18))
+                .frame(width: 14, height: 5)
+                .offset(y: 1)
+
+            ZStack(alignment: .top) {
+                TeardropPinShape()
+                    .fill(color)
+                    .overlay(
+                        TeardropPinShape()
+                            .stroke(Color.white, lineWidth: 2.4)
+                    )
+                    .frame(width: 28, height: 38)
+                    .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 2)
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 10, height: 10)
+                    .offset(y: 9)
+            }
+            .padding(.bottom, 2)
+        }
+        .frame(width: 34, height: 42)
+    }
+}
+
+private struct TeardropPinShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let cx = rect.midX
+        let r = w / 2
+        var path = Path()
+        path.move(to: CGPoint(x: cx, y: h))
+        path.addCurve(
+            to: CGPoint(x: rect.minX, y: r),
+            control1: CGPoint(x: cx - w * 0.28, y: h * 0.72),
+            control2: CGPoint(x: rect.minX, y: r + h * 0.16)
+        )
+        path.addArc(
+            center: CGPoint(x: cx, y: r),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        path.addCurve(
+            to: CGPoint(x: cx, y: h),
+            control1: CGPoint(x: rect.maxX, y: r + h * 0.16),
+            control2: CGPoint(x: cx + w * 0.28, y: h * 0.72)
+        )
+        path.closeSubpath()
+        return path
     }
 }

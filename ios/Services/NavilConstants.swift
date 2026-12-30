@@ -6,8 +6,8 @@ enum NavilConstants {
     static let bandPackage = "com.bandnav.band"
     static let rpkResourceName = "navil"
     /// Keep in step with `versionName` / `versionCode` in band-app/src/manifest.json.
-    static let bundledRpkVersionName = "0.9.45"
-    static let bundledRpkVersionCode = 71
+    static let bundledRpkVersionName = "0.9.52"
+    static let bundledRpkVersionCode = 78
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
     static let httpUserAgent = "Navil-iOS/\(bundledRpkVersionName) (com.bandnav)"

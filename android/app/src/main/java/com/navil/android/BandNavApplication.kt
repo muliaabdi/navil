@@ -55,14 +55,19 @@ class BandNavApplication : Application() {
     private lateinit var universalWatchNotifier: UniversalWatchNotifier
     private var tileFetchJob: Job? = null
     private var speedLimitJob: Job? = null
+    private val retransmitLock = Any()
+    private var retransmitJob: Job? = null
+    private val retransmitRetries = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     @Volatile private var autoSpeedLimitKmh: Int = 0
     @Volatile private var lastSpeedLimitLookupCoord: GeoCoord? = null
     @Volatile private var lastBatteryReadMs: Long = 0L
+    @Volatile private var mapPanOffsetX: Float = 0f
+    @Volatile private var mapPanOffsetY: Float = 0f
     @Volatile private var cachedBatteryPct: Int = -1
     private var batteryManager: BatteryManager? = null
 
     fun resetMapSync() {
-        darkMapPolicy.reset()
+        darkMapPolicy.forceNext()
     }
 
     fun onCallAlert(state: String, caller: String, app: String) {
@@ -131,6 +136,7 @@ class BandNavApplication : Application() {
         )
         sppClient = MiBandSppClient(this)
         sppClient.onBandCommand = { action -> handleBandCommand(action) }
+        sppClient.onBandEvent = { event -> handleBandEvent(event) }
         voiceGuidance = VoiceGuidanceService(this)
         universalWatchNotifier = UniversalWatchNotifier(this)
         val connectivity = getSystemService(ConnectivityManager::class.java)
@@ -238,14 +244,16 @@ class BandNavApplication : Application() {
                         voiceGuidance.stop()
                     }
                     if (preferences.universalNotifEnabled) {
-                        if (universalNotifPolicy.shouldNotify(
-                                nowMs = nowMs,
-                                maneuver = navStep.maneuver,
-                                distanceMeters = navStep.distanceMeters,
-                                streetName = navStep.streetName,
-                                isOffRoute = state.isOffRoute
-                            )
-                        ) {
+                        val decision = universalNotifPolicy.resolveUpdate(
+                            nowMs = nowMs,
+                            maneuver = navStep.maneuver,
+                            distanceMeters = navStep.distanceMeters,
+                            streetName = navStep.streetName,
+                            distanceText = navStep.formattedDistance(),
+                            hudStatus = hudStatus,
+                            isOffRoute = state.isOffRoute
+                        )
+                        if (decision.shouldPost) {
                             val (title, body) = AsciiNotificationFormatter.formatTurnCard(
                                 maneuver = navStep.maneuver,
                                 distanceText = navStep.formattedDistance(),
@@ -254,7 +262,7 @@ class BandNavApplication : Application() {
                                 isOffRoute = state.isOffRoute,
                                 offRouteMeters = state.offRouteMeters
                             )
-                            universalWatchNotifier.post(title, body)
+                            universalWatchNotifier.post(title, body, alert = decision.alert)
                         }
                     } else {
                         universalNotifPolicy.reset()
@@ -306,9 +314,9 @@ class BandNavApplication : Application() {
                             isOffRoute = state.isOffRoute,
                             vibrateMode = vibMode
                         )
-                        // Force an immediate fresh dark map frame upon waking before an upcoming turn.
+                        // Force a fresh dark map frame upon waking before an upcoming turn.
                         if (wasSleeping && !shouldSleep) {
-                            darkMapPolicy.reset()
+                            darkMapPolicy.forceNext()
                         }
                         wasSleeping = shouldSleep
                         val nextStep = state.nextStep
@@ -403,6 +411,11 @@ class BandNavApplication : Application() {
                     mapJob?.cancel()
                     mapJob = null
                     inFlightMapManeuver = null
+                    synchronized(retransmitLock) {
+                        retransmitJob?.cancel()
+                        retransmitJob = null
+                        retransmitRetries.clear()
+                    }
                     if (wasStreaming && sppClient.isAuthenticated) {
                         sppClient.sendNavIdle(
                             phoneBat = readPhoneBatteryPct(),
@@ -470,7 +483,11 @@ class BandNavApplication : Application() {
         orientation: String,
         zoom: Int
     ) {
-        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated) return
+        if (center == null || sppClient.isInstallingRpk || !sppClient.isAuthenticated || !sppClient.bandVisible) return
+        if (navigationRepository.state.value.speedKmh > 5 && (mapPanOffsetX != 0f || mapPanOffsetY != 0f)) {
+            mapPanOffsetX = 0f
+            mapPanOffsetY = 0f
+        }
         val due = darkMapPolicy.shouldSend(
             System.currentTimeMillis(), center, headingDegrees, route, maneuver, orientation
         )
@@ -486,13 +503,76 @@ class BandNavApplication : Application() {
                 landscape = isLandscape,
                 jpegQuality = 62,
                 zoom = zoom,
+                panOffsetX = mapPanOffsetX,
+                panOffsetY = mapPanOffsetY,
                 onTileNeeded = { z, x, y -> missingTiles.add(Triple(z, x, y)) }
             )
         }
         fetchTilesInBackground(missingTiles)
         _latestDarkMap.value = frame.bitmap
-        if (!sppClient.isInstallingRpk && sppClient.isAuthenticated) {
+        if (frame.jpegBytes.size > BandConstants.MAP_MAX_BYTES) {
+            bleManager.logExternal("Map frame skipped (${frame.jpegBytes.size}B > ${BandConstants.MAP_MAX_BYTES}B cap)")
+            return
+        }
+        if (!sppClient.isInstallingRpk && sppClient.isAuthenticated && sppClient.bandVisible) {
             sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
+        }
+    }
+
+    private fun handleBandEvent(event: MiBandSppClient.BandProtocolEvent) {
+        when (event) {
+            is MiBandSppClient.BandProtocolEvent.Hello -> {
+                bleManager.logExternal("Band hello: ${event.width}x${event.height} v${event.version.ifBlank { "?" }}")
+            }
+            is MiBandSppClient.BandProtocolEvent.Visibility -> {
+                bleManager.logExternal("Band visibility: ${if (event.visible) "shown" else "hidden"}")
+                if (event.visible) {
+                    darkMapPolicy.forceNext()
+                }
+            }
+            is MiBandSppClient.BandProtocolEvent.FrameAck -> {
+                if (event.ok) {
+                    retransmitRetries.remove(event.frameId)
+                } else if (event.missing.isNotEmpty() && sppClient.bandVisible && !sppClient.isInstallingRpk) {
+                    synchronized(retransmitLock) {
+                        if (retransmitJob?.isActive != true) {
+                            val attempts = retransmitRetries.getOrDefault(event.frameId, 0)
+                            if (attempts < MAX_FRAME_RETRANSMIT_RETRIES) {
+                                retransmitRetries[event.frameId] = attempts + 1
+                                if (retransmitRetries.size > 16) {
+                                    retransmitRetries.keys
+                                        .filter { it < event.frameId - 4 }
+                                        .forEach { retransmitRetries.remove(it) }
+                                }
+                                retransmitJob = appScope.launch {
+                                    if (!sppClient.bandVisible || sppClient.isInstallingRpk) return@launch
+                                    sppClient.retransmitFrameChunks(
+                                        frameId = event.frameId,
+                                        missingIndices = event.missing
+                                    ) { msg -> bleManager.logExternal(msg) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            is MiBandSppClient.BandProtocolEvent.Pan -> {
+                val isLandscape = preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
+                // Landscape bitmap is rotated 90 deg CW on band, so un-rotate touch deltas into map space.
+                val mapDx = if (isLandscape) event.dy.toFloat() else event.dx.toFloat()
+                val mapDy = if (isLandscape) -event.dx.toFloat() else event.dy.toFloat()
+                mapPanOffsetX = (mapPanOffsetX + mapDx).coerceIn(-240f, 240f)
+                mapPanOffsetY = (mapPanOffsetY + mapDy).coerceIn(-240f, 240f)
+                darkMapPolicy.forceNext()
+                bleManager.logExternal("Band pan: (${mapPanOffsetX.toInt()}, ${mapPanOffsetY.toInt()})")
+            }
+            is MiBandSppClient.BandProtocolEvent.Recenter -> {
+                mapPanOffsetX = 0f
+                mapPanOffsetY = 0f
+                darkMapPolicy.forceNext()
+                bleManager.logExternal("Band recenter")
+            }
+            is MiBandSppClient.BandProtocolEvent.Command -> Unit
         }
     }
 
@@ -505,19 +585,19 @@ class BandNavApplication : Application() {
                     preferences.bandMapZoom + 1
                 }
                 preferences.bandMapZoom = next
-                darkMapPolicy.reset()
+                darkMapPolicy.forceNext()
                 bleManager.logExternal("Band command: map zoom -> $next")
             }
             "toggle_north_up" -> {
                 val next = !preferences.northUpLocked
                 navigationRepository.setNorthUpLocked(next)
-                darkMapPolicy.reset()
+                darkMapPolicy.forceNext()
                 bleManager.logExternal("Band command: north-up -> $next")
             }
             "toggle_arrows_only" -> {
                 val next = !preferences.arrowsOnly
                 preferences.arrowsOnly = next
-                if (!next) darkMapPolicy.reset()
+                if (!next) darkMapPolicy.forceNext()
                 bleManager.logExternal("Band command: arrows-only -> $next")
             }
             "stop_nav" -> {
@@ -554,7 +634,11 @@ class BandNavApplication : Application() {
     private fun fetchTilesInBackground(tiles: List<Triple<Int, Int, Int>>) {
         if (tiles.isEmpty() || tileFetchJob?.isActive == true) return
         tileFetchJob = appScope.launch(Dispatchers.IO) {
-            if (TileRepository.fetchTiles(tiles)) darkMapPolicy.reset()
+            if (TileRepository.fetchTiles(tiles)) darkMapPolicy.forceNext()
         }
+    }
+
+    private companion object {
+        const val MAX_FRAME_RETRANSMIT_RETRIES = 2
     }
 }

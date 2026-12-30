@@ -178,11 +178,18 @@ object AsciiNotificationFormatter {
 }
 
 /**
- * Deduplicates legacy watch notifications: fires immediately on start or maneuver
- * change, at 200 m and 50 m milestones, and on off-route with a 25 s cooldown.
+ * Deduplicates legacy watch notifications: alerts (vibrates) on start,
+ * maneuver change (direction or normalized street), 200 m / 50 m milestones,
+ * and off-route with a 25 s cooldown; refreshes distance/ETA changes silently.
  */
+data class UniversalNotifDecision(
+    val shouldPost: Boolean,
+    val alert: Boolean
+)
+
 class UniversalNotifPolicy {
     private var lastTurnKey: String? = null
+    private var lastPayloadKey: String? = null
     private var notified200m = false
     private var notified50m = false
     private var hasNotifiedOffRoute = false
@@ -194,42 +201,81 @@ class UniversalNotifPolicy {
         distanceMeters: Double,
         streetName: String,
         isOffRoute: Boolean
-    ): Boolean {
+    ): Boolean = resolveUpdate(
+        nowMs = nowMs,
+        maneuver = maneuver,
+        distanceMeters = distanceMeters,
+        streetName = streetName,
+        distanceText = "",
+        hudStatus = "",
+        isOffRoute = isOffRoute
+    ).alert
+
+    fun resolveUpdate(
+        nowMs: Long,
+        maneuver: TurnManeuver,
+        distanceMeters: Double,
+        streetName: String,
+        distanceText: String,
+        hudStatus: String,
+        isOffRoute: Boolean
+    ): UniversalNotifDecision {
+        val normalizedStreet = normalizeStreet(streetName)
+        val payloadKey = "${maneuver.name}|$normalizedStreet|${distanceText.trim()}|${hudStatus.trim()}|$isOffRoute"
+
         if (isOffRoute) {
             if (!hasNotifiedOffRoute || nowMs - lastOffRouteMs >= OFF_ROUTE_COOLDOWN_MS) {
                 hasNotifiedOffRoute = true
                 lastOffRouteMs = nowMs
-                return true
+                lastPayloadKey = payloadKey
+                return UniversalNotifDecision(shouldPost = true, alert = true)
             }
-            return false
+            return if (payloadKey != lastPayloadKey) {
+                lastPayloadKey = payloadKey
+                UniversalNotifDecision(shouldPost = true, alert = false)
+            } else {
+                UniversalNotifDecision(shouldPost = false, alert = false)
+            }
         }
 
-        val turnKey = "${maneuver.name}_$streetName"
+        val turnKey = "${maneuver.name}_$normalizedStreet"
         if (turnKey != lastTurnKey) {
             lastTurnKey = turnKey
+            lastPayloadKey = payloadKey
             notified200m = distanceMeters <= VoiceGuidancePolicy.APPROACH_THRESHOLD_M
             notified50m = distanceMeters <= VoiceGuidancePolicy.IMMEDIATE_THRESHOLD_M
-            return true
+            return UniversalNotifDecision(shouldPost = true, alert = true)
         }
         if (distanceMeters <= VoiceGuidancePolicy.IMMEDIATE_THRESHOLD_M && !notified50m) {
             notified50m = true
             notified200m = true
-            return true
+            lastPayloadKey = payloadKey
+            return UniversalNotifDecision(shouldPost = true, alert = true)
         }
         if (distanceMeters <= VoiceGuidancePolicy.APPROACH_THRESHOLD_M && !notified200m) {
             notified200m = true
-            return true
+            lastPayloadKey = payloadKey
+            return UniversalNotifDecision(shouldPost = true, alert = true)
         }
-        return false
+        return if (payloadKey != lastPayloadKey) {
+            lastPayloadKey = payloadKey
+            UniversalNotifDecision(shouldPost = true, alert = false)
+        } else {
+            UniversalNotifDecision(shouldPost = false, alert = false)
+        }
     }
 
     fun reset() {
         lastTurnKey = null
+        lastPayloadKey = null
         notified200m = false
         notified50m = false
         hasNotifiedOffRoute = false
         lastOffRouteMs = 0L
     }
+
+    private fun normalizeStreet(streetName: String): String =
+        streetName.trim().lowercase().replace(Regex("\\s+"), " ")
 
     companion object {
         const val OFF_ROUTE_COOLDOWN_MS = 25_000L

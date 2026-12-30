@@ -12,15 +12,21 @@ import com.navil.android.R
 
 /**
  * Posts high-priority pure-ASCII notifications so legacy watches mirror turn
- * cues and buzz on every update without relying on the Mi Band 9 SPP protocol.
+ * cues. Distance/ETA refreshes stay silent while new maneuvers/milestones buzz.
  */
 class UniversalWatchNotifier(context: Context) {
     private val appContext = context.applicationContext
+    private var hasActiveNotification = false
 
-    fun post(title: String, body: String) {
+    fun post(title: String, body: String, alert: Boolean = true) {
         if (!canPostNotifications()) return
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureChannel(nm)
+        // Clear before posting a new maneuver alert so watches re-buzz cleanly
+        // even with setOnlyAlertOnce(true) keeping silent refreshes quiet.
+        if (alert && hasActiveNotification) {
+            runCatching { nm.cancel(NOTIFICATION_ID) }
+        }
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -28,16 +34,18 @@ class UniversalWatchNotifier(context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            // Legacy watches only buzz when the notification re-alerts on updates.
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(!alert)
             .setAutoCancel(true)
             .build()
         runCatching {
             nm.notify(NOTIFICATION_ID, notification)
+            hasActiveNotification = true
         }
     }
 
     fun cancel() {
+        hasActiveNotification = false
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching {
             nm.cancel(NOTIFICATION_ID)

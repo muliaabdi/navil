@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="38dp"
+    android:height="46dp"
+    android:viewportWidth="38"
+    android:viewportHeight="46">
+    <!-- Ground contact shadow -->
+    <path
+        android:fillColor="#000000"
+        android:fillAlpha="0.18"
+        android:pathData="M19,40.5 a6.5,2.2 0 1,0 0.001,0 Z" />
+    <!-- Teardrop pin body with crisp white border -->
+    <path
+        android:fillColor="@color/navil_primary"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M19,3 C11.27,3 5,9.27 5,17 C5,26.8 16.4,37.8 18.25,39.55 C18.67,39.95 19.33,39.95 19.75,39.55 C21.6,37.8 33,26.8 33,17 C33,9.27 26.73,3 19,3 Z" />
+    <!-- Inner white dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,12 A5,5 0 1,0 19,22 A5,5 0 1,0 19,12 Z" />
+</vector>

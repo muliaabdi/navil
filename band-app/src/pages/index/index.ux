@@ -23,7 +23,7 @@
         <text class="distance">{{distance}}</text>
         <text if="{{street}}" class="street">{{street}}</text>
       </div>
-      <div if="{{!arrowsOnly}}" class="p-bg-wrap" onclick="cycleZoom">
+      <div if="{{!arrowsOnly}}" class="p-bg-wrap" ontouchstart="onMapTouchStart" ontouchend="onMapTouchEnd">
         <image if="{{showMapImage}}" class="top-map-portrait" src="{{mapSrc}}"></image>
       </div>
       <div if="{{!arrowsOnly}}" class="p-bottom-card">
@@ -38,14 +38,10 @@
             <text class="unit-muted">{{remUnit}}</text>
           </div>
         </div>
-        <div if="{{showProgress}}" class="progress-track">
-          <div for="{{portProgSegs}}" style="width:{{$item.w}}px;height:5px;background-color:{{$item.color}};"></div>
-        </div>
-        <div if="{{!showProgress}}" class="p-prog-placeholder"></div>
       </div>
 
       <stack if="{{arrowsOnly}}" class="p-ao-rally-wrap">
-        <image class="p-ao-arc" src="/common/rally_arc.png"></image>
+        <image class="p-ao-arc" src="{{rallyArcSrc}}"></image>
         <div class="p-ao-rally-col">
           <div class="p-ao-rally-top">
             <stack class="p-ao-arrow-wrap">
@@ -67,8 +63,8 @@
             </div>
             <div class="p-ao-next-slot">
               <div if="{{showNextTurn && !showActions}}" class="p-ao-next-pill">
-                <image class="next-arrow" src="{{nextArrowSrc}}"></image>
-                <text if="{{nextDistance}}" class="next-dist">{{nextDistance}}</text>
+                <image class="p-ao-next-arrow" src="{{nextArrowSrc}}"></image>
+                <text if="{{nextDistance}}" class="p-ao-next-dist">{{nextDistance}}</text>
               </div>
             </div>
           </div>
@@ -106,7 +102,7 @@
           <image if="{{landExitSrc}}" class="land-exit-badge" src="{{landExitSrc}}"></image>
         </stack>
       </div>
-      <div if="{{!arrowsOnly}}" class="l-tile-map" onclick="cycleZoom">
+      <div if="{{!arrowsOnly}}" class="l-tile-map" ontouchstart="onMapTouchStart" ontouchend="onMapTouchEnd">
         <image if="{{showMapImage}}" class="top-map-landscape" src="{{mapSrc}}"></image>
       </div>
       <div if="{{!arrowsOnly}}" class="l-tile-speed" onclick="toggleArrowsOnly">
@@ -117,7 +113,7 @@
       </div>
 
       <!-- Concept B Rally Cockpit Landscape Arrows-Only (pure #000000 open canvas + curved arc) -->
-      <image if="{{arrowsOnly}}" class="l-ao-arc" src="/common/rally_arc_land.png"></image>
+      <image if="{{arrowsOnly}}" class="l-ao-arc" src="{{rallyArcLandSrc}}"></image>
       <div if="{{arrowsOnly}}" class="l-ao-rally-left" onclick="cycleZoom">
         <stack class="l-ao-arrow-wrap">
           <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
@@ -133,10 +129,6 @@
         <div class="l-ao-speed-digits">
           <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
-      </div>
-
-      <div if="{{!arrowsOnly && showProgress}}" class="l-horiz-progress-rail">
-        <div for="{{landProgSegs}}" style="width:4px;height:{{$item.w}}px;background-color:{{$item.color}};"></div>
       </div>
     </stack>
 
@@ -188,8 +180,6 @@ function buildArrowMap(dir) {
 const ARROWS = buildArrowMap('arrows')
 const LAND_ARROWS = buildArrowMap('arrows_land')
 
-const PROGRESS_TRACK_PORTRAIT = 120
-const PROGRESS_TRACK_LAND = 94
 const RX_TIMEOUT_MS = 10000
 const MAX_MAP_B64_LEN = 16384
 const MAX_CHUNKS = 32
@@ -207,10 +197,10 @@ function clampStr(val, maxLen) {
 }
 
 const D_W = 40
-const S_W = 32
+const S_W = 58
 const C_W = 22
 const D_H = { '0': 21, '1': 15, '2': 22, '3': 22, '4': 22, '5': 21, '6': 22, '7': 22, '8': 21, '9': 21, colon: 9, dash: 14, dot: 9, f: 16, i: 9, k: 22, m: 32, t: 15 }
-const S_H = { '0': 17, '1': 12, '2': 18, '3': 17, '4': 18, '5': 17, '6': 17, '7': 18, '8': 17, '9': 17, dash: 12 }
+const S_H = { '0': 30, '1': 20, '2': 31, '3': 31, '4': 32, '5': 30, '6': 32, '7': 31, '8': 31, '9': 30, dash: 18 }
 const C_H = { '0': 12, '1': 9, '2': 14, '3': 13, '4': 14, '5': 12, '6': 12, '7': 13, '8': 12, '9': 12, colon: 6, dash: 10, dot: 6 }
 
 function speedUnitSprite(unit, overspeed) {
@@ -219,39 +209,38 @@ function speedUnitSprite(unit, overspeed) {
   return u.indexOf('mph') >= 0 ? `/common/sprites/${prefix}_mph.png` : `/common/sprites/${prefix}_kmh.png`
 }
 
-const PROG_STEPS = [
-  { start: 0.0, end: 0.25, color: '#1668f3' },
-  { start: 0.25, end: 0.5, color: '#3b82f6' },
-  { start: 0.5, end: 0.75, color: '#60a5fa' },
-  { start: 0.75, end: 1.0, color: '#3b82f6' }
-]
-
-function buildProgressSegments(pct, totalWidth, mode) {
-  const clamped = Math.min(100, Math.max(0, pct))
-  if (clamped <= 0) return []
-  const filled = Math.max(6, Math.round((totalWidth * clamped) / 100))
-  if (mode === 'offroute' || mode === 'overspeed') {
-    return [{ w: filled, color: mode === 'offroute' ? '#f59e0b' : '#f87171' }]
-  }
-  const segs = []
-  let used = 0
-  for (let i = 0; i < PROG_STEPS.length; i++) {
-    const s = PROG_STEPS[i]
-    const segEndPx = (i === PROG_STEPS.length - 1) ? totalWidth : Math.round(totalWidth * s.end)
-    if (filled <= used) break
-    const target = Math.min(filled, segEndPx)
-    const w = target - used
-    if (w > 0) {
-      segs.push({ w: w, color: s.color })
-      used += w
-    }
-  }
-  return segs
-}
-
 function resolveLandExitSprite(exitNum) {
   const n = (typeof exitNum === 'number' && isFinite(exitNum)) ? Math.floor(exitNum) : 0
   return (n >= 1 && n <= 9) ? `/common/sprites/e_${n}.png` : ''
+}
+
+function parseDistanceMeters(text) {
+  const m = String(text || '').match(/([0-9]+(?:\.[0-9]+)?)\s*(km|mi|ft|m)\b/i)
+  if (!m) return -1
+  const val = parseFloat(m[1])
+  if (!isFinite(val) || val < 0) return -1
+  const u = m[2].toLowerCase()
+  if (u === 'km') return val * 1000
+  if (u === 'mi') return val * 1609.34
+  if (u === 'ft') return val * 0.3048
+  return val
+}
+
+function resolveRallyArcStep(distanceText, progressPct, isVibrate) {
+  if (isVibrate) return 5
+  const meters = parseDistanceMeters(distanceText)
+  if (meters >= 0) {
+    if (meters <= 25) return 5
+    if (meters <= 60) return 4
+    if (meters <= 120) return 3
+    if (meters <= 220) return 2
+    if (meters <= 400) return 1
+    return 0
+  }
+  if (typeof progressPct === 'number' && isFinite(progressPct) && progressPct >= 0) {
+    return Math.min(5, Math.max(0, Math.round(progressPct / 20)))
+  }
+  return 0
 }
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -367,10 +356,9 @@ export default {
     status: 'Standby',
     statusColor: '#3b82f6',
     arrowsOnly: false,
+    rallyArcSrc: '/common/rally_arc_0.png',
+    rallyArcLandSrc: '/common/rally_arc_land_0.png',
     showMapImage: false,
-    showProgress: false,
-    landProgSegs: [],
-    portProgSegs: [],
     isSleeping: false,
     isIdle: true,
     showPortrait: false,
@@ -398,9 +386,13 @@ export default {
     this._conn = null
     this._mapWriting = false
     this._mapWriteStartedAt = 0
+    this._mapWriteWarned = false
     this._mapWriteToken = 0
     this._prevMapUri = ''
     this._pendingMap = null
+    this._ackTimer = null
+    this._helloVisTimer = null
+    this._deleteTimers = []
     this._lastNavStatus = 'Live'
     this._isPortrait = true
     this._isLandscape = false
@@ -411,12 +403,12 @@ export default {
     this._gpsOk = null
     this._offRoute = false
     this._isOverspeed = false
-    this._progPct = 0
-    this._progMode = 'gradient'
-    this._lastProgKey = ''
+    this._arcStep = 0
+    this._lastProgress = -1
     this._pStreet = ''
     this._pSpeedColor = '#ffffff'
     this._pArrowSrc = ARROWS.STRAIGHT
+    this._lArrowSrc = LAND_ARROWS.STRAIGHT
     this._pNextArrowSrc = ''
     this._pNextDistance = ''
     this._pShowNextTurn = false
@@ -428,6 +420,7 @@ export default {
     this._conn = conn
     conn.onmessage = (event) => this.handleMessage(event)
     conn.onopen = () => {
+      this.scheduleHelloAndVisibility(this._appShown)
       if (this.isIdle) {
         this._pStatus = 'Connected'
         if (this.status !== 'Connected') this.status = 'Connected'
@@ -503,7 +496,6 @@ export default {
     if (!this.isIdle) this.isIdle = true
     if (this.showPortrait) this.showPortrait = false
     if (this.showLandscape) this.showLandscape = false
-    if (this.showProgress) this.showProgress = false
     if (this.showActions) this.showActions = false
     if (this.ttsMuted) this.ttsMuted = false
     if (this.roundaboutExit !== 0) this.roundaboutExit = 0
@@ -520,11 +512,10 @@ export default {
       if (this.statusColor !== '#3b82f6') this.statusColor = '#3b82f6'
     }
     this._isOverspeed = false
-    this._progPct = 0
-    this._progMode = 'gradient'
-    this._lastProgKey = ''
-    this.landProgSegs = []
-    this.portProgSegs = []
+    this._arcStep = 0
+    this._lastProgress = -1
+    if (this.rallyArcSrc !== '/common/rally_arc_0.png') this.rallyArcSrc = '/common/rally_arc_0.png'
+    if (this.rallyArcLandSrc !== '/common/rally_arc_land_0.png') this.rallyArcLandSrc = '/common/rally_arc_land_0.png'
     this._lastNavStatus = 'Live'
     this._pStreet = ''
     this._pSpeedColor = '#ffffff'
@@ -537,8 +528,6 @@ export default {
     const old = this.mapSrc
     const prev = this._prevMapUri
     this._prevMapUri = ''
-    this._mapWriting = false
-    this._mapWriteStartedAt = 0
     this._mapWriteToken++
     this._pendingMap = null
     if (this.mapSrc !== '') this.mapSrc = ''
@@ -546,10 +535,10 @@ export default {
     if (this.status !== 'Standby') this.status = 'Standby'
     this.updateStatusBadge(msg)
     if (old) {
-      try { file.delete({ uri: old }) } catch (e) {}
+      this.scheduleDeleteFile(old, 250)
     }
     if (prev && prev !== old) {
-      try { file.delete({ uri: prev }) } catch (e) {}
+      this.scheduleDeleteFile(prev, 250)
     }
   },
   handleOrientation(orientation) {
@@ -563,13 +552,16 @@ export default {
     if (!this.isIdle) {
       if (this.showLandscape !== land) this.showLandscape = land
       if (this.showPortrait !== !land) this.showPortrait = !land
-      if (!land) this.flushPortraitState()
-      this.syncProgressBars(true)
+      if (land) this.flushLandscapeState()
+      else this.flushPortraitState()
     }
   },
   handleNav(msg) {
     if (this.isIdle) this.isIdle = false
-    if (this.showLandscape !== this._isLandscape) this.showLandscape = this._isLandscape
+    if (this.showLandscape !== this._isLandscape) {
+      this.showLandscape = this._isLandscape
+      if (this.showLandscape) this.flushLandscapeState()
+    }
     if (this.showPortrait !== !this._isLandscape) {
       this.showPortrait = !this._isLandscape
       if (this.showPortrait) this.flushPortraitState()
@@ -582,10 +574,10 @@ export default {
     if (speedChanged) this.speed = String(msg.speed)
     if (unitChanged) this.unit = msg.unit
     if (overspeedChanged) this._isOverspeed = nextOverspeed
-    if (speedChanged || overspeedChanged) {
+    if (this._isLandscape && (speedChanged || overspeedChanged)) {
       this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H)
     }
-    if (unitChanged || overspeedChanged) {
+    if (this._isLandscape && (unitChanged || overspeedChanged)) {
       this.speedUnitSrc = speedUnitSprite(this.unit, this._isOverspeed)
     }
     const nextSpeedColor = this._isOverspeed ? '#f87171' : '#ffffff'
@@ -604,20 +596,28 @@ export default {
         this.street = nextStreet
       }
     }
-    let arrowsOnlyChanged = false
     if (msg.arrowsOnly !== undefined) {
       const nextArrowsOnly = (msg.arrowsOnly === true)
       if (nextArrowsOnly !== this.arrowsOnly) {
         this.arrowsOnly = nextArrowsOnly
-        arrowsOnlyChanged = true
         const nextShow = !nextArrowsOnly && this.mapSrc.length > 0
         if (this.showMapImage !== nextShow) this.showMapImage = nextShow
+        if (nextArrowsOnly) {
+          if (this._isLandscape) {
+            const lSrc = `/common/rally_arc_land_${this._arcStep}.png`
+            if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
+          } else {
+            const pSrc = `/common/rally_arc_${this._arcStep}.png`
+            if (this.rallyArcSrc !== pSrc) this.rallyArcSrc = pSrc
+          }
+        }
       }
     }
     if (msg.maneuver && ARROWS[msg.maneuver] && ARROWS[msg.maneuver] !== this._pArrowSrc) {
       this._pArrowSrc = ARROWS[msg.maneuver]
+      this._lArrowSrc = LAND_ARROWS[msg.maneuver]
       if (this.showPortrait) this.arrowSrc = this._pArrowSrc
-      if (this.landArrowSrc !== LAND_ARROWS[msg.maneuver]) this.landArrowSrc = LAND_ARROWS[msg.maneuver]
+      if (this._isLandscape && this.landArrowSrc !== this._lArrowSrc) this.landArrowSrc = this._lArrowSrc
     }
     if (msg.roundaboutExit !== undefined) {
       const nextExit = (typeof msg.roundaboutExit === 'number' && isFinite(msg.roundaboutExit) && msg.roundaboutExit > 0) ? Math.floor(msg.roundaboutExit) : 0
@@ -668,18 +668,22 @@ export default {
         }
       }
     }
-    this._progMode = this._offRoute ? 'offroute' : (this._isOverspeed ? 'overspeed' : 'gradient')
-    if (msg.progress !== undefined) {
-      if (typeof msg.progress === 'number' && isFinite(msg.progress) && msg.progress >= 0) {
-        const pct = Math.min(100, Math.max(0, msg.progress))
-        this._progPct = Math.round(pct)
-        if (!this.showProgress) this.showProgress = true
-      } else {
-        this._progPct = 0
-        if (this.showProgress) this.showProgress = false
+    if (msg.progress !== undefined && typeof msg.progress === 'number' && isFinite(msg.progress)) {
+      this._lastProgress = msg.progress
+    }
+    const nextArcStep = resolveRallyArcStep(this.distance, this._lastProgress, !!msg.vibrate)
+    if (nextArcStep !== this._arcStep) {
+      this._arcStep = nextArcStep
+      if (this.arrowsOnly) {
+        if (this._isLandscape) {
+          const lSrc = `/common/rally_arc_land_${nextArcStep}.png`
+          if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
+        } else {
+          const pSrc = `/common/rally_arc_${nextArcStep}.png`
+          if (this.rallyArcSrc !== pSrc) this.rallyArcSrc = pSrc
+        }
       }
     }
-    this.syncProgressBars(arrowsOnlyChanged)
     if (msg.statusText !== undefined) {
       const nextStatus = (typeof msg.statusText === 'string' && msg.statusText.length > 0) ? clampStr(msg.statusText, MAX_STATUS_LEN) : 'Live'
       this._lastNavStatus = nextStatus
@@ -706,12 +710,79 @@ export default {
     }
   },
   resetRx() {
+    this.clearRxCheckTimer()
+    this.clearAckTimer()
     this._rxId = -1
     this._rxTotal = 0
     this._rxGot = 0
     this._rxLen = 0
     this._rxParts = []
     this._rxStartedAt = 0
+  },
+  clearAckTimer() {
+    if (this._ackTimer) {
+      clearTimeout(this._ackTimer)
+      this._ackTimer = null
+    }
+  },
+  scheduleAck(id) {
+    this.clearAckTimer()
+    this._ackTimer = setTimeout(() => {
+      this._ackTimer = null
+      this.sendJson({ type: 'ack', id: id, ok: true })
+    }, 0)
+  },
+  clearHelloVisTimer() {
+    if (this._helloVisTimer) {
+      clearTimeout(this._helloVisTimer)
+      this._helloVisTimer = null
+    }
+  },
+  scheduleHelloAndVisibility(visible) {
+    this.clearHelloVisTimer()
+    this.sendHello()
+    this._helloVisTimer = setTimeout(() => {
+      this._helloVisTimer = null
+      if (this._conn) this.sendVisibility(visible)
+    }, 150)
+  },
+  clearDeleteTimers() {
+    if (!this._deleteTimers || this._deleteTimers.length === 0) return
+    for (let i = 0; i < this._deleteTimers.length; i++) {
+      clearTimeout(this._deleteTimers[i])
+    }
+    this._deleteTimers = []
+  },
+  scheduleDeleteFile(uri, delayMs) {
+    if (!uri) return
+    const t = setTimeout(() => {
+      const idx = this._deleteTimers.indexOf(t)
+      if (idx >= 0) this._deleteTimers.splice(idx, 1)
+      if (uri !== this.mapSrc && uri !== this._prevMapUri) {
+        try { file.delete({ uri: uri }) } catch (e) {}
+      }
+    }, delayMs)
+    this._deleteTimers.push(t)
+  },
+  clearRxCheckTimer() {
+    if (this._rxCheckTimer) {
+      clearTimeout(this._rxCheckTimer)
+      this._rxCheckTimer = null
+    }
+  },
+  scheduleRxCheck(frameId) {
+    this.clearRxCheckTimer()
+    this._rxCheckTimer = setTimeout(() => {
+      this._rxCheckTimer = null
+      if (this._rxId !== frameId || this._rxTotal <= 0 || this._rxGot >= this._rxTotal) return
+      const miss = []
+      for (let i = 0; i < this._rxTotal && miss.length < 8; i++) {
+        if (this._rxParts[i] === undefined) miss.push(i)
+      }
+      if (miss.length > 0) {
+        this.sendJson({ type: 'ack', id: frameId, ok: false, miss: miss })
+      }
+    }, 1500)
   },
   handleChunkBegin(msg) {
     const total = (typeof msg.n === 'number' && isFinite(msg.n)) ? Math.floor(msg.n) : 0
@@ -725,6 +796,7 @@ export default {
     this._rxLen = 0
     this._rxParts = []
     this._rxStartedAt = Date.now()
+    this.scheduleRxCheck(msg.id)
   },
   handleChunkPart(msg) {
     if (this._rxTotal <= 0 || msg.id !== this._rxId) return
@@ -747,12 +819,14 @@ export default {
     this._rxLen = nextLen
     this._rxParts[idx] = part
     if (this._rxGot === this._rxTotal) {
+      this.clearRxCheckTimer()
       const parts = this._rxParts
       this._rxParts = []
       this._rxTotal = 0
       this._rxGot = 0
       this._rxLen = 0
       this._rxStartedAt = 0
+      this.scheduleAck(msg.id)
       this.saveMap(msg.id, parts)
     }
   },
@@ -765,22 +839,35 @@ export default {
     if (this.showNextTurn !== this._pShowNextTurn) this.showNextTurn = this._pShowNextTurn
     if (this.status !== this._pStatus) this.status = this._pStatus
     if (this.statusColor !== this._pStatusColor) this.statusColor = this._pStatusColor
+    if (this.arrowsOnly) {
+      const pSrc = `/common/rally_arc_${this._arcStep}.png`
+      if (this.rallyArcSrc !== pSrc) this.rallyArcSrc = pSrc
+    }
+  },
+  flushLandscapeState() {
+    this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H)
+    const nextUnitSrc = speedUnitSprite(this.unit, this._isOverspeed)
+    if (this.speedUnitSrc !== nextUnitSrc) this.speedUnitSrc = nextUnitSrc
+    if (this.landArrowSrc !== this._lArrowSrc) this.landArrowSrc = this._lArrowSrc
+    if (this.arrowsOnly) {
+      const lSrc = `/common/rally_arc_land_${this._arcStep}.png`
+      if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
+    }
   },
   // One write per frame: unique URI per frame busts Vela FW 2.3.98's URI-keyed <image> cache.
   saveMap(id, parts) {
     const now = Date.now()
     if (this._mapWriting) {
-      if (now - this._mapWriteStartedAt > 8000) {
-        // Watchdog: release stuck flash write lock so updates cannot stall forever.
-        this._mapWriting = false
-        this._mapWriteToken++
-      } else {
-        this._pendingMap = { id: id, parts: parts }
-        return
+      this._pendingMap = { id: id, parts: parts }
+      if (now - this._mapWriteStartedAt > 8000 && !this._mapWriteWarned) {
+        this._mapWriteWarned = true
+        console.warn('map write still pending after 8s')
       }
+      return
     }
     this._mapWriting = true
     this._mapWriteStartedAt = now
+    this._mapWriteWarned = false
     const token = ++this._mapWriteToken
     const b64 = parts.join('')
     if (b64.length === 0 || b64.length > MAX_MAP_B64_LEN) {
@@ -790,9 +877,9 @@ export default {
     }
     const uri = 'internal://files/m_' + (now % 1000000) + '_' + id + '.jpg'
     const finishWrite = () => {
-      if (token !== this._mapWriteToken) return
       this._mapWriting = false
       this._mapWriteStartedAt = 0
+      this._mapWriteWarned = false
       const pending = this._pendingMap
       this._pendingMap = null
       if (pending && !this.isIdle && pending.id === this._rxId) {
@@ -804,15 +891,16 @@ export default {
         uri: uri,
         buffer: decodeBase64ToUint8(b64),
         success: () => {
-          // Delete orphaned file and ignore late callbacks from a timed-out or idle-reset write.
+          // Delete orphaned file and ignore late callbacks from a stale/idle-reset write.
           if (token !== this._mapWriteToken) {
             if (uri !== this.mapSrc && uri !== this._prevMapUri) {
-              try { file.delete({ uri: uri }) } catch (e) {}
+              this.scheduleDeleteFile(uri, 250)
             }
+            finishWrite()
             return
           }
           if (id !== this._rxId || this.isIdle) {
-            try { file.delete({ uri: uri }) } catch (e) {}
+            this.scheduleDeleteFile(uri, 250)
             finishWrite()
             return
           }
@@ -829,12 +917,15 @@ export default {
           }
           this._prevMapUri = prevUri
           if (oldPrev && oldPrev !== uri && oldPrev !== prevUri) {
-            try { file.delete({ uri: oldPrev }) } catch (e) {}
+            this.scheduleDeleteFile(oldPrev, 250)
           }
           finishWrite()
         },
         fail: (data, code) => {
-          if (token !== this._mapWriteToken) return
+          if (token !== this._mapWriteToken) {
+            finishWrite()
+            return
+          }
           const err = 'FE:' + code
           this._pStatus = err
           if (this.showPortrait && this.status !== err) this.status = err
@@ -842,7 +933,10 @@ export default {
         }
       })
     } catch (e) {
-      if (token !== this._mapWriteToken) return
+      if (token !== this._mapWriteToken) {
+        finishWrite()
+        return
+      }
       const err = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
       this._pStatus = err
       if (this.showPortrait && this.status !== err) this.status = err
@@ -890,11 +984,68 @@ export default {
       this.safeVibrate('short')
     }
   },
-  sendCommand(action) {
+  sendJson(payload) {
     try {
-      const conn = interconnect.instance()
-      conn.send({ data: JSON.stringify({ type: 'cmd', action: action }) })
+      const conn = this._conn || interconnect.instance()
+      if (!this._conn) this._conn = conn
+      conn.send({ data: JSON.stringify(payload) })
     } catch (e) {}
+  },
+  sendHello() {
+    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.52' })
+  },
+  sendVisibility(visible) {
+    this.sendJson({ type: 'vis', on: !!visible })
+  },
+  clearMapTapTimer() {
+    if (this._mapTapTimer) {
+      clearTimeout(this._mapTapTimer)
+      this._mapTapTimer = null
+    }
+  },
+  extractTouchPoint(e) {
+    const t = (e && e.changedTouches && e.changedTouches[0]) || (e && e.touches && e.touches[0]) || e
+    const x = (t && typeof t.clientX === 'number') ? t.clientX : (t && typeof t.offsetX === 'number' ? t.offsetX : null)
+    const y = (t && typeof t.clientY === 'number') ? t.clientY : (t && typeof t.offsetY === 'number' ? t.offsetY : null)
+    return (x !== null && y !== null) ? { x: x, y: y } : null
+  },
+  onMapTouchStart(e) {
+    const pt = this.extractTouchPoint(e)
+    this._mapTouchStart = pt
+  },
+  onMapTouchEnd(e) {
+    const start = this._mapTouchStart
+    this._mapTouchStart = null
+    const end = this.extractTouchPoint(e)
+    if (start && end) {
+      const dx = Math.round(end.x - start.x)
+      const dy = Math.round(end.y - start.y)
+      if (Math.abs(dx) + Math.abs(dy) >= 16) {
+        this.clearMapTapTimer()
+        this._lastMapTapAt = 0
+        const clampedDx = Math.max(-160, Math.min(160, dx))
+        const clampedDy = Math.max(-160, Math.min(160, dy))
+        this.sendJson({ type: 'pan', dx: clampedDx, dy: clampedDy })
+        return
+      }
+    }
+    const now = Date.now()
+    if (this._lastMapTapAt && now - this._lastMapTapAt <= 350) {
+      this.clearMapTapTimer()
+      this._lastMapTapAt = 0
+      this.sendJson({ type: 'recenter' })
+      return
+    }
+    this._lastMapTapAt = now
+    this.clearMapTapTimer()
+    this._mapTapTimer = setTimeout(() => {
+      this._mapTapTimer = null
+      this._lastMapTapAt = 0
+      this.cycleZoom()
+    }, 350)
+  },
+  sendCommand(action) {
+    this.sendJson({ type: 'cmd', action: action })
   },
   cycleZoom() {
     this.sendCommand('cycle_zoom')
@@ -988,23 +1139,22 @@ export default {
   },
   onShow() {
     this._appShown = true
+    this.scheduleHelloAndVisibility(true)
     this.setScreenKeepOn(!this.isSleeping, true)
   },
   onHide() {
     this._appShown = false
+    this.clearHelloVisTimer()
+    this.sendVisibility(false)
     this.setScreenKeepOn(false, true)
   },
-  syncProgressBars(force) {
-    const key = `${this.showLandscape ? 'L' : 'P'}_${this._progPct}_${this._progMode}`
-    if (!force && key === this._lastProgKey) return
-    this._lastProgKey = key
-    if (this.showLandscape) {
-      this.landProgSegs = buildProgressSegments(this._progPct, PROGRESS_TRACK_LAND, this._progMode)
-    } else if (this.showPortrait) {
-      this.portProgSegs = buildProgressSegments(this._progPct, PROGRESS_TRACK_PORTRAIT, this._progMode)
-    }
-  },
   onDestroy() {
+    this.clearHelloVisTimer()
+    this.sendVisibility(false)
+    this.clearRxCheckTimer()
+    this.clearAckTimer()
+    this.clearDeleteTimers()
+    this.clearMapTapTimer()
     if (this.clockTimer) {
       clearInterval(this.clockTimer)
       this.clockTimer = null
@@ -1220,7 +1370,7 @@ export default {
 }
 .next-dist {
   color: #e4e4e7;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: bold;
   margin-left: 4px;
 }
@@ -1277,8 +1427,6 @@ export default {
   background-color: #16181d;
   padding-left: 12px;
   padding-right: 12px;
-  padding-top: 16px;
-  padding-bottom: 18px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -1297,13 +1445,8 @@ export default {
 }
 .p-bento-divider {
   width: 1px;
-  height: 34px;
-  background-color: #27272a;
-}
-.p-prog-placeholder {
-  width: 120px;
-  height: 5px;
-  margin-top: 14px;
+  height: 48px;
+  background-color: #2e3440;
 }
 .street {
   color: #dbeafe;
@@ -1313,16 +1456,6 @@ export default {
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 2px;
-}
-.progress-track {
-  width: 120px;
-  height: 5px;
-  border-radius: 3px;
-  background-color: #1e293b;
-  margin-top: 14px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
 }
 .turn-row {
   flex-direction: row;
@@ -1360,7 +1493,7 @@ export default {
 }
 .speed {
   color: #ffffff;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: bold;
 }
 .unit-gap {
@@ -1374,8 +1507,8 @@ export default {
   margin-top: 4px;
 }
 .unit-muted {
-  color: #8e95a2;
-  font-size: 11px;
+  color: #a1a1aa;
+  font-size: 15px;
   font-weight: bold;
   margin-top: 2px;
 }
@@ -1489,17 +1622,6 @@ export default {
   align-items: center;
   justify-content: center;
 }
-.l-horiz-progress-rail {
-  margin-left: 16px;
-  margin-top: 368px;
-  width: 4px;
-  height: 94px;
-  border-radius: 2px;
-  background-color: #1e293b;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-}
 .l-col-left {
   width: 192px;
   height: 158px;
@@ -1563,16 +1685,16 @@ export default {
   justify-content: center;
 }
 .l-speed-digits {
-  width: 32px;
-  height: 84px;
+  width: 58px;
+  height: 120px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  margin-left: 4px;
+  margin-left: 2px;
 }
 .spr-kmh {
-  width: 22px;
-  height: 48px;
+  width: 32px;
+  height: 76px;
 }
 .p-ao-rally-wrap {
   margin-left: 0px;
@@ -1597,8 +1719,8 @@ export default {
   justify-content: space-between;
   padding-left: 14px;
   padding-right: 14px;
-  padding-top: 52px;
-  padding-bottom: 24px;
+  padding-top: 48px;
+  padding-bottom: 30px;
 }
 .p-ao-rally-top {
   width: 160px;
@@ -1643,8 +1765,8 @@ export default {
   text-align: center;
 }
 .p-ao-street {
-  color: #8e95a2;
-  font-size: 12px;
+  color: #9ca3af;
+  font-size: 14px;
   text-align: center;
   width: 160px;
   lines: 1;
@@ -1653,41 +1775,52 @@ export default {
 }
 .p-ao-rally-bottom {
   width: 160px;
-  height: 44px;
-  flex-direction: row;
+  height: 100px;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
 }
 .p-ao-next-slot {
-  height: 28px;
+  height: 36px;
+  margin-top: 10px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
 }
 .p-ao-next-pill {
-  height: 26px;
-  padding-left: 8px;
-  padding-right: 10px;
-  border-radius: 13px;
+  height: 34px;
+  padding-left: 12px;
+  padding-right: 14px;
+  border-radius: 17px;
   background-color: #1e2229;
   flex-direction: row;
   align-items: center;
   justify-content: center;
 }
+.p-ao-next-arrow {
+  width: 20px;
+  height: 20px;
+}
+.p-ao-next-dist {
+  color: #f4f4f5;
+  font-size: 15px;
+  font-weight: bold;
+  margin-left: 6px;
+}
 .p-ao-speed {
   flex-direction: row;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
 }
 .p-ao-speed-txt {
   color: #ffffff;
-  font-size: 32px;
+  font-size: 40px;
   font-weight: bold;
 }
 .p-ao-unit {
-  color: #9ca3af;
-  font-size: 11px;
+  color: #a1a1aa;
+  font-size: 16px;
   font-weight: bold;
-  margin-top: 6px;
+  margin-top: 10px;
 }
 .l-ao-arc {
   margin-left: 0px;
@@ -1779,8 +1912,8 @@ export default {
   justify-content: center;
 }
 .l-ao-speed-digits {
-  width: 32px;
-  height: 92px;
+  width: 58px;
+  height: 120px;
   flex-direction: column;
   align-items: center;
   justify-content: center;

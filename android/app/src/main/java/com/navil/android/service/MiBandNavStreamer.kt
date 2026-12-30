@@ -2,6 +2,8 @@ package com.navil.android.service
 
 import android.util.Base64
 import com.navil.android.protocol.MiWearProtocol
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -12,6 +14,8 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
     private val frameCounter = AtomicInteger(1)
     private val frameGeneration = AtomicInteger(0)
     @Volatile private var lastFrameBytes: ByteArray? = null
+    @Volatile private var lastFrameId: Int = -1
+    @Volatile private var lastFrameChunks: List<String> = emptyList()
     private var lastVector = ""
     private var lastVectorMs = 0L
     private var lastAppConnectedMs = 0L
@@ -106,23 +110,34 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
         }
     }
 
-    fun sendFrame(
+    suspend fun sendFrame(
         keys: MiWearProtocol.SessionKeys,
         packageName: String,
         fingerprint: ByteArray,
         jpegBytes: ByteArray,
+        frameGenerationToken: Int = frameGeneration.incrementAndGet(),
         onLog: (String) -> Unit
     ): MiBandSppClient.AuthReport {
         return try {
             if (lastFrameBytes?.contentEquals(jpegBytes) == true) {
                 return MiBandSppClient.AuthReport(true, "Frame unchanged")
             }
-            val myGen = frameGeneration.incrementAndGet()
+            if (frameGeneration.get() != frameGenerationToken) {
+                return MiBandSppClient.AuthReport(true, "Frame aborted (superseded)")
+            }
             val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
             // Keep chunks 480B (safe under Mi Band 9 MTU) the band only buffers them, so pacing is short.
             val chunkSize = 480
             val total = (b64.length + chunkSize - 1) / chunkSize
             val id = frameCounter.getAndIncrement()
+            val chunks = ArrayList<String>(total)
+            for (i in 0 until total) {
+                val start = i * chunkSize
+                val end = minOf(start + chunkSize, b64.length)
+                chunks.add(b64.substring(start, end))
+            }
+            lastFrameId = id
+            lastFrameChunks = chunks
 
             fun sendJson(obj: JSONObject) {
                 val payload = obj.toString().toByteArray(Charsets.UTF_8)
@@ -130,36 +145,82 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
             }
 
             sendJson(JSONObject().put("type", "jb").put("id", id).put("n", total))
-            Thread.sleep(20)
+            delay(20)
 
             for (i in 0 until total) {
-                if (frameGeneration.get() != myGen) {
+                if (frameGeneration.get() != frameGenerationToken) {
                     onLog("Frame #$id aborted at chunk $i/$total (superseded)")
                     return MiBandSppClient.AuthReport(true, "Frame #$id aborted")
                 }
-                val start = i * chunkSize
-                val end = minOf(start + chunkSize, b64.length)
                 sendJson(
                     JSONObject()
                         .put("type", "jc")
                         .put("id", id)
                         .put("i", i)
-                        .put("d", b64.substring(start, end))
+                        .put("d", chunks[i])
                 )
-                Thread.sleep(25)
+                delay(25)
             }
-            if (frameGeneration.get() != myGen) {
+            if (frameGeneration.get() != frameGenerationToken) {
                 return MiBandSppClient.AuthReport(true, "Frame #$id aborted")
             }
             // Let Mi Band 9 finish flushing the final writeArrayBuffer chunk before HUD arrow swaps.
-            Thread.sleep(20)
+            delay(20)
             lastFrameBytes = jpegBytes.copyOf()
 
             val msg = "Frame #$id sent (${jpegBytes.size}B JPEG, $total chunks)"
             onLog(msg)
             MiBandSppClient.AuthReport(true, msg)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             MiBandSppClient.AuthReport(false, "Failed to send frame: ${e.message}")
+        }
+    }
+
+    fun nextFrameGeneration(): Int = frameGeneration.incrementAndGet()
+
+    suspend fun retransmitChunks(
+        keys: MiWearProtocol.SessionKeys,
+        packageName: String,
+        fingerprint: ByteArray,
+        frameId: Int,
+        missingIndices: List<Int>,
+        onLog: (String) -> Unit
+    ): MiBandSppClient.AuthReport {
+        val myGen = frameGeneration.get()
+        val cachedId = lastFrameId
+        val chunks = lastFrameChunks
+        if (frameId != cachedId || chunks.isEmpty()) {
+            return MiBandSppClient.AuthReport(false, "No cached chunks for frame #$frameId")
+        }
+        val valid = missingIndices.filter { it in chunks.indices }.distinct().take(MAX_RETRANSMIT_CHUNKS)
+        if (valid.isEmpty()) {
+            return MiBandSppClient.AuthReport(true, "No valid missing chunks")
+        }
+        return try {
+            for (i in valid) {
+                if (frameGeneration.get() != myGen || lastFrameId != frameId) {
+                    onLog("Retransmit for frame #$frameId aborted (superseded)")
+                    return MiBandSppClient.AuthReport(true, "Retransmit aborted")
+                }
+                val payload = JSONObject()
+                    .put("type", "jc")
+                    .put("id", frameId)
+                    .put("i", i)
+                    .put("d", chunks[i])
+                    .toString()
+                    .toByteArray(Charsets.UTF_8)
+                transport.sendEncrypted(keys, MiWearProtocol.buildThirdPartyMessage(packageName, fingerprint, payload))
+                delay(25)
+            }
+            val msg = "Retransmitted ${valid.size} chunk(s) for frame #$frameId: $valid"
+            onLog(msg)
+            MiBandSppClient.AuthReport(true, msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MiBandSppClient.AuthReport(false, "Failed to retransmit chunks: ${e.message}")
         }
     }
 
@@ -215,6 +276,7 @@ internal class MiBandNavStreamer(private val transport: MiBandSppTransport) {
 
     companion object {
         private const val APP_CONNECTED_KEEPALIVE_MS = 20_000L
+        private const val MAX_RETRANSMIT_CHUNKS = 8
         internal fun buildVectorJson(
             speedKmh: Int,
             distance: String,

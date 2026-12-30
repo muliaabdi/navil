@@ -46,13 +46,15 @@ object MapFrameRenderer {
         landscape: Boolean = false,
         jpegQuality: Int = 78,
         zoom: Int = BandConstants.BAND_MAP_ZOOM_DEFAULT,
+        panOffsetX: Float = 0f,
+        panOffsetY: Float = 0f,
         onTileNeeded: (z: Int, x: Int, y: Int) -> Unit = { _, _, _ -> }
     ): RenderedFrame {
         val drawW = 176
         val drawH = 176
-        val anchorX = drawW * 0.5f
+        val anchorX = drawW * 0.5f + panOffsetX
         // Place the rider below the vertical midpoint so more upcoming road stays visible.
-        val anchorY = 120f
+        val anchorY = 120f + panOffsetY
         val safeZoom = zoom.coerceIn(BandConstants.BAND_MAP_ZOOM_MIN, BandConstants.BAND_MAP_ZOOM_MAX)
 
         val bitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)

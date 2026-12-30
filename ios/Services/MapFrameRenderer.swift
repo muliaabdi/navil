@@ -15,7 +15,9 @@ enum MapFrameRenderer {
         route: NavRoute?,
         landscape: Bool = false,
         jpegQuality: CGFloat = 0.78,
-        zoom: Int = NavilConstants.bandMapZoomDefault
+        zoom: Int = NavilConstants.bandMapZoomDefault,
+        panOffsetX: CGFloat = 0,
+        panOffsetY: CGFloat = 0
     ) async -> Data? {
         let drawSize = CGSize(width: 176, height: 176)
         // The rider sits below the middle so more of the road ahead shows: render a taller
@@ -50,6 +52,10 @@ enum MapFrameRenderer {
         format.opaque = true
         let baseImg = UIGraphicsImageRenderer(size: drawSize, format: format).image { ctx in
             let cg = ctx.cgContext
+            cg.setFillColor(UIColor(red: 24/255, green: 34/255, blue: 48/255, alpha: 1.0).cgColor)
+            cg.fill(CGRect(origin: .zero, size: drawSize))
+            cg.saveGState()
+            cg.translateBy(x: panOffsetX, y: panOffsetY)
             snapshot.image.draw(in: CGRect(origin: .zero, size: snapshotSize))
             if let poly = route?.polyline, poly.pointCount >= 2 {
                 let pts = poly.points()
@@ -72,13 +78,14 @@ enum MapFrameRenderer {
                 let screen = (0..<poly.pointCount).map { snapshot.point(for: pts[$0].coordinate) }
                 drawTurnArrows(cg, along: screen, rider: puck)
             }
+            drawRider(cg, at: puck)
+            cg.restoreGState()
             // Subtle dark vignettes for square tile contrast
             let colors = [UIColor(red: 15/255, green: 20/255, blue: 28/255, alpha: 0.34).cgColor, UIColor.clear.cgColor] as CFArray
             if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
                 cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: 18), options: [])
                 cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: drawSize.height), end: CGPoint(x: 0, y: drawSize.height - 20), options: [])
             }
-            drawRider(cg, at: puck)
         }
 
         let finalImg: UIImage
