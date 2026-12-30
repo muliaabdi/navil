@@ -13,6 +13,7 @@ enum MapFrameRenderer {
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection,
         route: NavRoute?,
+        orientation: String = BandOrientation.portrait,
         landscape: Bool = false,
         jpegQuality: CGFloat = 0.78,
         zoom: Int = NavilConstants.bandMapZoomDefault,
@@ -88,13 +89,22 @@ enum MapFrameRenderer {
             }
         }
 
+        let rotationRadians: CGFloat
+        if orientation != BandOrientation.portrait {
+            rotationRadians = BandOrientation.mapRotationRadians(for: orientation)
+        } else if landscape {
+            rotationRadians = .pi / 2
+        } else {
+            rotationRadians = 0
+        }
+
         let finalImg: UIImage
-        if landscape {
+        if rotationRadians != 0 {
             let outSize = CGSize(width: drawSize.height, height: drawSize.width)
             finalImg = UIGraphicsImageRenderer(size: outSize, format: format).image { ctx in
                 let cg = ctx.cgContext
                 cg.translateBy(x: outSize.width / 2, y: outSize.height / 2)
-                cg.rotate(by: .pi / 2)
+                cg.rotate(by: rotationRadians)
                 baseImg.draw(at: CGPoint(x: -drawSize.width / 2, y: -drawSize.height / 2))
             }
         } else {

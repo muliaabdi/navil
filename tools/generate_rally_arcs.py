@@ -2,8 +2,9 @@
 """Generate 6-step progressive Rally Cockpit bezel arcs for Mi Band 9 (192x490).
 
 Produces:
-  band-app/src/common/rally_arc_{0..5}.png       (Portrait: top U-arc, left -> right)
-  band-app/src/common/rally_arc_land_{0..5}.png  (Landscape 90° CCW: bottom rail, y=440 -> y=50)
+  band-app/src/common/rally_arc_{0..5}.png         (Portrait: top U-arc, left -> right)
+  band-app/src/common/rally_arc_land_{0..5}.png    (Landscape Left 90° CCW: bottom rail x=7, y=438 -> y=52)
+  band-app/src/common/rally_arc_land_r_{0..5}.png  (Landscape Right 90° CW: bottom rail x=185, y=52 -> y=438)
 """
 from math import pi, cos, sin, hypot
 from pathlib import Path
@@ -68,6 +69,11 @@ def sample_landscape_arc() -> list[tuple[float, float]]:
             curve = 8.0 * (u * u)
         pts.append((x + curve, y))
     return pts
+
+
+def sample_landscape_right_arc() -> list[tuple[float, float]]:
+    """Right edge rail (bottom when worn 90° CW on right wrist) from y=52 -> y=438 (180° opposite left wrist)."""
+    return [(W - x, H - y) for (x, y) in sample_landscape_arc()]
 
 
 def cumulative_lengths(pts: list[tuple[float, float]]) -> list[float]:
@@ -135,13 +141,21 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     p_pts = sample_portrait_arc()
     l_pts = sample_landscape_arc()
+    lr_pts = sample_landscape_right_arc()
     for step in range(STEPS):
         frac = step / (STEPS - 1)
         p_out = OUT_DIR / f"rally_arc_{step}.png"
         l_out = OUT_DIR / f"rally_arc_land_{step}.png"
+        lr_out = OUT_DIR / f"rally_arc_land_r_{step}.png"
         render_step(p_pts, frac, 4.5, p_out)
         render_step(l_pts, frac, 5.0, l_out)
-        print(f"step {step} ({int(round(frac * 100)):3d}%): {p_out.name} ({p_out.stat().st_size}B), {l_out.name} ({l_out.stat().st_size}B)")
+        render_step(lr_pts, frac, 5.0, lr_out)
+        print(
+            f"step {step} ({int(round(frac * 100)):3d}%): "
+            f"{p_out.name} ({p_out.stat().st_size}B), "
+            f"{l_out.name} ({l_out.stat().st_size}B), "
+            f"{lr_out.name} ({lr_out.stat().st_size}B)"
+        )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,71 @@
+import CoreGraphics
 import Foundation
+
+/// Shared band display orientation constants and coordinate math across iOS views, map renderer, and BLE stream.
+enum BandOrientation {
+    static let storageKey = "band_orientation"
+    static let landscapeHandKey = "band_landscape_hand"
+
+    static let portrait = "portrait"
+    /// Left wrist landscape (top edge pointing left; 90° CW map rotation). Kept as `"landscape"` for backward compatibility.
+    static let landscapeLeft = "landscape"
+    /// Right wrist landscape (top edge pointing right; 90° CCW / -90° map rotation, 180° opposite to `"landscape"`).
+    static let landscapeRight = "landscape_right"
+
+    static let handLeft = "left"
+    static let handRight = "right"
+
+    static func isLandscape(_ value: String) -> Bool {
+        value == landscapeLeft || value == landscapeRight || value == "landscape_left"
+    }
+
+    static func isLandscapeRight(_ value: String) -> Bool {
+        value == landscapeRight
+    }
+
+    static func value(forHand hand: String) -> String {
+        hand == handRight ? landscapeRight : landscapeLeft
+    }
+
+    static func hand(forOrientation value: String, fallback: String = handLeft) -> String {
+        if value == landscapeRight { return handRight }
+        if value == landscapeLeft || value == "landscape_left" { return handLeft }
+        return fallback == handRight ? handRight : handLeft
+    }
+
+    static func shortLabel(_ value: String) -> String {
+        switch value {
+        case landscapeRight:
+            return "Land. R"
+        case landscapeLeft, "landscape_left":
+            return "Land. L"
+        default:
+            return "Port."
+        }
+    }
+
+    /// Rotation in radians applied to the upright 176x176 map image for the 192x490 band screen.
+    static func mapRotationRadians(for value: String) -> CGFloat {
+        if value == landscapeRight {
+            return -.pi / 2
+        }
+        if isLandscape(value) {
+            return .pi / 2
+        }
+        return 0
+    }
+
+    /// Un-rotates raw band touch deltas `(dx, dy)` (192x490 screen coords) into upright 176x176 map pan deltas.
+    static func mapPanDelta(dx: Int, dy: Int, orientation value: String) -> (dx: CGFloat, dy: CGFloat) {
+        if value == landscapeRight {
+            return (CGFloat(-dy), CGFloat(dx))
+        }
+        if isLandscape(value) {
+            return (CGFloat(dy), CGFloat(-dx))
+        }
+        return (CGFloat(dx), CGFloat(dy))
+    }
+}
 
 /// Values shared across the iOS app; keep in step with Android's BandConstants.kt.
 enum NavilConstants {
@@ -6,8 +73,8 @@ enum NavilConstants {
     static let bandPackage = "com.bandnav.band"
     static let rpkResourceName = "navil"
     /// Keep in step with `versionName` / `versionCode` in band-app/src/manifest.json.
-    static let bundledRpkVersionName = "0.9.52"
-    static let bundledRpkVersionCode = 78
+    static let bundledRpkVersionName = "0.9.53"
+    static let bundledRpkVersionCode = 79
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
     static let httpUserAgent = "Navil-iOS/\(bundledRpkVersionName) (com.bandnav)"

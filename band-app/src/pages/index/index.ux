@@ -92,8 +92,8 @@
     </stack>
 
     <stack if="{{showLandscape}}" class="landscape-wrap">
-      <!-- Concept C 3-tile Landscape Active (90deg CCW rotated) -->
-      <div if="{{!arrowsOnly}}" class="l-tile-turn">
+      <!-- Concept C 3-tile Landscape Active: Left Wrist (90deg CCW rotated, top edge left) -->
+      <div if="{{!arrowsOnly && !isLandscapeRight}}" class="l-tile-turn">
         <div class="l-dist-row">
           <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
@@ -102,19 +102,39 @@
           <image if="{{landExitSrc}}" class="land-exit-badge" src="{{landExitSrc}}"></image>
         </stack>
       </div>
-      <div if="{{!arrowsOnly}}" class="l-tile-map" ontouchstart="onMapTouchStart" ontouchend="onMapTouchEnd">
+      <div if="{{!arrowsOnly && !isLandscapeRight}}" class="l-tile-map" ontouchstart="onMapTouchStart" ontouchend="onMapTouchEnd">
         <image if="{{showMapImage}}" class="top-map-landscape" src="{{mapSrc}}"></image>
       </div>
-      <div if="{{!arrowsOnly}}" class="l-tile-speed" onclick="toggleArrowsOnly">
+      <div if="{{!arrowsOnly && !isLandscapeRight}}" class="l-tile-speed" onclick="toggleArrowsOnly">
         <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
         <div class="l-speed-digits">
           <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
       </div>
 
+      <!-- Concept C 3-tile Landscape Active: Right Wrist (90deg CW rotated, top edge right, 180deg opposite) -->
+      <div if="{{!arrowsOnly && isLandscapeRight}}" class="l-tile-speed-r" onclick="toggleArrowsOnly">
+        <div class="l-speed-digits-r">
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+        <image class="spr-kmh-r" src="{{speedUnitSrc}}"></image>
+      </div>
+      <div if="{{!arrowsOnly && isLandscapeRight}}" class="l-tile-map-r" ontouchstart="onMapTouchStart" ontouchend="onMapTouchEnd">
+        <image if="{{showMapImage}}" class="top-map-landscape" src="{{mapSrc}}"></image>
+      </div>
+      <div if="{{!arrowsOnly && isLandscapeRight}}" class="l-tile-turn-r">
+        <stack class="land-arrow-wrap-r">
+          <image class="land-arrow" src="{{landArrowSrc}}"></image>
+          <image if="{{landExitSrc}}" class="land-exit-badge-r" src="{{landExitSrc}}"></image>
+        </stack>
+        <div class="l-dist-row-r">
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+      </div>
+
       <!-- Concept B Rally Cockpit Landscape Arrows-Only (pure #000000 open canvas + curved arc) -->
       <image if="{{arrowsOnly}}" class="l-ao-arc" src="{{rallyArcLandSrc}}"></image>
-      <div if="{{arrowsOnly}}" class="l-ao-rally-left" onclick="cycleZoom">
+      <div if="{{arrowsOnly && !isLandscapeRight}}" class="l-ao-rally-left" onclick="cycleZoom">
         <stack class="l-ao-arrow-wrap">
           <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
           <image if="{{landExitSrc}}" class="l-ao-exit-badge" src="{{landExitSrc}}"></image>
@@ -124,11 +144,27 @@
         </div>
       </div>
       <div if="{{arrowsOnly}}" class="l-ao-rally-divider"></div>
-      <div if="{{arrowsOnly}}" class="l-ao-rally-right" onclick="toggleArrowsOnly">
+      <div if="{{arrowsOnly && !isLandscapeRight}}" class="l-ao-rally-right" onclick="toggleArrowsOnly">
         <image class="spr-kmh" src="{{speedUnitSrc}}"></image>
         <div class="l-ao-speed-digits">
           <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
         </div>
+      </div>
+
+      <div if="{{arrowsOnly && isLandscapeRight}}" class="l-ao-rally-right-r" onclick="toggleArrowsOnly">
+        <div class="l-ao-speed-digits-r">
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+        <image class="spr-kmh-ao-r" src="{{speedUnitSrc}}"></image>
+      </div>
+      <div if="{{arrowsOnly && isLandscapeRight}}" class="l-ao-rally-left-r" onclick="cycleZoom">
+        <div class="l-ao-dist-row-r">
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+        <stack class="l-ao-arrow-wrap-r">
+          <image class="l-ao-arrow" src="{{landArrowSrc}}"></image>
+          <image if="{{landExitSrc}}" class="l-ao-exit-badge-r" src="{{landExitSrc}}"></image>
+        </stack>
       </div>
     </stack>
 
@@ -179,6 +215,7 @@ function buildArrowMap(dir) {
 
 const ARROWS = buildArrowMap('arrows')
 const LAND_ARROWS = buildArrowMap('arrows_land')
+const LAND_R_ARROWS = buildArrowMap('arrows_land_r')
 
 const RX_TIMEOUT_MS = 10000
 const MAX_MAP_B64_LEN = 16384
@@ -203,15 +240,24 @@ const D_H = { '0': 21, '1': 15, '2': 22, '3': 22, '4': 22, '5': 21, '6': 22, '7'
 const S_H = { '0': 30, '1': 20, '2': 31, '3': 31, '4': 32, '5': 30, '6': 32, '7': 31, '8': 31, '9': 30, dash: 18 }
 const C_H = { '0': 12, '1': 9, '2': 14, '3': 13, '4': 14, '5': 12, '6': 12, '7': 13, '8': 12, '9': 12, colon: 6, dash: 10, dot: 6 }
 
-function speedUnitSprite(unit, overspeed) {
-  const u = String(unit || '').toLowerCase()
-  const prefix = overspeed ? 's_red' : 's'
-  return u.indexOf('mph') >= 0 ? `/common/sprites/${prefix}_mph.png` : `/common/sprites/${prefix}_kmh.png`
+function spriteDir(isRight) {
+  return isRight ? 'sprites_r' : 'sprites'
 }
 
-function resolveLandExitSprite(exitNum) {
+function speedUnitSprite(unit, overspeed, isRight) {
+  const u = String(unit || '').toLowerCase()
+  const prefix = overspeed ? 's_red' : 's'
+  const dir = spriteDir(isRight)
+  return u.indexOf('mph') >= 0 ? `/common/${dir}/${prefix}_mph.png` : `/common/${dir}/${prefix}_kmh.png`
+}
+
+function resolveLandExitSprite(exitNum, isRight) {
   const n = (typeof exitNum === 'number' && isFinite(exitNum)) ? Math.floor(exitNum) : 0
-  return (n >= 1 && n <= 9) ? `/common/sprites/e_${n}.png` : ''
+  return (n >= 1 && n <= 9) ? `/common/${spriteDir(isRight)}/e_${n}.png` : ''
+}
+
+function resolveLandRallyArc(step, isRight) {
+  return isRight ? `/common/rally_arc_land_r_${step}.png` : `/common/rally_arc_land_${step}.png`
 }
 
 function parseDistanceMeters(text) {
@@ -268,29 +314,30 @@ function decodeBase64ToUint8(b64) {
 
 const SPRITE_DESC_CACHE = {}
 
-function buildSpriteDescriptors(prefix, w, hMap) {
+function buildSpriteDescriptors(dir, prefix, w, hMap) {
   const map = {}
   const keys = Object.keys(hMap)
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]
-    map[key] = { src: `/common/sprites/${prefix}_${key}.png`, w: w, h: hMap[key] }
+    map[key] = { src: `/common/${dir}/${prefix}_${key}.png`, w: w, h: hMap[key] }
   }
   return map
 }
 
-function getSpriteMap(prefix, w, hMap) {
-  let map = SPRITE_DESC_CACHE[prefix]
+function getSpriteMap(dir, prefix, w, hMap) {
+  const cacheKey = `${dir}:${prefix}`
+  let map = SPRITE_DESC_CACHE[cacheKey]
   if (!map) {
-    map = buildSpriteDescriptors(prefix, w, hMap)
-    SPRITE_DESC_CACHE[prefix] = map
+    map = buildSpriteDescriptors(dir, prefix, w, hMap)
+    SPRITE_DESC_CACHE[cacheKey] = map
   }
   return map
 }
 
-function toSprites(text, prefix, w, hMap) {
+function toSprites(text, prefix, w, hMap, isRight) {
   const out = []
   const s = String(text || '').toLowerCase()
-  const descMap = getSpriteMap(prefix, w, hMap)
+  const descMap = getSpriteMap(spriteDir(isRight), prefix, w, hMap)
   const unitMatch = s.match(/([a-z]+)\s*$/)
   let body = s
   let unit = ''
@@ -326,6 +373,9 @@ function toSprites(text, prefix, w, hMap) {
     if (allMapped) {
       for (let i = 0; i < unit.length; i++) emitChar(unit[i])
     }
+  }
+  if (isRight && out.length > 1) {
+    out.reverse()
   }
   return out
 }
@@ -363,10 +413,11 @@ export default {
     isIdle: true,
     showPortrait: false,
     showLandscape: false,
+    isLandscapeRight: false,
     mapSrc: '',
-    distSprites: toSprites('--m', 'd', D_W, D_H),
-    speedSprites: toSprites('0', 's', S_W, S_H),
-    clockSprites: toSprites('--:--', 'c', C_W, C_H)
+    distSprites: toSprites('--m', 'd', D_W, D_H, false),
+    speedSprites: toSprites('0', 's', S_W, S_H, false),
+    clockSprites: toSprites('--:--', 'c', C_W, C_H, false)
   },
   onInit() {
     this.peekTimer = null
@@ -396,6 +447,8 @@ export default {
     this._lastNavStatus = 'Live'
     this._isPortrait = true
     this._isLandscape = false
+    this._isLandscapeRight = false
+    this._maneuver = 'STRAIGHT'
     this._serverSleep = false
     this._peekUntil = 0
     this._appShown = true
@@ -461,7 +514,12 @@ export default {
       this.handleIdle(msg)
       return
     }
-    if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
+    if (
+      msg.orientation === 'landscape' ||
+      msg.orientation === 'landscape_left' ||
+      msg.orientation === 'landscape_right' ||
+      msg.orientation === 'portrait'
+    ) {
       this.handleOrientation(msg.orientation)
     }
     if (msg.type === 'nav' || msg.type === 'vec') {
@@ -515,15 +573,17 @@ export default {
     this._arcStep = 0
     this._lastProgress = -1
     if (this.rallyArcSrc !== '/common/rally_arc_0.png') this.rallyArcSrc = '/common/rally_arc_0.png'
-    if (this.rallyArcLandSrc !== '/common/rally_arc_land_0.png') this.rallyArcLandSrc = '/common/rally_arc_land_0.png'
+    const idleLandArc = resolveLandRallyArc(0, this._isLandscapeRight)
+    if (this.rallyArcLandSrc !== idleLandArc) this.rallyArcLandSrc = idleLandArc
     this._lastNavStatus = 'Live'
     this._pStreet = ''
     this._pSpeedColor = '#ffffff'
     this._pStatus = 'Standby'
     if (this.street !== '') this.street = ''
     if (this.speedColor !== '#ffffff') this.speedColor = '#ffffff'
-    this.speedUnitSrc = speedUnitSprite(this.unit, false)
-    this.speedSprites = toSprites(this.speed, 's', S_W, S_H)
+    this.speedUnitSrc = speedUnitSprite(this.unit, false, this._isLandscapeRight)
+    this.speedSprites = toSprites(this.speed, 's', S_W, S_H, this._isLandscapeRight)
+    this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
     if (this.showMapImage) this.showMapImage = false
     const old = this.mapSrc
     const prev = this._prevMapUri
@@ -542,18 +602,26 @@ export default {
     }
   },
   handleOrientation(orientation) {
-    const land = (orientation === 'landscape')
-    if (this._isLandscape !== land) {
+    const isRight = (orientation === 'landscape_right')
+    const land = (orientation === 'landscape' || orientation === 'landscape_left' || isRight)
+    const changed = (this._isLandscape !== land || this._isLandscapeRight !== isRight)
+    if (changed) {
       if (this.mapSrc !== '') this.mapSrc = ''
       if (this.showMapImage) this.showMapImage = false
     }
     this._isLandscape = land
+    this._isLandscapeRight = isRight
     this._isPortrait = !land
+    if (this.isLandscapeRight !== isRight) this.isLandscapeRight = isRight
+    const arrowMap = isRight ? LAND_R_ARROWS : LAND_ARROWS
+    this._lArrowSrc = arrowMap[this._maneuver] || arrowMap.STRAIGHT
     if (!this.isIdle) {
       if (this.showLandscape !== land) this.showLandscape = land
       if (this.showPortrait !== !land) this.showPortrait = !land
       if (land) this.flushLandscapeState()
       else this.flushPortraitState()
+    } else if (changed && land) {
+      this.flushLandscapeState()
     }
   },
   handleNav(msg) {
@@ -575,10 +643,10 @@ export default {
     if (unitChanged) this.unit = msg.unit
     if (overspeedChanged) this._isOverspeed = nextOverspeed
     if (this._isLandscape && (speedChanged || overspeedChanged)) {
-      this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H)
+      this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H, this._isLandscapeRight)
     }
     if (this._isLandscape && (unitChanged || overspeedChanged)) {
-      this.speedUnitSrc = speedUnitSprite(this.unit, this._isOverspeed)
+      this.speedUnitSrc = speedUnitSprite(this.unit, this._isOverspeed, this._isLandscapeRight)
     }
     const nextSpeedColor = this._isOverspeed ? '#f87171' : '#ffffff'
     this._pSpeedColor = nextSpeedColor
@@ -587,7 +655,7 @@ export default {
     }
     if (msg.distance && msg.distance !== this.distance) {
       this.distance = msg.distance
-      this.distSprites = toSprites(this.distance, 'd', D_W, D_H)
+      this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
     }
     if (msg.street !== undefined) {
       const nextStreet = (typeof msg.street === 'string' && msg.street !== 'Waiting for phone...') ? clampStr(msg.street, MAX_STREET_LEN) : ''
@@ -604,7 +672,7 @@ export default {
         if (this.showMapImage !== nextShow) this.showMapImage = nextShow
         if (nextArrowsOnly) {
           if (this._isLandscape) {
-            const lSrc = `/common/rally_arc_land_${this._arcStep}.png`
+            const lSrc = resolveLandRallyArc(this._arcStep, this._isLandscapeRight)
             if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
           } else {
             const pSrc = `/common/rally_arc_${this._arcStep}.png`
@@ -613,9 +681,10 @@ export default {
         }
       }
     }
-    if (msg.maneuver && ARROWS[msg.maneuver] && ARROWS[msg.maneuver] !== this._pArrowSrc) {
+    if (msg.maneuver && ARROWS[msg.maneuver] && msg.maneuver !== this._maneuver) {
+      this._maneuver = msg.maneuver
       this._pArrowSrc = ARROWS[msg.maneuver]
-      this._lArrowSrc = LAND_ARROWS[msg.maneuver]
+      this._lArrowSrc = (this._isLandscapeRight ? LAND_R_ARROWS : LAND_ARROWS)[msg.maneuver]
       if (this.showPortrait) this.arrowSrc = this._pArrowSrc
       if (this._isLandscape && this.landArrowSrc !== this._lArrowSrc) this.landArrowSrc = this._lArrowSrc
     }
@@ -623,7 +692,7 @@ export default {
       const nextExit = (typeof msg.roundaboutExit === 'number' && isFinite(msg.roundaboutExit) && msg.roundaboutExit > 0) ? Math.floor(msg.roundaboutExit) : 0
       if (this.roundaboutExit !== nextExit) {
         this.roundaboutExit = nextExit
-        const nextExitSrc = resolveLandExitSprite(nextExit)
+        const nextExitSrc = resolveLandExitSprite(nextExit, this._isLandscapeRight)
         if (this.landExitSrc !== nextExitSrc) this.landExitSrc = nextExitSrc
       }
     }
@@ -676,7 +745,7 @@ export default {
       this._arcStep = nextArcStep
       if (this.arrowsOnly) {
         if (this._isLandscape) {
-          const lSrc = `/common/rally_arc_land_${nextArcStep}.png`
+          const lSrc = resolveLandRallyArc(nextArcStep, this._isLandscapeRight)
           if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
         } else {
           const pSrc = `/common/rally_arc_${nextArcStep}.png`
@@ -845,14 +914,18 @@ export default {
     }
   },
   flushLandscapeState() {
-    this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H)
-    const nextUnitSrc = speedUnitSprite(this.unit, this._isOverspeed)
+    const isRight = this._isLandscapeRight
+    this.distSprites = toSprites(this.distance, 'd', D_W, D_H, isRight)
+    this.speedSprites = toSprites(this.speed, this._isOverspeed ? 's_red' : 's', S_W, S_H, isRight)
+    const nextUnitSrc = speedUnitSprite(this.unit, this._isOverspeed, isRight)
     if (this.speedUnitSrc !== nextUnitSrc) this.speedUnitSrc = nextUnitSrc
+    const arrowMap = isRight ? LAND_R_ARROWS : LAND_ARROWS
+    this._lArrowSrc = arrowMap[this._maneuver] || arrowMap.STRAIGHT
     if (this.landArrowSrc !== this._lArrowSrc) this.landArrowSrc = this._lArrowSrc
-    if (this.arrowsOnly) {
-      const lSrc = `/common/rally_arc_land_${this._arcStep}.png`
-      if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
-    }
+    const nextExitSrc = resolveLandExitSprite(this.roundaboutExit, isRight)
+    if (this.landExitSrc !== nextExitSrc) this.landExitSrc = nextExitSrc
+    const lSrc = resolveLandRallyArc(this._arcStep, isRight)
+    if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
   },
   // One write per frame: unique URI per frame busts Vela FW 2.3.98's URI-keyed <image> cache.
   saveMap(id, parts) {
@@ -992,7 +1065,7 @@ export default {
     } catch (e) {}
   },
   sendHello() {
-    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.52' })
+    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.53' })
   },
   sendVisibility(visible) {
     this.sendJson({ type: 'vis', on: !!visible })
@@ -1206,7 +1279,7 @@ export default {
     const nextClock = `${hh}:${mm}`
     if (nextClock === this.clock) return
     this.clock = nextClock
-    this.clockSprites = toSprites(nextClock, 'c', C_W, C_H)
+    this.clockSprites = toSprites(nextClock, 'c', C_W, C_H, this._isLandscapeRight)
   }
 }
 </script>
@@ -1918,5 +1991,117 @@ export default {
   align-items: center;
   justify-content: center;
   margin-left: 6px;
+}
+.l-tile-speed-r {
+  margin-left: 4px;
+  margin-top: 4px;
+  width: 184px;
+  height: 142px;
+  border-radius: 22px;
+  background-color: #16181d;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.l-tile-map-r {
+  margin-left: 4px;
+  margin-top: 152px;
+  width: 184px;
+  height: 176px;
+  border-radius: 22px;
+  background-color: #0f141c;
+  align-items: center;
+  justify-content: center;
+}
+.l-tile-turn-r {
+  margin-left: 4px;
+  margin-top: 334px;
+  width: 184px;
+  height: 152px;
+  border-radius: 22px;
+  background-color: #1668f3;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.land-arrow-wrap-r {
+  width: 56px;
+  height: 56px;
+}
+.land-exit-badge-r {
+  margin-left: 32px;
+  margin-top: 0px;
+  width: 24px;
+  height: 24px;
+}
+.l-dist-row-r {
+  width: 40px;
+  height: 150px;
+  margin-left: 14px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.l-speed-digits-r {
+  width: 58px;
+  height: 120px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.spr-kmh-r {
+  width: 32px;
+  height: 76px;
+  margin-left: 2px;
+}
+.l-ao-rally-right-r {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 192px;
+  height: 245px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding-top: 12px;
+}
+.l-ao-rally-left-r {
+  margin-left: 0px;
+  margin-top: 245px;
+  width: 192px;
+  height: 245px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 12px;
+}
+.l-ao-speed-digits-r {
+  width: 58px;
+  height: 120px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.spr-kmh-ao-r {
+  width: 32px;
+  height: 76px;
+  margin-left: 6px;
+}
+.l-ao-dist-row-r {
+  width: 40px;
+  height: 156px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.l-ao-arrow-wrap-r {
+  width: 84px;
+  height: 84px;
+  margin-top: 12px;
+}
+.l-ao-exit-badge-r {
+  margin-left: 60px;
+  margin-top: 0px;
+  width: 24px;
+  height: 24px;
 }
 </style>

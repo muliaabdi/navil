@@ -37,13 +37,15 @@ object MapFrameRenderer {
     /**
      * Renders a zoomed-in dark-mode segment map matching Concept C Tactile Bento Stack:
      * - Unified exact 176x176 square (11x11 16px MCU blocks) for both Portrait and Landscape
-     *   (rotated 90deg CW in landscape), rider anchor at (88, 120).
+     *   (rotated +90deg CW in left-wrist `"landscape"`, -90deg CCW in right-wrist `"landscape_right"`),
+     *   rider anchor at (88, 120).
      */
     fun renderDarkSegmentMap(
         center: GeoCoord,
         headingDegrees: Float,
         route: RouteData?,
         landscape: Boolean = false,
+        orientation: String = if (landscape) BandPreferences.ORIENTATION_LANDSCAPE else BandPreferences.ORIENTATION_PORTRAIT,
         jpegQuality: Int = 78,
         zoom: Int = BandConstants.BAND_MAP_ZOOM_DEFAULT,
         panOffsetX: Float = 0f,
@@ -152,8 +154,14 @@ object MapFrameRenderer {
 
         drawRider(canvas, anchorX, anchorY)
 
-        val finalBmp = if (landscape) {
-            val m = Matrix().apply { postRotate(90f) }
+        val effectiveOrientation = if (landscape && !BandPreferences.isLandscapeOrientation(orientation)) {
+            BandPreferences.ORIENTATION_LANDSCAPE
+        } else {
+            orientation
+        }
+        val rotationDeg = BandPreferences.mapRotationDegrees(effectiveOrientation)
+        val finalBmp = if (rotationDeg != 0f) {
+            val m = Matrix().apply { postRotate(rotationDeg) }
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true).also {
                 bitmap.recycle()
             }

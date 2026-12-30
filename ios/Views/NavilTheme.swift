@@ -55,6 +55,11 @@ enum NavilRadius {
     static let sheet: CGFloat = 28
 }
 
+enum NavilLayout {
+    /// Bottom scroll/sheet clearance for floating CradledTabBar (bar height 64 + elevated FAB cradle).
+    static let tabBarClearance: CGFloat = 90
+}
+
 struct NavilHairline: View {
     let palette: NavilPalette
 

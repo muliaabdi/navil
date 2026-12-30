@@ -191,7 +191,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Apps"
+                            android:text="Display"
                             android:textColor="@color/navil_muted"
                             android:textSize="11sp" />
 
@@ -199,8 +199,10 @@
                             android:id="@+id/appsValueText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:ellipsize="end"
                             android:fontFeatureSettings="tnum"
-                            android:text="-"
+                            android:singleLine="true"
+                            android:text="Port."
                             android:textColor="@color/navil_ink"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -237,8 +239,8 @@
                 <TextView
                     android:id="@+id/tilePreview"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="14dp"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="12dp"
                     android:background="@drawable/bg_navil_pill_primary"
                     android:clickable="true"
                     android:focusable="true"
@@ -255,12 +257,12 @@
                     android:layout_marginTop="8dp"
                     android:background="@drawable/bg_navil_card_muted"
                     android:orientation="horizontal"
-                    android:padding="4dp">
+                    android:padding="3dp">
 
                     <TextView
                         android:id="@+id/orientPortraitPill"
                         android:layout_width="0dp"
-                        android:layout_height="34dp"
+                        android:layout_height="32dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_navil_pill_primary"
                         android:clickable="true"
@@ -275,7 +277,7 @@
                     <TextView
                         android:id="@+id/orientLandscapePill"
                         android:layout_width="0dp"
-                        android:layout_height="34dp"
+                        android:layout_height="32dp"
                         android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
@@ -285,6 +287,48 @@
                         android:text="Landscape"
                         android:textColor="@color/navil_ink"
                         android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Compact Left / Right Wrist Toggle Pill (shown in Landscape) -->
+                <LinearLayout
+                    android:id="@+id/landscapeWristContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_navil_card_muted"
+                    android:orientation="horizontal"
+                    android:padding="3dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/wristLeftPill"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_navil_pill_primary"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:singleLine="true"
+                        android:text="Left wrist"
+                        android:textColor="@color/navil_on_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/wristRightPill"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:singleLine="true"
+                        android:text="Right wrist"
+                        android:textColor="@color/navil_ink"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>

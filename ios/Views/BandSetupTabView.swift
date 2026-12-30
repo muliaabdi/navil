@@ -14,7 +14,7 @@ struct BandSetupTabView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Settings")
                         .font(.system(size: 28, weight: .bold))
@@ -24,18 +24,22 @@ struct BandSetupTabView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(palette.muted)
                 }
-                .padding(.bottom, 2)
 
-                NavilSectionHeader(title: "Device Setup", palette: palette)
-                stepAuthKeyCard
-                stepPairBandCard
-                stepInstallRpkCard
+                VStack(alignment: .leading, spacing: 6) {
+                    NavilSectionHeader(title: "Device Setup", palette: palette)
+                    VStack(spacing: 10) {
+                        stepAuthKeyCard
+                        stepPairBandCard
+                        stepInstallRpkCard
+                    }
+                }
+
                 preferencesCard
                 diagnosticLogCard
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 108)
+            .padding(.top, 8)
+            .padding(.bottom, NavilLayout.tabBarClearance)
         }
         .background(palette.pageBg)
         .sheet(isPresented: $showFolderPicker) {
@@ -52,7 +56,7 @@ struct BandSetupTabView: View {
     }
 
     private var stepAuthKeyCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 stepHeader(
                     step: 1,
@@ -88,7 +92,7 @@ struct BandSetupTabView: View {
                 Label("Select Mi Fitness Folder", systemImage: "folder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(NavilSecondaryButtonStyle(palette: palette))
+            .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
 
             Text("Select Files > On My iPhone > Mi Fitness once. Or paste the 32-hex authKey from Android below.")
                 .font(.caption)
@@ -101,7 +105,7 @@ struct BandSetupTabView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(.horizontal, 12)
-                .frame(minHeight: 44)
+                .frame(minHeight: 40)
                 .background(
                     palette.surfaceMuted,
                     in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
@@ -117,7 +121,7 @@ struct BandSetupTabView: View {
                     .foregroundStyle(palette.danger)
             }
 
-            Button("Save Key & Connect") {
+            Button {
                 let ok = bleManager.applyManualAuthKey(manualKeyInput)
                 if ok {
                     keyError = nil
@@ -125,17 +129,19 @@ struct BandSetupTabView: View {
                 } else {
                     keyError = "authKey must be exactly 32 hex characters."
                 }
+            } label: {
+                Text("Save Key & Connect")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
             .disabled(manualKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(16)
+        .padding(14)
         .navilCard(palette: palette)
     }
 
     private var stepPairBandCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             stepHeader(
                 step: 2,
                 title: "Pair Band",
@@ -160,28 +166,34 @@ struct BandSetupTabView: View {
             }
 
             if bleManager.isAuthenticated {
-                Button("Disconnect") {
+                Button {
                     bleManager.disconnect()
+                } label: {
+                    Text("Disconnect")
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(NavilDangerButtonStyle(palette: palette, prominent: false))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(NavilDangerButtonStyle(palette: palette, prominent: false, compact: true))
             } else {
-                HStack(spacing: 10) {
-                    Button("Connect") {
+                HStack(spacing: 8) {
+                    Button {
                         bleManager.connectDirectly()
+                    } label: {
+                        Text("Connect")
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
 
-                    Button(bleManager.isScanning ? "Stop Scan" : "Scan") {
+                    Button {
                         if bleManager.isScanning {
                             bleManager.stopScan()
                         } else {
                             bleManager.startScan()
                         }
+                    } label: {
+                        Text(bleManager.isScanning ? "Stop Scan" : "Scan")
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette))
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
                 }
 
                 if !bleManager.devices.isEmpty {
@@ -216,12 +228,12 @@ struct BandSetupTabView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(14)
         .navilCard(palette: palette)
     }
 
     private var stepInstallRpkCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             stepHeader(
                 step: 3,
                 title: "Install Quick App (.rpk)",
@@ -232,14 +244,14 @@ struct BandSetupTabView: View {
                 .font(.caption)
                 .foregroundStyle(palette.muted)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     Task { await bleManager.installBundledRpk() }
                 } label: {
                     Text(bleManager.isInstallingRpk ? "Installing..." : "Install / Update RPK")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
+                .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
                 .disabled(!bleManager.isAuthenticated || bleManager.isInstallingRpk)
 
                 Button {
@@ -248,7 +260,7 @@ struct BandSetupTabView: View {
                     Text("Watchface")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(NavilSecondaryButtonStyle(palette: palette))
+                .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
                 .disabled(!bleManager.isAuthenticated || bleManager.isInstallingRpk)
             }
 
@@ -258,12 +270,12 @@ struct BandSetupTabView: View {
                     .foregroundStyle(palette.muted)
             }
         }
-        .padding(16)
+        .padding(14)
         .navilCard(palette: palette)
     }
 
     private var preferencesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             NavilSectionHeader(title: "Preferences", palette: palette)
 
             VStack(spacing: 0) {
@@ -296,7 +308,7 @@ struct BandSetupTabView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .navilCard(palette: palette)
         }
     }
@@ -333,7 +345,7 @@ struct BandSetupTabView: View {
             .frame(minHeight: 32)
         }
         .tint(palette.muted)
-        .padding(16)
+        .padding(14)
         .navilCard(palette: palette)
     }
 
@@ -378,7 +390,7 @@ struct BandSetupTabView: View {
                     .foregroundStyle(valueColor ?? palette.ink)
                     .lineLimit(1)
             }
-            .frame(minHeight: 36)
+            .frame(minHeight: 32)
             if showsDivider {
                 NavilHairline(palette: palette)
             }

@@ -1598,11 +1598,13 @@ class NavigationFragment : Fragment() {
 
         fun renderSegment(jpegQuality: Int): RenderedFrame {
             val s = navRepo.state.value
+            val orient = prefs.bandOrientation
             return MapFrameRenderer.renderDarkSegmentMap(
                 center = s.location ?: GeoCoord(-6.2088, 106.8456),
                 headingDegrees = s.headingDegrees,
                 route = s.activeRoute,
-                landscape = prefs.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE,
+                landscape = BandPreferences.isLandscapeOrientation(orient),
+                orientation = orient,
                 jpegQuality = jpegQuality
             )
         }

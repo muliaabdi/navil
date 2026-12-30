@@ -14,8 +14,8 @@ struct CradledTabBar: View {
     private let fabSize: CGFloat = 56
     private let fabGap: CGFloat = 6
     private let barHorizontalPadding: CGFloat = 24
-    private let containerHeight: CGFloat = 94
-    private let barBottomPad: CGFloat = 8
+    private let containerHeight: CGFloat = 86
+    private let barBottomPad: CGFloat = 4
 
     var body: some View {
         GeometryReader { proxy in

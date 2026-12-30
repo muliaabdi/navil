@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Generate crisp, tightly kerned RGBA landscape sprites for Mi Band (VelaOS QuickApp).
 
-Sprites are stored rotated 90 deg CW relative to upright reading orientation so
-they render upright when the 192x490 band is held horizontally (top edge left).
-Equivalently: stored.rotate(+90, expand=True) -> upright.
+Produces:
+  - band-app/src/common/sprites/     (Left wrist "landscape": rotated 90 deg CW via ROTATE_270, top edge left)
+  - band-app/src/common/sprites_r/   (Right wrist "landscape_right": rotated 90 deg CCW via ROTATE_90, top edge right)
+  - band-app/src/common/arrows_land_r/ (Right wrist 90 deg CCW maneuver arrows from common/arrows/)
 """
 
 from __future__ import annotations
@@ -18,6 +19,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = REPO_ROOT / "band-app" / "src" / "common" / "sprites"
+OUT_DIR_RIGHT = REPO_ROOT / "band-app" / "src" / "common" / "sprites_r"
+ARROWS_DIR = REPO_ROOT / "band-app" / "src" / "common" / "arrows"
+ARROWS_LAND_DIR = REPO_ROOT / "band-app" / "src" / "common" / "arrows_land"
+ARROWS_LAND_R_DIR = REPO_ROOT / "band-app" / "src" / "common" / "arrows_land_r"
 METRICS_PATH = REPO_ROOT / "band-app" / "sprite_metrics.json"
 
 FONT_CANDIDATES_BOLD = [
@@ -86,8 +91,9 @@ def save_rotated_rgba(
     upright: Image.Image,
     out_path: Path,
     tight_h_pad: int | None = None,
+    out_path_right: Path | None = None,
 ) -> Tuple[int, int]:
-    """Downscale 4x -> 1x with LANCZOS, optionally exact-crop H padding, rotate 90 deg CW."""
+    """Downscale 4x -> 1x with LANCZOS, optionally exact-crop H padding, save 90 CW (left wrist) and 90 CCW (right wrist)."""
     w, h = upright.size
     final_w, final_h = w // SCALE, h // SCALE
     down = upright.resize((final_w, final_h), Image.Resampling.LANCZOS)
@@ -105,10 +111,13 @@ def save_rotated_rgba(
             padded.alpha_composite(crop, (tight_h_pad, 0))
             down = padded
 
-    # ROTATE_270 == rotate(-90) == 90 deg CW.
-    # Verify: stored.rotate(+90, expand=True) restores upright orientation.
+    # Left wrist ("landscape"): ROTATE_270 == rotate(-90) == 90 deg CW.
     stored = down.transpose(Image.Transpose.ROTATE_270)
     stored.save(out_path, format="PNG", optimize=True, compress_level=9)
+    if out_path_right is not None:
+        # Right wrist ("landscape_right"): ROTATE_90 == rotate(+90) == 90 deg CCW (180 deg opposite left wrist).
+        stored_r = down.transpose(Image.Transpose.ROTATE_90)
+        stored_r.save(out_path_right, format="PNG", optimize=True, compress_level=9)
     return stored.size
 
 
@@ -294,8 +303,18 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
     print(f"Using medium font: {font_med_path}")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in OUT_DIR.glob("*.png"):
-        old.unlink()
+    OUT_DIR_RIGHT.mkdir(parents=True, exist_ok=True)
+    for d in (OUT_DIR, OUT_DIR_RIGHT):
+        for old in d.glob("*.png"):
+            old.unlink()
+
+    def save_pair(img: Image.Image, name: str, tight_h_pad: int | None = None) -> Tuple[int, int]:
+        return save_rotated_rgba(
+            img,
+            OUT_DIR / name,
+            tight_h_pad=tight_h_pad,
+            out_path_right=OUT_DIR_RIGHT / name,
+        )
 
     dims: Dict[str, Tuple[int, int]] = {}
 
@@ -304,20 +323,20 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
     c_base, c_mid, _ = compute_digit_metrics(c_font, 22)
     for digit in "0123456789":
         img = render_tight_text_glyph(digit, c_font, 22, COLOR_CLOCK, c_base)
-        dims[f"c_{digit}.png"] = save_rotated_rgba(img, OUT_DIR / f"c_{digit}.png", tight_h_pad=1)
-    dims["c_colon.png"] = save_rotated_rgba(
+        dims[f"c_{digit}.png"] = save_pair(img, f"c_{digit}.png", tight_h_pad=1)
+    dims["c_colon.png"] = save_pair(
         render_colon(22, COLOR_CLOCK, c_mid, diameter_px=2.8, spacing_px=8.0),
-        OUT_DIR / "c_colon.png",
+        "c_colon.png",
         tight_h_pad=1,
     )
-    dims["c_dash.png"] = save_rotated_rgba(
+    dims["c_dash.png"] = save_pair(
         render_dash(22, COLOR_CLOCK, c_mid, bar_w_px=6.0, bar_h_px=2.2),
-        OUT_DIR / "c_dash.png",
+        "c_dash.png",
         tight_h_pad=1,
     )
-    dims["c_dot.png"] = save_rotated_rgba(
+    dims["c_dot.png"] = save_pair(
         render_dot(22, COLOR_CLOCK, c_base, diameter_px=2.8),
-        OUT_DIR / "c_dot.png",
+        "c_dot.png",
         tight_h_pad=1,
     )
 
@@ -326,25 +345,25 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
     d_base, d_mid, _ = compute_digit_metrics(d_font, 40)
     for digit in "0123456789":
         img = render_tight_text_glyph(digit, d_font, 40, COLOR_DIST, d_base)
-        dims[f"d_{digit}.png"] = save_rotated_rgba(img, OUT_DIR / f"d_{digit}.png", tight_h_pad=1)
-    dims["d_colon.png"] = save_rotated_rgba(
+        dims[f"d_{digit}.png"] = save_pair(img, f"d_{digit}.png", tight_h_pad=1)
+    dims["d_colon.png"] = save_pair(
         render_colon(40, COLOR_DIST, d_mid, diameter_px=5.0, spacing_px=14.0),
-        OUT_DIR / "d_colon.png",
+        "d_colon.png",
         tight_h_pad=1,
     )
-    dims["d_dash.png"] = save_rotated_rgba(
+    dims["d_dash.png"] = save_pair(
         render_dash(40, COLOR_DIST, d_mid, bar_w_px=10.0, bar_h_px=4.0),
-        OUT_DIR / "d_dash.png",
+        "d_dash.png",
         tight_h_pad=1,
     )
-    dims["d_dot.png"] = save_rotated_rgba(
+    dims["d_dot.png"] = save_pair(
         render_dot(40, COLOR_DIST, d_base, diameter_px=5.0),
-        OUT_DIR / "d_dot.png",
+        "d_dot.png",
         tight_h_pad=1,
     )
     for ch in ("k", "m", "f", "t", "i"):
         img = render_tight_text_glyph(ch, d_font, 40, COLOR_DIST, d_base)
-        dims[f"d_{ch}.png"] = save_rotated_rgba(img, OUT_DIR / f"d_{ch}.png", tight_h_pad=1)
+        dims[f"d_{ch}.png"] = save_pair(img, f"d_{ch}.png", tight_h_pad=1)
 
     # 3. Speed set: s_* (#5feed9) and s_red_* (#f87171) (Bold, upright height 58px)
     s_font = find_font_for_cap_height(font_bold_path, target_cap_px=42)
@@ -352,26 +371,36 @@ def generate_all() -> Dict[str, Tuple[int, int]]:
     for prefix, color in [("s_", COLOR_SPEED), ("s_red_", COLOR_OVERSPEED)]:
         for digit in "0123456789":
             img = render_tight_text_glyph(digit, s_font, 58, color, s_base)
-            dims[f"{prefix}{digit}.png"] = save_rotated_rgba(img, OUT_DIR / f"{prefix}{digit}.png", tight_h_pad=1)
-        dims[f"{prefix}dash.png"] = save_rotated_rgba(
+            dims[f"{prefix}{digit}.png"] = save_pair(img, f"{prefix}{digit}.png", tight_h_pad=1)
+        dims[f"{prefix}dash.png"] = save_pair(
             render_dash(58, color, s_mid, bar_w_px=14.0, bar_h_px=5.5),
-            OUT_DIR / f"{prefix}dash.png",
+            f"{prefix}dash.png",
             tight_h_pad=1,
         )
-        dims[f"{prefix}kmh.png"] = save_rotated_rgba(
+        dims[f"{prefix}kmh.png"] = save_pair(
             render_unit_label("km/h", font_bold_path, 76, 32, color, h_margin=2, v_margin=3),
-            OUT_DIR / f"{prefix}kmh.png",
+            f"{prefix}kmh.png",
         )
-        dims[f"{prefix}mph.png"] = save_rotated_rgba(
+        dims[f"{prefix}mph.png"] = save_pair(
             render_unit_label("mph", font_bold_path, 76, 32, color, h_margin=2, v_margin=3),
-            OUT_DIR / f"{prefix}mph.png",
+            f"{prefix}mph.png",
         )
 
     # 4. Roundabout exit badges: e_1..9 (24x24, #09090b digit on #2dd4bf circle)
     e_font = find_font_for_cap_height(font_bold_path, target_cap_px=10)
     for digit in "123456789":
         img = render_exit_badge(digit, e_font, size_px=24, margin_px=3)
-        dims[f"e_{digit}.png"] = save_rotated_rgba(img, OUT_DIR / f"e_{digit}.png")
+        dims[f"e_{digit}.png"] = save_pair(img, f"e_{digit}.png")
+
+    # 5. Right-wrist maneuver arrows: rotate portrait common/arrows/*.png 90 deg CCW (ROTATE_90)
+    if ARROWS_DIR.is_dir():
+        ARROWS_LAND_R_DIR.mkdir(parents=True, exist_ok=True)
+        for old in ARROWS_LAND_R_DIR.glob("*.png"):
+            old.unlink()
+        for src_arrow in sorted(ARROWS_DIR.glob("*.png")):
+            im = Image.open(src_arrow).convert("RGBA")
+            rot_ccw = im.transpose(Image.Transpose.ROTATE_90)
+            rot_ccw.save(ARROWS_LAND_R_DIR / src_arrow.name, format="PNG", optimize=True, compress_level=9)
 
     metrics = {
         "d_w": 40,
@@ -394,11 +423,38 @@ def upright_midline(path: Path) -> float:
 
 def verify_all() -> None:
     files = sorted(OUT_DIR.glob("*.png"))
-    assert len(files) == 66, f"Expected 66 sprites, found {len(files)}"
+    files_r = sorted(OUT_DIR_RIGHT.glob("*.png"))
+    assert len(files) == 66, f"Expected 66 left sprites, found {len(files)}"
+    assert len(files_r) == 66, f"Expected 66 right sprites, found {len(files_r)}"
 
     errors: List[str] = []
     total_bytes = 0
     rows: List[Tuple[str, int, int, int, Tuple[int, int, int, int]]] = []
+
+    for f in files:
+        im = Image.open(f)
+        fr = OUT_DIR_RIGHT / f.name
+        if not fr.is_file():
+            errors.append(f"Missing right-wrist counterpart: {f.name}")
+        else:
+            im_r = Image.open(fr)
+            if im_r.mode != "RGBA" or im_r.size != im.size:
+                errors.append(f"sprites_r/{f.name}: mode={im_r.mode} size={im_r.size} mismatch vs {im.size}")
+            # Verify 180 deg symmetry between left-wrist and right-wrist stored sprites
+            rot180 = im.transpose(Image.Transpose.ROTATE_180)
+            if rot180.tobytes() != im_r.tobytes():
+                errors.append(f"sprites_r/{f.name}: not exact 180 deg rotation of sprites/{f.name}")
+
+    if ARROWS_DIR.is_dir():
+        src_arrows = sorted(ARROWS_DIR.glob("*.png"))
+        r_arrows = sorted(ARROWS_LAND_R_DIR.glob("*.png"))
+        if [p.name for p in src_arrows] != [p.name for p in r_arrows]:
+            errors.append("arrows_land_r file list does not match arrows/")
+        for p in r_arrows:
+            im_l = Image.open(ARROWS_LAND_DIR / p.name).convert("RGBA")
+            im_r = Image.open(p).convert("RGBA")
+            if im_l.transpose(Image.Transpose.ROTATE_180).tobytes() != im_r.tobytes():
+                errors.append(f"arrows_land_r/{p.name}: not exact 180 deg rotation of arrows_land/{p.name}")
 
     for f in files:
         im = Image.open(f)

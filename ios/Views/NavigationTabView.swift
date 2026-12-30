@@ -7,7 +7,7 @@ struct NavigationTabView: View {
     @EnvironmentObject private var navEngine: NavigationEngine
     @EnvironmentObject private var bleManager: MiBandBLEManager
 
-    @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
+    @AppStorage(BandOrientation.storageKey) private var bandOrientation: String = BandOrientation.portrait
     @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
     @AppStorage(MyRoutesConfig.enabledKey) private var myRoutesEnabled: Bool = true
     @AppStorage(MyRoutesConfig.showTrafficKey) private var showTrafficLayer: Bool = true
@@ -93,11 +93,10 @@ struct NavigationTabView: View {
 
                 VStack(spacing: 0) {
                     floatingTopOverlay
-                    Spacer(minLength: 16)
+                    Spacer(minLength: 12)
                     floatingBottomOverlay
                 }
             }
-            .ignoresSafeArea(edges: .bottom)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showBandPreview) {
                 BandPreviewSheet(
@@ -105,6 +104,7 @@ struct NavigationTabView: View {
                     image: bandFrameImage,
                     byteCount: bandFrameBytes,
                     isRendering: isRenderingFrame,
+                    orientation: bandOrientation,
                     onRefresh: { Task { await refreshBandFrame() } },
                     onSend: { sendTestVector() },
                     onSendMap: { Task { await sendMapToBand() } }
@@ -383,7 +383,7 @@ struct NavigationTabView: View {
     }
 
     private var floatingTopOverlay: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if isActiveNav, let step = navEngine.currentStep {
                 activeTurnBanner(step: step)
                     .padding(.horizontal, 12)
@@ -396,10 +396,6 @@ struct NavigationTabView: View {
             }
 
             routeOptionsBar
-
-            if myRoutesEnabled {
-                myRoutesLayerBar
-            }
 
             if myRoutesEnabled, showWeatherLayer, navEngine.activeRoute != nil, let weather = routeWeather, !weather.checkpoints.isEmpty {
                 routeWeatherStrip(weather: weather)
@@ -459,7 +455,7 @@ struct NavigationTabView: View {
                 .padding(.horizontal, 12)
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
     private var floatingSearchRow: some View {
@@ -511,6 +507,10 @@ struct NavigationTabView: View {
             .padding(.horizontal, 16)
             .frame(height: 52)
             .background(palette.surface, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(palette.border, lineWidth: 1)
+            )
             .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.12), radius: 10, x: 0, y: 4)
 
             Button {
@@ -529,6 +529,10 @@ struct NavigationTabView: View {
                 }
                 .frame(width: 52, height: 52)
                 .background(palette.surface, in: Circle())
+                .overlay(
+                    Circle()
+                        .stroke(palette.border, lineWidth: 1)
+                )
                 .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.12), radius: 10, x: 0, y: 4)
             }
             .buttonStyle(.plain)
@@ -623,6 +627,12 @@ struct NavigationTabView: View {
                         .frame(height: 40)
                         .foregroundStyle(isSelected ? palette.activeModePillFg : palette.ink)
                         .background(isSelected ? palette.activeModePillBg : palette.surface, in: Capsule())
+                        .overlay {
+                            if !isSelected {
+                                Capsule()
+                                    .stroke(palette.border, lineWidth: 1)
+                            }
+                        }
                         .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
@@ -644,14 +654,18 @@ struct NavigationTabView: View {
                     onShowRecents: { showRecentsSheet = true },
                     onHint: { placeHintMessage = $0 }
                 )
+
+                if myRoutesEnabled {
+                    myRoutesLayerPills
+                }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
         }
     }
 
     private var floatingBottomOverlay: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if isActiveNav {
                 activeEtaCard
                     .padding(.horizontal, 12)
@@ -667,6 +681,12 @@ struct NavigationTabView: View {
             }
 
             bottomSheet
+        }
+        .onChange(of: isActiveNav) { _, active in
+            if active && historyProgress > 0 {
+                historyProgress = 0
+                historyDragStart = nil
+            }
         }
     }
 
@@ -825,35 +845,44 @@ struct NavigationTabView: View {
     }
 
     private var bottomSheet: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Capsule()
-                    .fill(palette.border)
-                    .frame(width: 36, height: 4)
+        VStack(spacing: 6) {
+            if !isActiveNav {
+                ZStack {
+                    Capsule()
+                        .fill(palette.border)
+                        .frame(width: 36, height: 4)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 18)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    setHistoryExpanded(historyProgress < 0.5)
+                }
+                .accessibilityLabel("Trip history")
+                .accessibilityHint("Tap or pull up to expand trip history")
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 24)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                setHistoryExpanded(historyProgress < 0.5)
-            }
-            .accessibilityLabel("Trip history")
-            .accessibilityHint("Tap or pull up to expand trip history")
 
             HStack(spacing: 8) {
-                Button(navEngine.isSimulating ? "Stop Sim" : "Simulate") {
+                Button {
                     if navEngine.isSimulating {
                         navEngine.stopSimulation()
                     } else {
                         navEngine.startSimulation()
                     }
+                } label: {
+                    Text(navEngine.isSimulating ? "Stop Sim" : "Simulate")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(NavilPrimaryButtonStyle(palette: palette))
-                .frame(maxWidth: .infinity)
 
                 if navEngine.isNavigating {
-                    Button("Stop") {
+                    Button {
                         navEngine.stopNavigation()
+                    } label: {
+                        Text("Stop")
+                            .lineLimit(1)
+                            .padding(.horizontal, 4)
                     }
                     .buttonStyle(NavilDangerButtonStyle(palette: palette, prominent: true))
                 }
@@ -917,10 +946,11 @@ struct NavigationTabView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 0)
-        .padding(.bottom, 112)
+        .padding(.top, isActiveNav ? 12 : 2)
+        .padding(.bottom, NavilLayout.tabBarClearance)
         .background(
-            palette.surface,
+            palette.surface
+                .ignoresSafeArea(edges: .bottom),
             in: UnevenRoundedRectangle(
                 topLeadingRadius: NavilRadius.sheet,
                 bottomLeadingRadius: 0,
@@ -1090,6 +1120,10 @@ struct NavigationTabView: View {
                     .frame(height: 34)
                     .foregroundStyle(bleManager.isAuthenticated ? palette.success : palette.ink)
                     .background(bleManager.isAuthenticated ? palette.successSoft : palette.surface, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(bleManager.isAuthenticated ? palette.success.opacity(0.28) : palette.border, lineWidth: 1)
+                    )
                     .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
@@ -1110,6 +1144,12 @@ struct NavigationTabView: View {
                     .frame(height: 34)
                     .foregroundStyle(navEngine.northUpLocked ? palette.ink : palette.onPrimary)
                     .background(navEngine.northUpLocked ? palette.surface : palette.primary, in: Capsule())
+                    .overlay {
+                        if navEngine.northUpLocked {
+                            Capsule()
+                                .stroke(palette.border, lineWidth: 1)
+                        }
+                    }
                     .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
@@ -1130,6 +1170,12 @@ struct NavigationTabView: View {
                         .frame(height: 34)
                         .foregroundStyle(navEngine.avoidTolls ? palette.onPrimary : palette.ink)
                         .background(navEngine.avoidTolls ? palette.primary : palette.surface, in: Capsule())
+                        .overlay {
+                            if !navEngine.avoidTolls {
+                                Capsule()
+                                    .stroke(palette.border, lineWidth: 1)
+                            }
+                        }
                         .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 5, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
@@ -1214,75 +1260,95 @@ struct NavigationTabView: View {
             center: loc,
             headingDegrees: navEngine.headingDegrees,
             route: navEngine.activeRoute,
-            landscape: bandOrientation == "landscape"
+            orientation: bandOrientation
         )
         bandFrameData = jpeg
         bandFrameImage = jpeg.flatMap { UIImage(data: $0) }
         bandFrameBytes = jpeg?.count ?? 0
     }
 
-    private var myRoutesLayerBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                layerChip(
-                    title: trafficChipTitle,
-                    systemImage: "car.fill",
-                    isActive: showTrafficLayer,
-                    accent: palette.teal
-                ) {
-                    showTrafficLayer.toggle()
-                }
+    @ViewBuilder
+    private var myRoutesLayerPills: some View {
+        layerChip(
+            title: trafficChipTitle,
+            systemImage: "car.fill",
+            isActive: showTrafficLayer,
+            activeBg: palette.primary,
+            activeFg: palette.onPrimary
+        ) {
+            showTrafficLayer.toggle()
+        }
 
-                layerChip(
-                    title: weatherChipTitle,
-                    systemImage: "cloud.sun.fill",
-                    isActive: showWeatherLayer,
-                    accent: weatherSeverityColor(routeWeather?.summary?.overallSeverity)
-                ) {
-                    showWeatherLayer.toggle()
-                }
+        let weatherSeverity = (routeWeather?.summary?.overallSeverity ?? "").lowercased()
+        let weatherActiveBg: Color = switch weatherSeverity {
+        case "severe": palette.danger
+        case "rain": palette.warning
+        default: palette.primary
+        }
+        let weatherActiveFg: Color = (weatherSeverity == "severe" || weatherSeverity == "rain") ? .white : palette.onPrimary
 
-                layerChip(
-                    title: nearbyAlertFloodCount > 0 ? "Banjir (\(nearbyAlertFloodCount))" : "Banjir",
-                    systemImage: "drop.fill",
-                    isActive: showFloodLayer,
-                    accent: nearbyAlertFloodCount > 0 ? palette.danger : palette.teal
-                ) {
-                    if showFloodLayer && !floodStations.isEmpty {
-                        selectedFloodStation = nil
-                        showFloodSheet = true
-                    } else {
-                        showFloodLayer.toggle()
-                    }
-                }
+        layerChip(
+            title: weatherChipTitle,
+            systemImage: "cloud.sun.fill",
+            isActive: showWeatherLayer,
+            activeBg: weatherActiveBg,
+            activeFg: weatherActiveFg
+        ) {
+            showWeatherLayer.toggle()
+        }
 
-                layerChip(
-                    title: "CCTV",
-                    systemImage: "video.fill",
-                    isActive: showCctvLayer,
-                    accent: palette.teal
-                ) {
-                    showCctvLayer.toggle()
+        layerChip(
+            title: nearbyAlertFloodCount > 0 ? "Banjir (\(nearbyAlertFloodCount))" : "Banjir",
+            systemImage: "drop.fill",
+            isActive: showFloodLayer,
+            activeBg: nearbyAlertFloodCount > 0 ? palette.danger : palette.primary,
+            activeFg: nearbyAlertFloodCount > 0 ? .white : palette.onPrimary
+        ) {
+            if showFloodLayer && !floodStations.isEmpty {
+                selectedFloodStation = nil
+                showFloodSheet = true
+            } else {
+                showFloodLayer.toggle()
+            }
+        }
+        .contextMenu {
+            Button(showFloodLayer ? "Sembunyikan Banjir" : "Tampilkan Banjir") {
+                showFloodLayer.toggle()
+            }
+            if !floodStations.isEmpty {
+                Button("Lihat Detail Banjir & TMA") {
+                    selectedFloodStation = nil
+                    showFloodSheet = true
                 }
             }
-            .padding(.horizontal, 12)
+        }
+
+        layerChip(
+            title: "CCTV",
+            systemImage: "video.fill",
+            isActive: showCctvLayer,
+            activeBg: palette.primary,
+            activeFg: palette.onPrimary
+        ) {
+            showCctvLayer.toggle()
         }
     }
 
     private var trafficChipTitle: String {
-        guard let route = navEngine.activeRoute,
+        guard showTrafficLayer,
+              let route = navEngine.activeRoute,
               route.hasLiveTraffic,
               let typical = route.typicalDurationSeconds,
               typical > 0 else {
             return "Traffic"
         }
         let deltaMinutes = Int(((route.totalDurationSeconds - typical) / 60.0).rounded())
-        if deltaMinutes > 0 { return "Traffic +\(deltaMinutes) mnt" }
+        if deltaMinutes > 0 { return "Traffic +\(deltaMinutes)m" }
         return "Traffic"
     }
 
     private var weatherChipTitle: String {
-        if let temp = routeWeather?.checkpoints.last?.displayTemperature {
+        if showWeatherLayer, let temp = routeWeather?.checkpoints.last?.displayTemperature {
             return "Cuaca \(Int(temp.rounded()))°"
         }
         return "Cuaca"
@@ -1292,24 +1358,29 @@ struct NavigationTabView: View {
         title: String,
         systemImage: String,
         isActive: Bool,
-        accent: Color,
+        activeBg: Color,
+        activeFg: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .foregroundStyle(isActive ? accent : palette.ink)
-                .background(
-                    isActive ? palette.tealSoft : palette.surface,
-                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
-                        .stroke(isActive ? accent : palette.border, lineWidth: 1)
-                )
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.caption.weight(.semibold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .foregroundStyle(isActive ? activeFg : palette.ink)
+            .background(isActive ? activeBg : palette.surface, in: Capsule())
+            .overlay {
+                if !isActive {
+                    Capsule()
+                        .stroke(palette.border, lineWidth: 1)
+                }
+            }
+            .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -1776,6 +1847,7 @@ private struct BandPreviewSheet: View {
     let image: UIImage?
     let byteCount: Int
     let isRendering: Bool
+    let orientation: String
     let onRefresh: () -> Void
     let onSend: () -> Void
     let onSendMap: () -> Void
@@ -1810,20 +1882,33 @@ private struct BandPreviewSheet: View {
                     }
                 }
 
-                Text(byteCount > 0 ? String(format: "JPEG size: %.1f KB", Double(byteCount) / 1024.0) : "JPEG size: -")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(palette.muted)
+                Text(
+                    (byteCount > 0
+                        ? String(format: "JPEG size: %.1f KB", Double(byteCount) / 1024.0)
+                        : "JPEG size: -")
+                        + " · \(BandOrientation.shortLabel(orientation))"
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(palette.muted)
 
                 HStack(spacing: 10) {
-                    Button("Refresh", action: onRefresh)
-                        .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
-                        .frame(maxWidth: .infinity)
-                    Button("Send HUD", action: onSend)
-                        .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
-                        .frame(maxWidth: .infinity)
-                    Button("Send Map", action: onSendMap)
-                        .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
-                        .frame(maxWidth: .infinity)
+                    Button(action: onRefresh) {
+                        Text("Refresh")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+
+                    Button(action: onSend) {
+                        Text("Send HUD")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+
+                    Button(action: onSendMap) {
+                        Text("Send Map")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(NavilPrimaryButtonStyle(palette: palette, compact: true))
                 }
             }
             .padding(20)
@@ -1877,6 +1962,10 @@ private struct SavedPlacesBar: View {
                 .frame(height: 40)
                 .foregroundStyle(palette.ink)
                 .background(palette.surface, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(palette.border, lineWidth: 1)
+                )
                 .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(.plain)
@@ -1891,6 +1980,10 @@ private struct SavedPlacesBar: View {
                     .frame(height: 40)
                     .foregroundStyle(palette.ink)
                     .background(palette.surface, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(palette.border, lineWidth: 1)
+                    )
                     .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(.plain)
@@ -1920,6 +2013,10 @@ private struct SavedPlacesBar: View {
                 .frame(height: 40)
                 .foregroundStyle(saved != nil ? palette.primary : palette.ink)
                 .background(saved != nil ? palette.primarySoft : palette.surface, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(saved != nil ? palette.primary.opacity(0.28) : palette.border, lineWidth: 1)
+                )
                 .shadow(color: Color.black.opacity(palette.isDark ? 0.30 : 0.08), radius: 6, x: 0, y: 2)
         }
         .buttonStyle(.plain)

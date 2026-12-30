@@ -49,7 +49,8 @@ class DarkMapSyncPolicyTest {
         // Maneuver and orientation changes bypass the 1s min-gap cooldown.
         assertTrue(send(nowMs = 1_100L, maneuver = "TURN_LEFT"))
         assertTrue(send(nowMs = 1_200L, maneuver = "TURN_LEFT", orientation = "landscape"))
-        assertTrue(send(nowMs = 6_200L, maneuver = "TURN_LEFT", orientation = "landscape"))
+        assertTrue(send(nowMs = 1_300L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
+        assertTrue(send(nowMs = 6_300L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
     }
 
     @Test

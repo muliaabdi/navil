@@ -27,6 +27,8 @@ final class BandStreamController {
     private var wakeContinuation: CheckedContinuation<Void, Never>?
     private var pendingWake = false
     private var lastTickDate: Date = .distantPast
+    private var defaultsObserver: NSObjectProtocol?
+    private var lastObservedOrientation: String = BandOrientation.portrait
     private static let minTickInterval: TimeInterval = 0.4
 
     init(
@@ -37,6 +39,7 @@ final class BandStreamController {
         self.navEngine = navEngine
         self.bleManager = bleManager
         self.voiceService = voiceService ?? VoiceGuidanceService()
+        self.lastObservedOrientation = UserDefaults.standard.string(forKey: BandOrientation.storageKey) ?? BandOrientation.portrait
         UIDevice.current.isBatteryMonitoringEnabled = true
         self.bleManager.onBandCommand = { [weak self] action in
             self?.handleBandCommand(action)
@@ -46,6 +49,27 @@ final class BandStreamController {
         }
         self.navEngine.onStateChange = { [weak self] in
             self?.signalWake()
+        }
+        self.defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let current = self.orientation
+                if current != self.lastObservedOrientation {
+                    self.lastObservedOrientation = current
+                    self.forceNextMapRefresh()
+                    self.signalWake()
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
         }
     }
 
@@ -79,11 +103,9 @@ final class BandStreamController {
                 self.retransmitTask = nil
             }
         case let .pan(dx, dy):
-            let isLandscape = orientation == "landscape"
-            let mapDx = isLandscape ? CGFloat(dy) : CGFloat(dx)
-            let mapDy = isLandscape ? CGFloat(-dx) : CGFloat(dy)
-            mapPanOffsetX = min(max(mapPanOffsetX + mapDx, -240), 240)
-            mapPanOffsetY = min(max(mapPanOffsetY + mapDy, -240), 240)
+            let delta = BandOrientation.mapPanDelta(dx: dx, dy: dy, orientation: orientation)
+            mapPanOffsetX = min(max(mapPanOffsetX + delta.dx, -240), 240)
+            mapPanOffsetY = min(max(mapPanOffsetY + delta.dy, -240), 240)
             forceNextMapRefresh()
             signalWake()
         case .recenter:
@@ -139,7 +161,7 @@ final class BandStreamController {
     }
 
     private var orientation: String {
-        UserDefaults.standard.string(forKey: "band_orientation") ?? "portrait"
+        UserDefaults.standard.string(forKey: BandOrientation.storageKey) ?? BandOrientation.portrait
     }
 
     private var autoScreenOff: Bool {
@@ -441,18 +463,16 @@ final class BandStreamController {
         let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
         let route = navEngine.activeRoute
         let routeId = route.map { ObjectIdentifier($0) }
+        let currentOrientation = orientation
         let headingDelta = CompassMath.angularDeltaDegrees(lastMapHeading, heading)
         let mustRefresh = lastMapLocation == nil
             || lastMapRouteId != routeId
             || lastMapManeuver != maneuver
-            || lastMapOrientation != orientation
+            || lastMapOrientation != currentOrientation
         let wantsPeriodicRefresh = headingDelta >= NavilConstants.mapRefreshHeadingDegrees
             || moved >= NavilConstants.mapRefreshMeters
             || elapsed >= NavilConstants.mapRefreshInterval
         guard mustRefresh || (wantsPeriodicRefresh && elapsed >= NavilConstants.mapMinInterval) else { return }
-
-        let currentOrientation = orientation
-        let isLandscape = currentOrientation == "landscape"
 
         let renderStartedAt = Date()
         let center = (navEngine.predictedLocation ?? loc).coordinate
@@ -461,7 +481,7 @@ final class BandStreamController {
             center: center,
             headingDegrees: heading,
             route: route,
-            landscape: isLandscape,
+            orientation: currentOrientation,
             zoom: zoom,
             panOffsetX: mapPanOffsetX,
             panOffsetY: mapPanOffsetY

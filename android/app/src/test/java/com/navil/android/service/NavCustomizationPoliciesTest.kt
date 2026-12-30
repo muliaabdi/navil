@@ -63,4 +63,35 @@ class NavCustomizationPoliciesTest {
         assertNull(RoadSpeedLimitService.parseMaxspeedKmh("none"))
         assertNull(RoadSpeedLimitService.parseMaxspeedKmh("999"))
     }
+
+    @Test
+    fun bandOrientationHelpersSupportLeftAndRightLandscape() {
+        assertEquals("portrait", BandPreferences.normalizeOrientation("portrait"))
+        assertEquals("portrait", BandPreferences.normalizeOrientation(null))
+        assertEquals("landscape", BandPreferences.normalizeOrientation("landscape"))
+        assertEquals("landscape", BandPreferences.normalizeOrientation("landscape_left"))
+        assertEquals("landscape_right", BandPreferences.normalizeOrientation("landscape_right"))
+
+        assertFalse(BandPreferences.isLandscapeOrientation("portrait"))
+        assertTrue(BandPreferences.isLandscapeOrientation("landscape"))
+        assertTrue(BandPreferences.isLandscapeOrientation("landscape_right"))
+
+        assertFalse(BandPreferences.isRightWristLandscape("landscape"))
+        assertTrue(BandPreferences.isRightWristLandscape("landscape_right"))
+
+        assertEquals("Port.", BandPreferences.orientationDisplayLabel("portrait"))
+        assertEquals("Land. L", BandPreferences.orientationDisplayLabel("landscape"))
+        assertEquals("Land. R", BandPreferences.orientationDisplayLabel("landscape_right"))
+
+        assertEquals(0f, BandPreferences.mapRotationDegrees("portrait"), 0.001f)
+        assertEquals(90f, BandPreferences.mapRotationDegrees("landscape"), 0.001f)
+        assertEquals(-90f, BandPreferences.mapRotationDegrees("landscape_right"), 0.001f)
+
+        // Portrait: pan delta identity
+        assertEquals(40f to -25f, BandPreferences.mapPanDelta("portrait", 40, -25))
+        // Left wrist ("landscape", +90 CW rotated map): mapDx = dy, mapDy = -dx
+        assertEquals(-25f to -40f, BandPreferences.mapPanDelta("landscape", 40, -25))
+        // Right wrist ("landscape_right", -90 CCW rotated map): mapDx = -dy, mapDy = dx
+        assertEquals(25f to 40f, BandPreferences.mapPanDelta("landscape_right", 40, -25))
+    }
 }

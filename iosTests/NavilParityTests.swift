@@ -295,6 +295,54 @@ final class NavilParityTests: XCTestCase {
         XCTAssertEqual(payload["offRoute"] as? Bool, false)
     }
 
+    @MainActor
+    func testBandOrientationLeftAndRightLandscapeParity() {
+        XCTAssertFalse(BandOrientation.isLandscape(BandOrientation.portrait))
+        XCTAssertTrue(BandOrientation.isLandscape(BandOrientation.landscapeLeft))
+        XCTAssertTrue(BandOrientation.isLandscape(BandOrientation.landscapeRight))
+        XCTAssertFalse(BandOrientation.isLandscapeRight(BandOrientation.landscapeLeft))
+        XCTAssertTrue(BandOrientation.isLandscapeRight(BandOrientation.landscapeRight))
+
+        XCTAssertEqual(BandOrientation.value(forHand: BandOrientation.handLeft), "landscape")
+        XCTAssertEqual(BandOrientation.value(forHand: BandOrientation.handRight), "landscape_right")
+        XCTAssertEqual(BandOrientation.hand(forOrientation: "landscape"), BandOrientation.handLeft)
+        XCTAssertEqual(BandOrientation.hand(forOrientation: "landscape_right"), BandOrientation.handRight)
+        XCTAssertEqual(
+            BandOrientation.hand(forOrientation: "portrait", fallback: BandOrientation.handRight),
+            BandOrientation.handRight
+        )
+
+        XCTAssertEqual(BandOrientation.shortLabel("portrait"), "Port.")
+        XCTAssertEqual(BandOrientation.shortLabel("landscape"), "Land. L")
+        XCTAssertEqual(BandOrientation.shortLabel("landscape_right"), "Land. R")
+
+        XCTAssertEqual(Double(BandOrientation.mapRotationRadians(for: "portrait")), 0.0, accuracy: 1e-6)
+        XCTAssertEqual(Double(BandOrientation.mapRotationRadians(for: "landscape")), .pi / 2, accuracy: 1e-6)
+        XCTAssertEqual(Double(BandOrientation.mapRotationRadians(for: "landscape_right")), -.pi / 2, accuracy: 1e-6)
+
+        let portPan = BandOrientation.mapPanDelta(dx: 30, dy: -20, orientation: "portrait")
+        XCTAssertEqual(portPan.dx, 30)
+        XCTAssertEqual(portPan.dy, -20)
+
+        let leftPan = BandOrientation.mapPanDelta(dx: 30, dy: -20, orientation: "landscape")
+        XCTAssertEqual(leftPan.dx, -20)
+        XCTAssertEqual(leftPan.dy, -30)
+
+        let rightPan = BandOrientation.mapPanDelta(dx: 30, dy: -20, orientation: "landscape_right")
+        XCTAssertEqual(rightPan.dx, 20)
+        XCTAssertEqual(rightPan.dy, 30)
+
+        let rightPayload = MiBandNavStreamer.buildVectorPayload(
+            speedKmh: 42,
+            distance: "120 m",
+            street: "Jl. Asia Afrika",
+            maneuver: "TURN_RIGHT",
+            vibrate: false,
+            orientation: BandOrientation.landscapeRight
+        )
+        XCTAssertEqual(rightPayload["orientation"] as? String, "landscape_right")
+    }
+
     private func encodePolyline6(_ coords: [CLLocationCoordinate2D]) -> String {
         var out = ""
         var prevLat = 0

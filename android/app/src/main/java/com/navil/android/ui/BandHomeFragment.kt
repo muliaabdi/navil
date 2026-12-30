@@ -169,7 +169,15 @@ class BandHomeFragment : Fragment() {
         }
 
         binding.orientLandscapePill.setOnClickListener {
+            setBandOrientation(app.preferences.preferredLandscapeOrientation())
+        }
+
+        binding.wristLeftPill.setOnClickListener {
             setBandOrientation(BandPreferences.ORIENTATION_LANDSCAPE)
+        }
+
+        binding.wristRightPill.setOnClickListener {
+            setBandOrientation(BandPreferences.ORIENTATION_LANDSCAPE_RIGHT)
         }
 
         binding.bandPreviewContainer.setOnClickListener {
@@ -299,8 +307,10 @@ class BandHomeFragment : Fragment() {
     }
 
     private fun setBandOrientation(orientation: String) {
-        app.preferences.bandOrientation = orientation
-        updateOrientationPills(orientation)
+        val normalized = BandPreferences.normalizeOrientation(orientation)
+        app.preferences.bandOrientation = normalized
+        app.resetMapSync()
+        updateOrientationPills(normalized)
         renderBandPreview()
 
         val spp = app.sppClient
@@ -323,7 +333,7 @@ class BandHomeFragment : Fragment() {
                     street = step?.streetName ?: "Waiting for phone...",
                     maneuver = step?.maneuver?.name ?: TurnManeuver.STRAIGHT.name,
                     vibrate = false,
-                    orientation = orientation,
+                    orientation = normalized,
                     statusText = hudStatus,
                     progress = nav.turnProgress,
                     offRoute = nav.isOffRoute,
@@ -337,17 +347,35 @@ class BandHomeFragment : Fragment() {
         val ctx = context ?: return
         val ink = ContextCompat.getColor(ctx, R.color.navil_ink)
         val onPrimary = ContextCompat.getColor(ctx, R.color.navil_on_primary)
-        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val isLandscape = BandPreferences.isLandscapeOrientation(orientation)
+        val isRightWrist = BandPreferences.isRightWristLandscape(orientation)
+
+        binding.appsValueText.text = BandPreferences.orientationDisplayLabel(orientation)
+
         if (!isLandscape) {
             binding.orientPortraitPill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
             binding.orientPortraitPill.setTextColor(onPrimary)
             binding.orientLandscapePill.setBackgroundResource(0)
             binding.orientLandscapePill.setTextColor(ink)
+            binding.landscapeWristContainer.visibility = View.GONE
         } else {
             binding.orientPortraitPill.setBackgroundResource(0)
             binding.orientPortraitPill.setTextColor(ink)
             binding.orientLandscapePill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
             binding.orientLandscapePill.setTextColor(onPrimary)
+            binding.landscapeWristContainer.visibility = View.VISIBLE
+
+            if (!isRightWrist) {
+                binding.wristLeftPill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
+                binding.wristLeftPill.setTextColor(onPrimary)
+                binding.wristRightPill.setBackgroundResource(0)
+                binding.wristRightPill.setTextColor(ink)
+            } else {
+                binding.wristLeftPill.setBackgroundResource(0)
+                binding.wristLeftPill.setTextColor(ink)
+                binding.wristRightPill.setBackgroundResource(R.drawable.bg_navil_pill_primary)
+                binding.wristRightPill.setTextColor(onPrimary)
+            }
         }
     }
 
@@ -446,7 +474,7 @@ class BandHomeFragment : Fragment() {
         }
 
         binding.batteryValueText.text = snap.battery?.let { "$it%" } ?: "-"
-        binding.appsValueText.text = snap.apps?.toString() ?: "-"
+        binding.appsValueText.text = BandPreferences.orientationDisplayLabel(app.preferences.bandOrientation)
         binding.versionValueText.text = snap.firmware ?: "-"
     }
 
@@ -470,7 +498,9 @@ class BandHomeFragment : Fragment() {
         val maneuver = if (useExt) ext.maneuver else (step?.maneuver ?: TurnManeuver.STRAIGHT)
         val clockText = clockFormat.format(Date())
 
-        val isLandscape = app.preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val orientation = app.preferences.bandOrientation
+        val isLandscape = BandPreferences.isLandscapeOrientation(orientation)
+        val isRightWrist = BandPreferences.isRightWristLandscape(orientation)
         val darkMap = app.latestDarkMap.value
         // Same rule as the band: idle screen unless something is being streamed.
         val isStandby = !useExt && !nav.isNavigating && !(app.preferences.hudWithoutRoute && connected)
@@ -481,7 +511,7 @@ class BandHomeFragment : Fragment() {
             statusText = statusText,
             maneuver = maneuver,
             clockText = clockText,
-            isLandscape = isLandscape,
+            orientation = orientation,
             isStandby = isStandby,
             connected = connected,
             darkMapId = System.identityHashCode(darkMap)
@@ -595,28 +625,62 @@ class BandHomeFragment : Fragment() {
             val barW = (w - 40f) * (pct / 100f)
             canvas.drawRoundRect(RectF(20f, 452f, 20f + barW, 460f), 4f, 4f, fill)
         } else {
-            if (darkMap != null) {
-                canvas.drawBitmap(darkMap, 0f, 0f, null)
-            }
-            // Mirror the true-sprite 90deg CW Landscape layout of the band app.
+            // Concept C 3-tile Landscape Bento Stack:
+            // Left wrist ("landscape", top-edge-left) -> rotated +90 deg CW in 192x490 panel coords.
+            // Right wrist ("landscape_right", top-edge-right) -> rotated -90 deg CCW (180 deg opposite).
+            canvas.drawColor(Color.BLACK)
             canvas.save()
-            canvas.translate(w.toFloat(), 0f)
-            canvas.rotate(90f)
+            if (isRightWrist) {
+                canvas.translate(0f, h.toFloat())
+                canvas.rotate(-90f)
+            } else {
+                canvas.translate(w.toFloat(), 0f)
+                canvas.rotate(90f)
+            }
+            // Virtual landscape canvas is 490 wide x 192 high, upright for rider's wrist view!
+            val pad = 4f
+            val rTile = 22f
 
-            drawArrow(canvas, 108f, 96f, 44f, maneuver)
-
-            fill.color = Color.rgb(21, 21, 24)
-            canvas.drawRoundRect(RectF(202f, 10f, 480f, 182f), 28f, 28f, fill)
-
+            // Tile 1 (reading-left): Electric blue turn tile (x: 4..156)
+            fill.color = Color.rgb(22, 104, 243)
+            canvas.drawRoundRect(RectF(pad, pad, 156f, 188f), rTile, rTile, fill)
+            drawArrow(canvas, 80f, 64f, 24f, maneuver)
+            textPaint.textAlign = Paint.Align.CENTER
             textPaint.color = Color.WHITE
-            textPaint.textSize = 44f
-            canvas.drawText(distanceText, 341f, 88f, textPaint)
-
-            textPaint.color = Color.rgb(59, 130, 246)
+            textPaint.typeface = boldTypeface
             textPaint.textSize = 26f
-            canvas.drawText(speedText, 341f, 136f, textPaint)
+            canvas.drawText(distanceText, 80f, 146f, textPaint)
+
+            // Tile 2 (center): Dark square map tile (x: 162..338)
+            val mapRect = RectF(162f, pad, 338f, 188f)
+            fill.color = Color.rgb(15, 20, 28)
+            canvas.drawRoundRect(mapRect, rTile, rTile, fill)
+
+            // Tile 3 (reading-right): Graphite speed tile (x: 344..486)
+            fill.color = Color.rgb(22, 24, 29)
+            canvas.drawRoundRect(RectF(344f, pad, 490f - pad, 188f), rTile, rTile, fill)
+            textPaint.color = Color.WHITE
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = 36f
+            canvas.drawText("${nav.speedKmh}", 415f, 100f, textPaint)
+            textPaint.color = Color.rgb(161, 161, 170)
+            textPaint.typeface = Typeface.DEFAULT
+            textPaint.textSize = 14f
+            canvas.drawText(if (app.preferences.imperialUnits) "mph" else "km/h", 415f, 132f, textPaint)
 
             canvas.restore()
+
+            // Draw the pre-rotated darkMap directly in physical 192x490 panel coordinates
+            if (darkMap != null) {
+                val panelMapTop = if (isRightWrist) 490f - 338f else 162f
+                val panelMapRect = RectF(4f, panelMapTop, 188f, panelMapTop + 176f)
+                canvas.save()
+                arrowHeadPath.reset()
+                arrowHeadPath.addRoundRect(panelMapRect, 22f, 22f, Path.Direction.CW)
+                canvas.clipPath(arrowHeadPath)
+                canvas.drawBitmap(darkMap, null, panelMapRect, null)
+                canvas.restore()
+            }
         }
 
         b.bandPreviewImage.setImageBitmap(bmp)
@@ -824,6 +888,8 @@ class BandHomeFragment : Fragment() {
             _binding?.voiceGuidanceSwitch?.isChecked = app.preferences.voiceGuidanceEnabled
             _binding?.universalNotifSwitch?.isChecked = app.preferences.universalNotifEnabled
             _binding?.callSyncSwitch?.isChecked = app.preferences.callSyncEnabled
+            updateOrientationPills(app.preferences.bandOrientation)
+            renderBandPreview()
         }
     }
 
@@ -842,7 +908,7 @@ class BandHomeFragment : Fragment() {
         val statusText: String,
         val maneuver: TurnManeuver,
         val clockText: String,
-        val isLandscape: Boolean,
+        val orientation: String,
         val isStandby: Boolean,
         val connected: Boolean,
         val darkMapId: Int

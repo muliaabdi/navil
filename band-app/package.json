@@ -1,11 +1,12 @@
 {
   "name": "bandnav-band",
-  "version": "0.9.52",
+  "version": "0.9.53",
   "description": "BandNav Xiaomi Vela Quick App for Mi Band 9",
   "scripts": {
     "build": "aiot build",
     "release": "aiot release",
     "sprites": "python3 ../tools/generate_band_sprites.py",
+    "arcs": "python3 ../tools/generate_rally_arcs.py",
     "check-rpk-parity": "cmp ../android/app/src/main/assets/navil.rpk ../ios/Resources/navil.rpk"
   },
   "devDependencies": {

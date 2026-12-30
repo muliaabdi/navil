@@ -33,8 +33,38 @@ class BandPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_GOOGLE_MAPS_BRIDGE, value).apply()
 
     var bandOrientation: String
-        get() = prefs.getString(KEY_BAND_ORIENTATION, ORIENTATION_PORTRAIT) ?: ORIENTATION_PORTRAIT
-        set(value) = prefs.edit().putString(KEY_BAND_ORIENTATION, value).apply()
+        get() {
+            val raw = prefs.getString(KEY_BAND_ORIENTATION, ORIENTATION_PORTRAIT) ?: ORIENTATION_PORTRAIT
+            return normalizeOrientation(raw)
+        }
+        set(value) {
+            val normalized = normalizeOrientation(value)
+            val editor = prefs.edit().putString(KEY_BAND_ORIENTATION, normalized)
+            if (normalized == ORIENTATION_LANDSCAPE) {
+                editor.putString(KEY_BAND_LANDSCAPE_HAND, LANDSCAPE_HAND_LEFT)
+            } else if (normalized == ORIENTATION_LANDSCAPE_RIGHT) {
+                editor.putString(KEY_BAND_LANDSCAPE_HAND, LANDSCAPE_HAND_RIGHT)
+            }
+            editor.apply()
+        }
+
+    var bandLandscapeHand: String
+        get() {
+            val raw = prefs.getString(KEY_BAND_LANDSCAPE_HAND, null)
+            return when {
+                raw == LANDSCAPE_HAND_RIGHT -> LANDSCAPE_HAND_RIGHT
+                raw == LANDSCAPE_HAND_LEFT -> LANDSCAPE_HAND_LEFT
+                bandOrientation == ORIENTATION_LANDSCAPE_RIGHT -> LANDSCAPE_HAND_RIGHT
+                else -> LANDSCAPE_HAND_LEFT
+            }
+        }
+        set(value) {
+            val hand = if (value == LANDSCAPE_HAND_RIGHT) LANDSCAPE_HAND_RIGHT else LANDSCAPE_HAND_LEFT
+            prefs.edit().putString(KEY_BAND_LANDSCAPE_HAND, hand).apply()
+        }
+
+    fun preferredLandscapeOrientation(): String =
+        if (bandLandscapeHand == LANDSCAPE_HAND_RIGHT) ORIENTATION_LANDSCAPE_RIGHT else ORIENTATION_LANDSCAPE
 
     var darkMode: Boolean
         get() = prefs.getBoolean(KEY_DARK_MODE, false)
@@ -146,7 +176,53 @@ class BandPreferences(context: Context) {
     companion object {
         const val ORIENTATION_PORTRAIT = "portrait"
         const val ORIENTATION_LANDSCAPE = "landscape"
+        const val ORIENTATION_LANDSCAPE_RIGHT = "landscape_right"
+        const val LANDSCAPE_HAND_LEFT = "left"
+        const val LANDSCAPE_HAND_RIGHT = "right"
         const val DEFAULT_MYROUTES_BASE_URL = "https://myroutes.muliaabdi.net"
+
+        fun normalizeOrientation(orientation: String?): String = when (orientation) {
+            ORIENTATION_LANDSCAPE, "landscape_left" -> ORIENTATION_LANDSCAPE
+            ORIENTATION_LANDSCAPE_RIGHT -> ORIENTATION_LANDSCAPE_RIGHT
+            else -> ORIENTATION_PORTRAIT
+        }
+
+        fun isLandscapeOrientation(orientation: String?): Boolean {
+            val norm = normalizeOrientation(orientation)
+            return norm == ORIENTATION_LANDSCAPE || norm == ORIENTATION_LANDSCAPE_RIGHT
+        }
+
+        fun isRightWristLandscape(orientation: String?): Boolean =
+            normalizeOrientation(orientation) == ORIENTATION_LANDSCAPE_RIGHT
+
+        fun orientationDisplayLabel(orientation: String?): String = when (normalizeOrientation(orientation)) {
+            ORIENTATION_LANDSCAPE -> "Land. L"
+            ORIENTATION_LANDSCAPE_RIGHT -> "Land. R"
+            else -> "Port."
+        }
+
+        /**
+         * Returns the clockwise rotation in degrees applied to the 176x176 map tile for the band:
+         * +90 deg CW for left-wrist `"landscape"` (top edge left),
+         * -90 deg CCW (270 deg) for right-wrist `"landscape_right"` (top edge right),
+         * 0 deg for `"portrait"`.
+         */
+        fun mapRotationDegrees(orientation: String?): Float = when (normalizeOrientation(orientation)) {
+            ORIENTATION_LANDSCAPE -> 90f
+            ORIENTATION_LANDSCAPE_RIGHT -> -90f
+            else -> 0f
+        }
+
+        /**
+         * Un-rotates band touch deltas `(dx, dy)` in physical 192x490 panel coordinates
+         * into upright 176x176 map canvas offset deltas `(mapDx, mapDy)`.
+         */
+        fun mapPanDelta(orientation: String?, dx: Int, dy: Int): Pair<Float, Float> =
+            when (normalizeOrientation(orientation)) {
+                ORIENTATION_LANDSCAPE -> dy.toFloat() to -dx.toFloat()
+                ORIENTATION_LANDSCAPE_RIGHT -> -dy.toFloat() to dx.toFloat()
+                else -> dx.toFloat() to dy.toFloat()
+            }
 
         private const val PREFS_NAME = "bandnav_pairing_prefs"
         private const val KEY_MAC = "mac_address"
@@ -156,6 +232,7 @@ class BandPreferences(context: Context) {
         private const val KEY_TRAVEL_MODE = "travel_mode"
         private const val KEY_GOOGLE_MAPS_BRIDGE = "google_maps_bridge"
         private const val KEY_BAND_ORIENTATION = "band_orientation"
+        private const val KEY_BAND_LANDSCAPE_HAND = "band_landscape_hand"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_AUTO_SCREEN_OFF = "auto_screen_off"
         private const val KEY_NORTH_UP_LOCKED = "north_up_locked"

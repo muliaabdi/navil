@@ -500,7 +500,7 @@ class BandNavApplication : Application() {
         )
         if (!due) return
 
-        val isLandscape = orientation == BandPreferences.ORIENTATION_LANDSCAPE
+        val isLandscape = BandPreferences.isLandscapeOrientation(orientation)
         val missingTiles = mutableListOf<Triple<Int, Int, Int>>()
         val frame = kotlinx.coroutines.withContext(Dispatchers.IO) {
             MapFrameRenderer.renderDarkSegmentMap(
@@ -508,6 +508,7 @@ class BandNavApplication : Application() {
                 headingDegrees = headingDegrees,
                 route = route,
                 landscape = isLandscape,
+                orientation = orientation,
                 jpegQuality = 62,
                 zoom = zoom,
                 panOffsetX = mapPanOffsetX,
@@ -564,10 +565,8 @@ class BandNavApplication : Application() {
                 }
             }
             is MiBandSppClient.BandProtocolEvent.Pan -> {
-                val isLandscape = preferences.bandOrientation == BandPreferences.ORIENTATION_LANDSCAPE
-                // Landscape bitmap is rotated 90 deg CW on band, so un-rotate touch deltas into map space.
-                val mapDx = if (isLandscape) event.dy.toFloat() else event.dx.toFloat()
-                val mapDy = if (isLandscape) -event.dx.toFloat() else event.dy.toFloat()
+                // Un-rotate touch deltas into upright map space (+90 deg CW for left wrist, -90 deg CCW for right wrist).
+                val (mapDx, mapDy) = BandPreferences.mapPanDelta(preferences.bandOrientation, event.dx, event.dy)
                 mapPanOffsetX = (mapPanOffsetX + mapDx).coerceIn(-240f, 240f)
                 mapPanOffsetY = (mapPanOffsetY + mapDy).coerceIn(-240f, 240f)
                 darkMapPolicy.forceNext()
