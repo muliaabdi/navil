@@ -36,6 +36,18 @@ enum NavRouter {
         avoidTolls: Bool = false,
         viaPoints: [CLLocationCoordinate2D] = []
     ) async throws -> NavRoute {
+        if MyRoutesConfig.isEnabled(),
+           MyRoutesConfig.isTrafficLayerEnabled(),
+           mode == .motor || (mode == .car && !avoidTolls),
+           let liveRoute = try? await MyRoutesClient.shared.fetchRoute(
+               from: origin,
+               to: destination,
+               destinationName: destinationName,
+               mode: mode,
+               viaPoints: viaPoints
+           ) {
+            return liveRoute
+        }
         do {
             return try await ValhallaRouter.route(
                 from: origin,

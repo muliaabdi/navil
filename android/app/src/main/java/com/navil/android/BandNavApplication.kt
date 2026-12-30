@@ -5,6 +5,8 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import com.navil.android.data.MyRoutesClient
+import com.navil.android.data.RoutingService
 import com.navil.android.data.TripRecorder
 import com.navil.android.model.GeoCoord
 import com.navil.android.model.TurnManeuver
@@ -106,6 +108,9 @@ class BandNavApplication : Application() {
     lateinit var preferences: BandPreferences
         private set
 
+    lateinit var myRoutesClient: MyRoutesClient
+        private set
+
     lateinit var navigationRepository: NavigationRepository
         private set
 
@@ -127,9 +132,11 @@ class BandNavApplication : Application() {
         preferences.applyAppTheme()
         batteryManager = getSystemService(BatteryManager::class.java)
         bleManager = MiBandBleManager(this)
+        myRoutesClient = MyRoutesClient(baseUrlProvider = { preferences.myRoutesBaseUrl })
         navigationRepository = NavigationRepository(
             context = this,
             preferences = preferences,
+            routingService = RoutingService(myRoutesClient = myRoutesClient),
             repoScope = appScope,
             onLog = { msg -> bleManager.logExternal(msg) },
             onLocationUpdate = { loc -> if (TripRecorder.isRecording) TripRecorder.onLocation(loc) }

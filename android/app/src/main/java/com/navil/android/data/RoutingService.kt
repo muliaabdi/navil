@@ -16,7 +16,8 @@ class RoutingService(
     },
     private val httpGet: (url: String) -> String = { url ->
         HttpJsonClient.get(url)
-    }
+    },
+    private val myRoutesClient: MyRoutesClient? = null
 ) {
     suspend fun calculateRoute(
         origin: GeoCoord,
@@ -24,8 +25,24 @@ class RoutingService(
         destinationName: String,
         mode: TravelMode,
         avoidTolls: Boolean = false,
-        viaPoints: List<GeoCoord> = emptyList()
+        viaPoints: List<GeoCoord> = emptyList(),
+        useMyRoutes: Boolean = false
     ): RouteData = withContext(Dispatchers.IO) {
+        if (useMyRoutes && !avoidTolls && mode.toMyRoutesMode() != null && myRoutesClient != null) {
+            val liveResult = runCatching {
+                myRoutesClient.fetchRoute(
+                    origin = origin,
+                    destination = destination,
+                    destinationName = destinationName,
+                    mode = mode,
+                    viaPoints = viaPoints
+                )
+            }.getOrNull()
+            if (liveResult != null && liveResult.route.steps.isNotEmpty() && liveResult.route.geometry.size >= 2) {
+                return@withContext liveResult.route
+            }
+        }
+
         val valhallaRequest = ValhallaRoute.buildRequestJson(
             origin = origin,
             destination = destination,

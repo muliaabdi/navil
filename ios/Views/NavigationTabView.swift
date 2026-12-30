@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import SwiftUI
 import MapKit
 
@@ -7,6 +9,11 @@ struct NavigationTabView: View {
 
     @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
     @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
+    @AppStorage(MyRoutesConfig.enabledKey) private var myRoutesEnabled: Bool = true
+    @AppStorage(MyRoutesConfig.showTrafficKey) private var showTrafficLayer: Bool = true
+    @AppStorage(MyRoutesConfig.showWeatherKey) private var showWeatherLayer: Bool = true
+    @AppStorage(MyRoutesConfig.showFloodKey) private var showFloodLayer: Bool = true
+    @AppStorage(MyRoutesConfig.showCctvKey) private var showCctvLayer: Bool = false
     @State private var query: String = ""
     @State private var lastAutoSearchQuery: String = ""
     @State private var mapHeading: CLLocationDirection = 0
@@ -28,6 +35,12 @@ struct NavigationTabView: View {
     private static let historyExpandedHeight: CGFloat = 280
     @State private var lastSavedTripMessage: String?
     @State private var placeHintMessage: String?
+    @State private var routeWeather: MyRoutesWeatherResponse?
+    @State private var floodStations: [MyRoutesFloodStation] = []
+    @State private var cctvCameras: [MyRoutesCctvRecord] = []
+    @State private var showFloodSheet: Bool = false
+    @State private var selectedFloodStation: MyRoutesFloodStation?
+    @State private var selectedCctv: MyRoutesCctvRecord?
 
     private var palette: NavilPalette { NavilPalette(isDark: darkMode) }
     private var isActiveNav: Bool { navEngine.isNavigating || navEngine.isSimulating }
@@ -50,6 +63,20 @@ struct NavigationTabView: View {
             return (trimmed, nil)
         }
         return (title, rest.isEmpty ? nil : rest)
+    }
+
+    private var activeRouteIdentity: ObjectIdentifier? {
+        navEngine.activeRoute.map(ObjectIdentifier.init)
+    }
+
+    private var nearbyFloodStations: [NearbyFloodStation] {
+        guard let route = navEngine.activeRoute else { return [] }
+        let coords = MyRoutesClient.coordinates(from: route.polyline)
+        return MyRoutesClient.filterNearbyFloodStations(floodStations, along: coords)
+    }
+
+    private var nearbyAlertFloodCount: Int {
+        nearbyFloodStations.filter { $0.station.isAlertStatus }.count
     }
 
     var body: some View {
@@ -116,6 +143,36 @@ struct NavigationTabView: View {
                 NavigationStack {
                     TripDetailView(trip: trip, store: navEngine.tripHistory)
                 }
+            }
+            .sheet(isPresented: $showFloodSheet) {
+                FloodDetailSheet(
+                    palette: palette,
+                    nearbyStations: nearbyFloodStations,
+                    allStations: floodStations,
+                    highlightedStationId: selectedFloodStation?.id,
+                    onRefresh: { Task { await refreshFloodData() } }
+                )
+            }
+            .sheet(item: $selectedCctv) { camera in
+                CctvPreviewSheet(palette: palette, cameras: cctvRecords.isEmpty ? [camera] : cctvRecords, initialCamera: camera)
+            }
+            .task {
+                await refreshMyRoutesLayers()
+            }
+            .onChange(of: activeRouteIdentity) { _, _ in
+                Task { await refreshMyRoutesLayers() }
+            }
+            .onChange(of: myRoutesEnabled) { _, _ in
+                Task { await refreshMyRoutesLayers() }
+            }
+            .onChange(of: showWeatherLayer) { _, enabled in
+                if enabled { Task { await refreshRouteWeather() } }
+            }
+            .onChange(of: showFloodLayer) { _, enabled in
+                if enabled { Task { await refreshFloodData() } }
+            }
+            .onChange(of: showCctvLayer) { _, enabled in
+                if enabled { Task { await refreshCctvData() } }
             }
         }
     }
@@ -213,8 +270,17 @@ struct NavigationTabView: View {
                 }
             }
             if let route = navEngine.activeRoute {
-                MapPolyline(route.polyline)
-                    .stroke(palette.primary, lineWidth: 6)
+                if myRoutesEnabled && showTrafficLayer && !route.trafficSegments.isEmpty {
+                    ForEach(Array(route.trafficSegments.enumerated()), id: \.offset) { _, segment in
+                        if segment.coordinates.count >= 2 {
+                            MapPolyline(coordinates: segment.coordinates.map(\.coordinate))
+                                .stroke(trafficColor(for: segment.color), lineWidth: 6)
+                        }
+                    }
+                } else {
+                    MapPolyline(route.polyline)
+                        .stroke(palette.primary, lineWidth: 6)
+                }
                 if let here = navEngine.userLocation?.coordinate {
                     ForEach(route.turnArrows(from: here)) { arrow in
                         MapPolyline(coordinates: arrow.shaft)
@@ -226,6 +292,45 @@ struct NavigationTabView: View {
                                 .rotationEffect(.degrees(arrow.bearing - mapHeading))
                                 .accessibilityHidden(true)
                         }
+                    }
+                }
+            }
+            if myRoutesEnabled && showFloodLayer {
+                ForEach(floodStations) { station in
+                    Annotation(station.name, coordinate: station.coordinate, anchor: .center) {
+                        Button {
+                            selectedFloodStation = station
+                            showFloodSheet = true
+                        } label: {
+                            Image(systemName: "drop.fill")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .frame(width: 26, height: 26)
+                                .background(floodColor(for: station.normalizedStatus), in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(station.name), \(station.status)")
+                    }
+                }
+            }
+            if myRoutesEnabled && showCctvLayer {
+                ForEach(cctvCameras) { camera in
+                    Annotation(camera.name, coordinate: camera.coordinate, anchor: .center) {
+                        Button {
+                            selectedCctv = camera
+                        } label: {
+                            Image(systemName: "video.fill")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .frame(width: 26, height: 26)
+                                .background(camera.online == false ? palette.muted : palette.teal, in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("CCTV \(camera.name)")
                     }
                 }
             }
@@ -285,6 +390,14 @@ struct NavigationTabView: View {
             }
 
             routeOptionsBar
+
+            if myRoutesEnabled {
+                myRoutesLayerBar
+            }
+
+            if myRoutesEnabled, showWeatherLayer, navEngine.activeRoute != nil, let weather = routeWeather, !weather.checkpoints.isEmpty {
+                routeWeatherStrip(weather: weather)
+            }
 
             if !navEngine.viaPoints.isEmpty {
                 viaPointsBar
@@ -1082,6 +1195,541 @@ struct NavigationTabView: View {
         bandFrameData = jpeg
         bandFrameImage = jpeg.flatMap { UIImage(data: $0) }
         bandFrameBytes = jpeg?.count ?? 0
+    }
+
+    private var myRoutesLayerBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                layerChip(
+                    title: trafficChipTitle,
+                    systemImage: "car.fill",
+                    isActive: showTrafficLayer,
+                    accent: palette.teal
+                ) {
+                    showTrafficLayer.toggle()
+                }
+
+                layerChip(
+                    title: weatherChipTitle,
+                    systemImage: "cloud.sun.fill",
+                    isActive: showWeatherLayer,
+                    accent: weatherSeverityColor(routeWeather?.summary?.overallSeverity)
+                ) {
+                    showWeatherLayer.toggle()
+                }
+
+                layerChip(
+                    title: nearbyAlertFloodCount > 0 ? "Banjir (\(nearbyAlertFloodCount))" : "Banjir",
+                    systemImage: "drop.fill",
+                    isActive: showFloodLayer,
+                    accent: nearbyAlertFloodCount > 0 ? palette.danger : palette.teal
+                ) {
+                    if showFloodLayer && !floodStations.isEmpty {
+                        selectedFloodStation = nil
+                        showFloodSheet = true
+                    } else {
+                        showFloodLayer.toggle()
+                    }
+                }
+
+                layerChip(
+                    title: "CCTV",
+                    systemImage: "video.fill",
+                    isActive: showCctvLayer,
+                    accent: palette.teal
+                ) {
+                    showCctvLayer.toggle()
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private var trafficChipTitle: String {
+        guard let route = navEngine.activeRoute,
+              route.hasLiveTraffic,
+              let typical = route.typicalDurationSeconds,
+              typical > 0 else {
+            return "Traffic"
+        }
+        let deltaMinutes = Int(((route.totalDurationSeconds - typical) / 60.0).rounded())
+        if deltaMinutes > 0 { return "Traffic +\(deltaMinutes) mnt" }
+        return "Traffic"
+    }
+
+    private var weatherChipTitle: String {
+        if let temp = routeWeather?.checkpoints.last?.displayTemperature {
+            return "Cuaca \(Int(temp.rounded()))°"
+        }
+        return "Cuaca"
+    }
+
+    private func layerChip(
+        title: String,
+        systemImage: String,
+        isActive: Bool,
+        accent: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .foregroundStyle(isActive ? accent : palette.ink)
+                .background(
+                    isActive ? palette.tealSoft : palette.surface,
+                    in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                        .stroke(isActive ? accent : palette.border, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    private func routeWeatherStrip(weather: MyRoutesWeatherResponse) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Array(weather.checkpoints.enumerated()), id: \.element.id) { index, cp in
+                HStack(spacing: 4) {
+                    Image(systemName: weatherSymbol(for: cp.displayIcon))
+                        .font(.caption)
+                        .foregroundStyle(weatherSeverityColor(cp.severity))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(cp.label)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            if let temp = cp.displayTemperature {
+                                Text("\(Int(temp.rounded()))°")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(palette.muted)
+                            }
+                            if let rain = cp.arrivalWeather?.precipitationProbability {
+                                Text("\(rain)%")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(weatherSeverityColor(cp.severity))
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if index < weather.checkpoints.count - 1 {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(palette.muted)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .navilCard(palette: palette, elevated: true)
+        .padding(.horizontal, 12)
+    }
+
+    private func refreshMyRoutesLayers() async {
+        guard myRoutesEnabled else { return }
+        async let weatherTask: Void = refreshRouteWeather()
+        async let floodTask: Void = refreshFloodData()
+        async let cctvTask: Void = refreshCctvData()
+        _ = await (weatherTask, floodTask, cctvTask)
+    }
+
+    private func refreshRouteWeather() async {
+        guard myRoutesEnabled, showWeatherLayer, let route = navEngine.activeRoute else {
+            if navEngine.activeRoute == nil { routeWeather = nil }
+            return
+        }
+        let checkpoints = MyRoutesClient.buildRouteCheckpoints(
+            from: route,
+            destinationName: navEngine.destinationName
+        )
+        guard !checkpoints.isEmpty else { return }
+        if let result = try? await MyRoutesClient.shared.fetchWeather(checkpoints: checkpoints) {
+            routeWeather = result
+        }
+    }
+
+    private func refreshFloodData() async {
+        guard myRoutesEnabled, showFloodLayer else { return }
+        if let result = try? await MyRoutesClient.shared.fetchFlood() {
+            floodStations = result.stations
+        }
+    }
+
+    private func refreshCctvData() async {
+        guard myRoutesEnabled, showCctvLayer else { return }
+        if let result = try? await MyRoutesClient.shared.fetchCctvs() {
+            cctvCameras = result
+        }
+    }
+
+    private func trafficColor(for hex: String) -> Color {
+        switch hex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "#22c55e": return Color(red: 0x22 / 255, green: 0xC5 / 255, blue: 0x5E / 255)
+        case "#eab308": return Color(red: 0xEA / 255, green: 0xB3 / 255, blue: 0x08 / 255)
+        case "#f97316": return Color(red: 0xF9 / 255, green: 0x73 / 255, blue: 0x16 / 255)
+        case "#dc2626": return palette.danger
+        default: return palette.teal
+        }
+    }
+
+    private func floodColor(for status: String) -> Color {
+        switch status.lowercased() {
+        case "bahaya", "siaga": return palette.danger
+        case "waspada": return palette.warning
+        case "normal": return palette.teal
+        default: return palette.muted
+        }
+    }
+
+    private func weatherSeverityColor(_ severity: String?) -> Color {
+        switch (severity ?? "").lowercased() {
+        case "severe": return palette.danger
+        case "rain": return palette.warning
+        default: return palette.teal
+        }
+    }
+
+    private func weatherSymbol(for icon: String) -> String {
+        switch icon.lowercased() {
+        case "rain", "drizzle": return "cloud.rain.fill"
+        case "storm", "thunder": return "cloud.bolt.rain.fill"
+        case "clear", "sun": return "sun.max.fill"
+        case "partly-cloudy": return "cloud.sun.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
+private struct FloodDetailSheet: View {
+    let palette: NavilPalette
+    let nearbyStations: [NearbyFloodStation]
+    let allStations: [MyRoutesFloodStation]
+    let highlightedStationId: String?
+    let onRefresh: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var otherStations: [MyRoutesFloodStation] {
+        let nearbyIds = Set(nearbyStations.map(\.id))
+        return allStations
+            .filter { !nearbyIds.contains($0.id) }
+            .sorted { $0.severityRank > $1.severityRank }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !nearbyStations.isEmpty {
+                        NavilSectionHeader(title: "Di Sekitar Rute (< 1 km)", palette: palette)
+                        ForEach(nearbyStations) { item in
+                            stationCard(item.station, distanceMeters: item.distanceMeters)
+                        }
+                    }
+
+                    NavilSectionHeader(title: "Pantauan Bandung Raya", palette: palette)
+                    if otherStations.isEmpty && nearbyStations.isEmpty {
+                        Text("Belum ada data tinggi muka air.")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.muted)
+                            .padding(.vertical, 24)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        ForEach(otherStations) { station in
+                            stationCard(station, distanceMeters: nil)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(palette.pageBg)
+            .navigationTitle("Info Banjir & TMA")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Tutup") { dismiss() }
+                        .foregroundStyle(palette.teal)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: onRefresh) {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .foregroundStyle(palette.teal)
+                }
+            }
+        }
+    }
+
+    private func stationCard(_ station: MyRoutesFloodStation, distanceMeters: CLLocationDistance?) -> some View {
+        let statusColor = badgeColor(for: station.normalizedStatus)
+        let isHighlighted = station.id == highlightedStationId
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(station.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Text(station.status.uppercased())
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(statusColor.opacity(0.16), in: Capsule())
+                    .foregroundStyle(statusColor)
+            }
+
+            HStack(spacing: 8) {
+                Text("\(Int(station.cm.rounded())) cm")
+                    .font(.title3.bold().monospacedDigit())
+                    .foregroundStyle(palette.ink)
+                if let delta = station.deltaCm {
+                    Text(delta >= 0 ? "+\(Int(delta.rounded())) cm" : "\(Int(delta.rounded())) cm")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(delta > 0 ? palette.dangerText : palette.teal)
+                }
+                if let distanceMeters {
+                    Text("\(Int(distanceMeters.rounded())) m dari rute")
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(palette.muted)
+                }
+            }
+
+            if let river = station.river, !river.isEmpty {
+                Text("Sungai \(river) · \(station.area ?? "-")")
+                    .font(.caption)
+                    .foregroundStyle(palette.muted)
+            }
+
+            if let thresholds = station.thresholds, !thresholds.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(Array(thresholds.enumerated()), id: \.offset) { _, threshold in
+                        Text("\(threshold.label.capitalized): \(Int(threshold.cm.rounded()))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+            }
+
+            HStack {
+                if let owner = station.owner, !owner.isEmpty {
+                    Text(owner)
+                        .font(.caption2)
+                        .foregroundStyle(palette.muted)
+                }
+                Spacer()
+                if let readAt = station.readAt, !readAt.isEmpty {
+                    Text(readAt)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(palette.muted)
+                }
+            }
+        }
+        .padding(12)
+        .navilCard(palette: palette)
+        .overlay(
+            RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous)
+                .stroke(isHighlighted ? statusColor : .clear, lineWidth: 2)
+        )
+    }
+
+    private func badgeColor(for status: String) -> Color {
+        switch status {
+        case "bahaya", "siaga": return palette.danger
+        case "waspada": return palette.warning
+        case "normal": return palette.teal
+        default: return palette.muted
+        }
+    }
+}
+
+private struct CctvPreviewSheet: View {
+    let palette: NavilPalette
+    let cameras: [MyRoutesCctvRecord]
+    let initialCamera: MyRoutesCctvRecord
+    @Environment(\.dismiss) private var dismiss
+    @State private var currentIndex: Int = 0
+    @State private var player: AVPlayer?
+    @State private var reloadToken: Int = 0
+
+    private var camera: MyRoutesCctvRecord {
+        guard !cameras.isEmpty else { return initialCamera }
+        return cameras[min(max(currentIndex, 0), cameras.count - 1)]
+    }
+
+    private var proxyUrl: URL? {
+        MyRoutesClient.proxyStreamURL(for: camera.streamUrl)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous)
+                        .fill(palette.surfaceMuted)
+
+                    if let proxyUrl {
+                        if camera.isHls {
+                            if let player {
+                                VideoPlayer(player: player)
+                                    .clipShape(RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous))
+                            } else {
+                                ProgressView("Memuat stream...")
+                                    .tint(palette.teal)
+                            }
+                        } else {
+                            AsyncImage(url: proxyUrl) { phase in
+                                switch phase {
+                                case .empty:
+                                    ProgressView("Memuat gambar...")
+                                        .tint(palette.teal)
+                                case .success(let image):
+                                    image
+                                        .resizable()
+                                        .scaledToFit()
+                                        .clipShape(RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous))
+                                case .failure:
+                                    unavailablePlaceholder
+                                @unknown default:
+                                    unavailablePlaceholder
+                                }
+                            }
+                            .id("\(camera.id)-\(reloadToken)")
+                        }
+                    } else {
+                        unavailablePlaceholder
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 220)
+                .overlay(
+                    RoundedRectangle(cornerRadius: NavilRadius.card, style: .continuous)
+                        .stroke(palette.border, lineWidth: 1)
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(camera.name)
+                            .font(.headline)
+                            .foregroundStyle(palette.ink)
+                        Spacer()
+                        Text(camera.online == false ? "OFFLINE" : "LIVE")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(
+                                (camera.online == false ? palette.danger : palette.teal),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(Color.white)
+                    }
+                    if let area = camera.area, !area.isEmpty {
+                        Text(area)
+                            .font(.subheadline)
+                            .foregroundStyle(palette.muted)
+                    }
+                    if let angle = camera.angleLabel, !angle.isEmpty {
+                        Text(angle)
+                            .font(.caption)
+                            .foregroundStyle(palette.muted)
+                    }
+                    if let owner = camera.owner, !owner.isEmpty {
+                        Text("Sumber: \(owner)")
+                            .font(.caption2)
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+                .padding(12)
+                .navilCard(palette: palette)
+
+                HStack(spacing: 8) {
+                    if cameras.count > 1 {
+                        Button("‹ Prev") {
+                            currentIndex = (currentIndex - 1 + cameras.count) % cameras.count
+                            reloadToken += 1
+                            setupPlayerIfNeeded()
+                        }
+                        .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+
+                        Button("Next ›") {
+                            currentIndex = (currentIndex + 1) % cameras.count
+                            reloadToken += 1
+                            setupPlayerIfNeeded()
+                        }
+                        .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+                    }
+
+                    Spacer()
+
+                    Button("Coba lagi") {
+                        reloadToken += 1
+                        setupPlayerIfNeeded()
+                    }
+                    .buttonStyle(NavilSecondaryButtonStyle(palette: palette, compact: true))
+
+                    if let openUrl = proxyUrl ?? camera.sourceUrl.flatMap(URL.init(string:)),
+                       let scheme = openUrl.scheme?.lowercased(),
+                       scheme == "https" || scheme == "http" {
+                        Link("Browser", destination: openUrl)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 38)
+                            .foregroundStyle(palette.onTeal)
+                            .background(
+                                palette.teal,
+                                in: RoundedRectangle(cornerRadius: NavilRadius.control, style: .continuous)
+                            )
+                    }
+                }
+
+                Spacer()
+            }
+            .padding(16)
+            .background(palette.pageBg)
+            .navigationTitle("CCTV")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Tutup") { dismiss() }
+                        .foregroundStyle(palette.teal)
+                }
+            }
+            .onAppear {
+                if let idx = cameras.firstIndex(where: { $0.id == initialCamera.id }) {
+                    currentIndex = idx
+                }
+                setupPlayerIfNeeded()
+            }
+            .onDisappear {
+                player?.pause()
+                player = nil
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private var unavailablePlaceholder: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "video.slash")
+                .font(.title2)
+                .foregroundStyle(palette.muted)
+            Text("Stream tidak tersedia")
+                .font(.caption)
+                .foregroundStyle(palette.muted)
+        }
+    }
+
+    private func setupPlayerIfNeeded() {
+        player?.pause()
+        player = nil
+        guard camera.isHls, let proxyUrl else { return }
+        let newPlayer = AVPlayer(url: proxyUrl)
+        player = newPlayer
+        newPlayer.play()
     }
 }
 

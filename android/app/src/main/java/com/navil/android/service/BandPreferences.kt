@@ -106,6 +106,33 @@ class BandPreferences(context: Context) {
             else prefs.edit().putString(KEY_INSTALLED_RPK_VERSION_NAME, value).apply()
         }
 
+    var myRoutesBaseUrl: String
+        get() = prefs.getString(KEY_MYROUTES_BASE_URL, DEFAULT_MYROUTES_BASE_URL)
+            ?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: DEFAULT_MYROUTES_BASE_URL
+        set(value) = prefs.edit()
+            .putString(KEY_MYROUTES_BASE_URL, value.trim().trimEnd('/').ifBlank { DEFAULT_MYROUTES_BASE_URL })
+            .apply()
+
+    var myRoutesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MYROUTES_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_MYROUTES_ENABLED, value).apply()
+
+    var showTrafficLayer: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_TRAFFIC_LAYER, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_TRAFFIC_LAYER, value).apply()
+
+    var showWeatherLayer: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_WEATHER_LAYER, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_WEATHER_LAYER, value).apply()
+
+    var showFloodLayer: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_FLOOD_LAYER, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_FLOOD_LAYER, value).apply()
+
+    var showCctvLayer: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_CCTV_LAYER, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_CCTV_LAYER, value).apply()
+
     fun applyAppTheme() {
         AppCompatDelegate.setDefaultNightMode(
             if (darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
@@ -119,6 +146,7 @@ class BandPreferences(context: Context) {
     companion object {
         const val ORIENTATION_PORTRAIT = "portrait"
         const val ORIENTATION_LANDSCAPE = "landscape"
+        const val DEFAULT_MYROUTES_BASE_URL = "https://myroutes.muliaabdi.net"
 
         private const val PREFS_NAME = "bandnav_pairing_prefs"
         private const val KEY_MAC = "mac_address"
@@ -144,5 +172,11 @@ class BandPreferences(context: Context) {
         private const val KEY_CALL_SYNC_ENABLED = "call_sync_enabled"
         private const val KEY_INSTALLED_RPK_VERSION_CODE = "installed_rpk_version_code"
         private const val KEY_INSTALLED_RPK_VERSION_NAME = "installed_rpk_version_name"
+        private const val KEY_MYROUTES_BASE_URL = "myroutes_base_url"
+        private const val KEY_MYROUTES_ENABLED = "myroutes_enabled"
+        private const val KEY_SHOW_TRAFFIC_LAYER = "show_traffic_layer"
+        private const val KEY_SHOW_WEATHER_LAYER = "show_weather_layer"
+        private const val KEY_SHOW_FLOOD_LAYER = "show_flood_layer"
+        private const val KEY_SHOW_CCTV_LAYER = "show_cctv_layer"
     }
 }
