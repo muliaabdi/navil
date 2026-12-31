@@ -157,6 +157,24 @@ class DarkMapSyncPolicy {
         forcePending = true
     }
 
+    /** Updates the post-upload timestamp so [BandConstants.MAP_MIN_INTERVAL_MS] paces from upload completion. */
+    @Synchronized
+    fun recordSent(
+        nowMs: Long,
+        center: GeoCoord,
+        headingDegrees: Float,
+        route: RouteData?,
+        maneuver: String,
+        orientation: String
+    ) {
+        lastTimeMs = nowMs
+        lastCenter = center
+        lastHeading = headingDegrees
+        lastRoute = route
+        lastManeuver = maneuver
+        lastOrientation = orientation
+    }
+
     @Synchronized
     fun reset() {
         forcePending = false

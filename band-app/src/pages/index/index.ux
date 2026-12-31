@@ -439,6 +439,10 @@ export default {
     this._mapWriteStartedAt = 0
     this._mapWriteWarned = false
     this._mapWriteToken = 0
+    this._mapWriteUri = ''
+    this._mapGcCount = 0
+    this._gcSweeping = false
+    this._lastCompletedFrameId = -1
     this._prevMapUri = ''
     this._pendingMap = null
     this._ackTimer = null
@@ -581,15 +585,18 @@ export default {
     this._pStatus = 'Standby'
     if (this.street !== '') this.street = ''
     if (this.speedColor !== '#ffffff') this.speedColor = '#ffffff'
-    this.speedUnitSrc = speedUnitSprite(this.unit, false, this._isLandscapeRight)
-    this.speedSprites = toSprites(this.speed, 's', S_W, S_H, this._isLandscapeRight)
-    this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
+    if (this._isLandscape) {
+      this.speedUnitSrc = speedUnitSprite(this.unit, false, this._isLandscapeRight)
+      this.speedSprites = toSprites(this.speed, 's', S_W, S_H, this._isLandscapeRight)
+      this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
+    }
     if (this.showMapImage) this.showMapImage = false
     const old = this.mapSrc
     const prev = this._prevMapUri
     this._prevMapUri = ''
     this._mapWriteToken++
     this._pendingMap = null
+    this._lastCompletedFrameId = -1
     if (this.mapSrc !== '') this.mapSrc = ''
     this.resetRx()
     if (this.status !== 'Standby') this.status = 'Standby'
@@ -606,8 +613,14 @@ export default {
     const land = (orientation === 'landscape' || orientation === 'landscape_left' || isRight)
     const changed = (this._isLandscape !== land || this._isLandscapeRight !== isRight)
     if (changed) {
+      const old = this.mapSrc
+      const prev = this._prevMapUri
+      this._prevMapUri = ''
+      this._pendingMap = null
       if (this.mapSrc !== '') this.mapSrc = ''
       if (this.showMapImage) this.showMapImage = false
+      if (old) this.scheduleDeleteFile(old, 250)
+      if (prev && prev !== old) this.scheduleDeleteFile(prev, 250)
     }
     this._isLandscape = land
     this._isLandscapeRight = isRight
@@ -655,7 +668,9 @@ export default {
     }
     if (msg.distance && msg.distance !== this.distance) {
       this.distance = msg.distance
-      this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
+      if (this._isLandscape) {
+        this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
+      }
     }
     if (msg.street !== undefined) {
       const nextStreet = (typeof msg.street === 'string' && msg.street !== 'Waiting for phone...') ? clampStr(msg.street, MAX_STREET_LEN) : ''
@@ -692,8 +707,10 @@ export default {
       const nextExit = (typeof msg.roundaboutExit === 'number' && isFinite(msg.roundaboutExit) && msg.roundaboutExit > 0) ? Math.floor(msg.roundaboutExit) : 0
       if (this.roundaboutExit !== nextExit) {
         this.roundaboutExit = nextExit
-        const nextExitSrc = resolveLandExitSprite(nextExit, this._isLandscapeRight)
-        if (this.landExitSrc !== nextExitSrc) this.landExitSrc = nextExitSrc
+        if (this._isLandscape) {
+          const nextExitSrc = resolveLandExitSprite(nextExit, this._isLandscapeRight)
+          if (this.landExitSrc !== nextExitSrc) this.landExitSrc = nextExitSrc
+        }
       }
     }
     if (msg.nextManeuver !== undefined || msg.nextDistance !== undefined) {
@@ -827,7 +844,7 @@ export default {
     const t = setTimeout(() => {
       const idx = this._deleteTimers.indexOf(t)
       if (idx >= 0) this._deleteTimers.splice(idx, 1)
-      if (uri !== this.mapSrc && uri !== this._prevMapUri) {
+      if (uri !== this.mapSrc && uri !== this._prevMapUri && uri !== this._mapWriteUri) {
         try { file.delete({ uri: uri }) } catch (e) {}
       }
     }, delayMs)
@@ -895,6 +912,7 @@ export default {
       this._rxGot = 0
       this._rxLen = 0
       this._rxStartedAt = 0
+      this._lastCompletedFrameId = msg.id
       this.scheduleAck(msg.id)
       this.saveMap(msg.id, parts)
     }
@@ -929,14 +947,27 @@ export default {
   },
   // One write per frame: unique URI per frame busts Vela FW 2.3.98's URI-keyed <image> cache.
   saveMap(id, parts) {
+    if (!this._appShown || this.isSleeping || this.isIdle) {
+      this._pendingMap = null
+      return
+    }
     const now = Date.now()
     if (this._mapWriting) {
-      this._pendingMap = { id: id, parts: parts }
-      if (now - this._mapWriteStartedAt > 8000 && !this._mapWriteWarned) {
-        this._mapWriteWarned = true
-        console.warn('map write still pending after 8s')
+      if (now - this._mapWriteStartedAt > 8000) {
+        // Release stuck flash write lock so updates cannot stall forever, and clean up the stuck URI.
+        const stuckUri = this._mapWriteUri
+        this._mapWriting = false
+        this._mapWriteStartedAt = 0
+        this._mapWriteWarned = false
+        this._mapWriteUri = ''
+        this._mapWriteToken++
+        if (stuckUri && stuckUri !== this.mapSrc && stuckUri !== this._prevMapUri) {
+          this.scheduleDeleteFile(stuckUri, 300)
+        }
+      } else {
+        this._pendingMap = { id: id, parts: parts }
+        return
       }
-      return
     }
     this._mapWriting = true
     this._mapWriteStartedAt = now
@@ -949,13 +980,16 @@ export default {
       return
     }
     const uri = 'internal://files/m_' + (now % 1000000) + '_' + id + '.jpg'
+    this._mapWriteUri = uri
     const finishWrite = () => {
+      if (token !== this._mapWriteToken) return
       this._mapWriting = false
       this._mapWriteStartedAt = 0
       this._mapWriteWarned = false
+      this._mapWriteUri = ''
       const pending = this._pendingMap
       this._pendingMap = null
-      if (pending && !this.isIdle && pending.id === this._rxId) {
+      if (pending && !this.isIdle && !this.isSleeping && this._appShown && pending.id >= this._lastCompletedFrameId) {
         this.saveMap(pending.id, pending.parts)
       }
     }
@@ -969,10 +1003,9 @@ export default {
             if (uri !== this.mapSrc && uri !== this._prevMapUri) {
               this.scheduleDeleteFile(uri, 250)
             }
-            finishWrite()
             return
           }
-          if (id !== this._rxId || this.isIdle) {
+          if (this.isIdle || !this._appShown || id < this._lastCompletedFrameId) {
             this.scheduleDeleteFile(uri, 250)
             finishWrite()
             return
@@ -992,28 +1025,65 @@ export default {
           if (oldPrev && oldPrev !== uri && oldPrev !== prevUri) {
             this.scheduleDeleteFile(oldPrev, 250)
           }
+          this._mapGcCount = (this._mapGcCount || 0) + 1
+          if (this._mapGcCount >= 16) {
+            this._mapGcCount = 0
+            this.sweepOrphanMapFiles()
+          }
           finishWrite()
         },
         fail: (data, code) => {
+          if (uri !== this.mapSrc && uri !== this._prevMapUri) {
+            this.scheduleDeleteFile(uri, 250)
+          }
           if (token !== this._mapWriteToken) {
-            finishWrite()
             return
           }
           const err = 'FE:' + code
           this._pStatus = err
           if (this.showPortrait && this.status !== err) this.status = err
+          this.sweepOrphanMapFiles()
           finishWrite()
         }
       })
     } catch (e) {
+      if (uri !== this.mapSrc && uri !== this._prevMapUri) {
+        this.scheduleDeleteFile(uri, 250)
+      }
       if (token !== this._mapWriteToken) {
-        finishWrite()
         return
       }
       const err = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
       this._pStatus = err
       if (this.showPortrait && this.status !== err) this.status = err
       finishWrite()
+    }
+  },
+  sweepOrphanMapFiles() {
+    if (this._gcSweeping) return
+    this._gcSweeping = true
+    try {
+      file.list({
+        uri: 'internal://files',
+        success: (data) => {
+          this._gcSweeping = false
+          const list = (data && data.fileList) ? data.fileList : []
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i] && list[i].uri ? String(list[i].uri) : ''
+            if ((u.indexOf('/m_') >= 0 || u.indexOf('/nav_') >= 0) &&
+                u !== this.mapSrc &&
+                u !== this._prevMapUri &&
+                u !== this._mapWriteUri) {
+              this.scheduleDeleteFile(u, 150 + i * 40)
+            }
+          }
+        },
+        fail: () => {
+          this._gcSweeping = false
+        }
+      })
+    } catch (e) {
+      this._gcSweeping = false
     }
   },
   clearVibTimers() {
@@ -1065,7 +1135,7 @@ export default {
     } catch (e) {}
   },
   sendHello() {
-    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.53' })
+    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.54' })
   },
   sendVisibility(visible) {
     this.sendJson({ type: 'vis', on: !!visible })
@@ -1217,9 +1287,12 @@ export default {
   },
   onHide() {
     this._appShown = false
+    this._pendingMap = null
+    this.resetRx()
     this.clearHelloVisTimer()
     this.sendVisibility(false)
     this.setScreenKeepOn(false, true)
+    this.sweepOrphanMapFiles()
   },
   onDestroy() {
     this.clearHelloVisTimer()

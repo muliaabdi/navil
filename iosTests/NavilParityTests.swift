@@ -353,6 +353,70 @@ final class NavilParityTests: XCTestCase {
         )
     }
 
+    func testDarkMapSyncPolicyHonorsPostUploadCooldownEvenWhenForced() {
+        var policy = DarkMapSyncPolicy()
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        let loc0 = CLLocation(latitude: -6.91750, longitude: 107.61910)
+        let locMoved = CLLocation(latitude: -6.91742, longitude: 107.61910) // ~8.9 m
+
+        // Initial frame is immediately due.
+        XCTAssertTrue(policy.shouldSend(
+            now: t0,
+            location: loc0,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "STRAIGHT",
+            orientation: BandOrientation.landscapeLeft
+        ))
+        // Upload finishes 1.4 s later; cooldown starts from completion, not render start.
+        let tUploaded = t0.addingTimeInterval(1.4)
+        policy.recordSent(
+            at: tUploaded,
+            location: loc0,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "STRAIGHT",
+            orientation: BandOrientation.landscapeLeft
+        )
+
+        // Visibility/pan forceNext() must still respect the 1.0 s post-upload cooldown.
+        policy.forceNext()
+        XCTAssertFalse(policy.shouldSend(
+            now: tUploaded.addingTimeInterval(0.5),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "STRAIGHT",
+            orientation: BandOrientation.landscapeLeft
+        ))
+        XCTAssertTrue(policy.shouldSend(
+            now: tUploaded.addingTimeInterval(1.0),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "STRAIGHT",
+            orientation: BandOrientation.landscapeLeft
+        ))
+
+        // Orientation or maneuver changes still refresh immediately.
+        policy.recordSent(
+            at: tUploaded.addingTimeInterval(1.0),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "STRAIGHT",
+            orientation: BandOrientation.landscapeLeft
+        )
+        XCTAssertTrue(policy.shouldSend(
+            now: tUploaded.addingTimeInterval(1.2),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "TURN_RIGHT",
+            orientation: BandOrientation.landscapeLeft
+        ))
+    }
+
     private func encodePolyline6(_ coords: [CLLocationCoordinate2D]) -> String {
         var out = ""
         var prevLat = 0

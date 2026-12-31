@@ -56,19 +56,30 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private var rxBuffer = Data()
     private static let maxRxBufferBytes = 64 * 1024
-    private static let maxWriteQueueFrames = 48
+    private static let maxWriteQueueFrames = 96
     private static let maxReconnectBackoffSeconds: Double = 30.0
     private var loggedMaxWriteLength = false
     private var reconnectAttempt = 0
+    private enum QueuedPayload {
+        case raw(Data)
+        case dataFrame(fixedSeq: UInt8?, channel: UInt8, opcode: UInt8, payload: Data)
+    }
+    private enum FrameTier: Int {
+        case ack = 0
+        case control = 1
+        case bulk = 2
+    }
     private struct QueuedFrame {
-        let isPriority: Bool
-        var chunks: [Data]
+        let tier: FrameTier
+        var payload: QueuedPayload?
+        var chunks: [Data] = []
         var started: Bool = false
     }
     private var writeQueue: [QueuedFrame] = []
     /// Band ACKs seen since the RPK installer last reset it.
     var ackCount = 0
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
+    var hasPendingBulkWrites: Bool { writeQueue.contains { $0.tier == .bulk } }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
     private var pendingAuthKey: Data?
@@ -387,7 +398,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         streamer.launchBandApp()
     }
 
-    func sendNavFrame(jpegData: Data) async {
+    @discardableResult
+    func sendNavFrame(jpegData: Data) async -> Bool {
         await streamer.sendNavFrame(jpegData: jpegData)
     }
 
@@ -440,28 +452,28 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     // MARK: - Transport Helpers (BLE V2 005E/005F)
 
-    private func writeRaw(_ data: Data, highPriority: Bool = false) {
-        guard let peripheral = activePeripheral, charTx5F != nil else { return }
-        let mtu = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
-        var chunks: [Data] = []
-        var offset = 0
-        while offset < data.count {
-            let end = min(offset + mtu, data.count)
-            chunks.append(data.subdata(in: offset..<end))
-            offset = end
-        }
-        guard !chunks.isEmpty else { return }
-        while writeQueue.count >= Self.maxWriteQueueFrames {
-            if let dropIdx = writeQueue.firstIndex(where: { !$0.isPriority && !$0.started }) {
-                writeQueue.remove(at: dropIdx)
-            } else if let dropIdx = writeQueue.firstIndex(where: { !$0.started }) {
-                writeQueue.remove(at: dropIdx)
-            } else {
-                break
+    /// Drops unstarted bulk (map chunk) frames before sequencing so superseded frames never create a Vela v5 seq gap.
+    func clearPendingBulkWrites() {
+        writeQueue.removeAll { $0.tier == .bulk && !$0.started }
+    }
+
+    private func enqueueFrame(_ frame: QueuedFrame) {
+        guard activePeripheral != nil, charTx5F != nil else { return }
+        if frame.tier != .ack {
+            while writeQueue.count >= Self.maxWriteQueueFrames {
+                if let dropIdx = writeQueue.firstIndex(where: { $0.tier == .bulk && !$0.started }) {
+                    writeQueue.remove(at: dropIdx)
+                } else if frame.tier == .control,
+                          let dropIdx = writeQueue.firstIndex(where: { $0.tier == .control && !$0.started }) {
+                    writeQueue.remove(at: dropIdx)
+                } else {
+                    // Never drop an already-started frame or an unsequenced auth/control frame blindly; drop incoming bulk instead.
+                    if frame.tier == .bulk { return }
+                    break
+                }
             }
         }
-        let frame = QueuedFrame(isPriority: highPriority, chunks: chunks)
-        if highPriority, let insertIdx = writeQueue.firstIndex(where: { !$0.isPriority && !$0.started }) {
+        if let insertIdx = writeQueue.firstIndex(where: { !$0.started && $0.tier.rawValue > frame.tier.rawValue }) {
             writeQueue.insert(frame, at: insertIdx)
         } else {
             writeQueue.append(frame)
@@ -469,15 +481,66 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         flushWriteQueue()
     }
 
+    private func writeRaw(_ data: Data, tier: FrameTier = .control) {
+        guard !data.isEmpty else { return }
+        enqueueFrame(QueuedFrame(tier: tier, payload: .raw(data)))
+    }
+
+    private func enqueueDataFrame(
+        fixedSeq: UInt8? = nil,
+        channel: UInt8,
+        opcode: UInt8,
+        payload: Data,
+        tier: FrameTier
+    ) {
+        enqueueFrame(QueuedFrame(
+            tier: tier,
+            payload: .dataFrame(fixedSeq: fixedSeq, channel: channel, opcode: opcode, payload: payload)
+        ))
+    }
+
     /// CoreBluetooth silently drops write-without-response data when its buffer is full,
     /// so only write while it reports room; `peripheralIsReady` resumes the queue.
+    /// Assigns `nextSeq()` at transmission start so priority reordering/drops never invert or skip Vela v5 sequence numbers.
     private func flushWriteQueue() {
         guard let peripheral = activePeripheral, let tx = charTx5F else { return }
         let writeType: CBCharacteristicWriteType = tx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        let mtu = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
         while !writeQueue.isEmpty {
             if writeType == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
+            if !writeQueue[0].started {
+                let rawBytes: Data
+                switch writeQueue[0].payload {
+                case let .raw(data):
+                    rawBytes = data
+                case let .dataFrame(fixedSeq, channel, opcode, payload):
+                    let seq = fixedSeq ?? nextSeq()
+                    rawBytes = MiWearProtocol.encodeDataFrame(
+                        seq: seq,
+                        channel: channel,
+                        opcode: opcode,
+                        payload: payload
+                    )
+                case .none:
+                    writeQueue.removeFirst()
+                    continue
+                }
+                var chunks: [Data] = []
+                var offset = 0
+                while offset < rawBytes.count {
+                    let end = min(offset + mtu, rawBytes.count)
+                    chunks.append(rawBytes.subdata(in: offset..<end))
+                    offset = end
+                }
+                guard !chunks.isEmpty else {
+                    writeQueue.removeFirst()
+                    continue
+                }
+                writeQueue[0].payload = nil
+                writeQueue[0].chunks = chunks
+                writeQueue[0].started = true
+            }
             let chunk = writeQueue[0].chunks.removeFirst()
-            writeQueue[0].started = true
             if writeQueue[0].chunks.isEmpty {
                 writeQueue.removeFirst()
             }
@@ -487,12 +550,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     /// Sends one unencrypted fragment on the Mass channel (RPK upload).
     func sendMassPacket(_ packet: Data) {
-        writeRaw(MiWearProtocol.encodeDataFrame(
-            seq: nextSeq(),
+        enqueueDataFrame(
             channel: MiWearProtocol.chMass,
             opcode: MiWearProtocol.opPlain,
-            payload: packet
-        ))
+            payload: packet,
+            tier: .bulk
+        )
     }
 
     private func nextSeq() -> UInt8 {
@@ -507,13 +570,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             appendLog("BLE V2: AES-128-CTR encryption failed, command dropped.")
             return
         }
-        let frame = MiWearProtocol.encodeDataFrame(
-            seq: nextSeq(),
+        enqueueDataFrame(
             channel: MiWearProtocol.chPb,
             opcode: MiWearProtocol.opEncrypted,
-            payload: encrypted
+            payload: encrypted,
+            tier: highPriority ? .control : .bulk
         )
-        writeRaw(frame, highPriority: highPriority)
     }
 
     private func beginAuthHandshake() {
@@ -535,8 +597,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
 
         if frame.type == MiWearProtocol.pktData {
-            // Auto-ACK every incoming data frame
-            writeRaw(MiWearProtocol.encodeAck(seq: frame.seq))
+            // Auto-ACK every incoming data frame ahead of bulk map uploads so the band never floods retries
+            writeRaw(MiWearProtocol.encodeAck(seq: frame.seq), tier: .ack)
         }
 
         switch authStage {
@@ -556,10 +618,15 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 }
                 phoneNonce = rng
                 let step1 = MiWearProtocol.buildAuthStep1(phoneNonce: phoneNonce)
-                let pkt = MiWearProtocol.encodeDataFrame(seq: 0, channel: MiWearProtocol.chPb, opcode: MiWearProtocol.opPlain, payload: step1)
                 authStage = .waitWatchNonce
                 appendLog("BLE V2: sending Auth Step 1 (seq=0)...")
-                writeRaw(pkt)
+                enqueueDataFrame(
+                    fixedSeq: 0,
+                    channel: MiWearProtocol.chPb,
+                    opcode: MiWearProtocol.opPlain,
+                    payload: step1,
+                    tier: .control
+                )
             }
 
         case .waitWatchNonce:
@@ -592,10 +659,15 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 region: "ID",
                 deviceType: asAndroid ? 0 : 1
             )
-            let pkt = MiWearProtocol.encodeDataFrame(seq: 1, channel: MiWearProtocol.chPb, opcode: MiWearProtocol.opPlain, payload: step2)
             authStage = .waitConfirm
             appendLog("BLE V2: Watch HMAC VALID! Sending Auth Step 2 (seq=1)...")
-            writeRaw(pkt)
+            enqueueDataFrame(
+                fixedSeq: 1,
+                channel: MiWearProtocol.chPb,
+                opcode: MiWearProtocol.opPlain,
+                payload: step2,
+                tier: .control
+            )
 
         case .waitConfirm:
             guard frame.type == MiWearProtocol.pktData else { return }

@@ -359,19 +359,24 @@ final class MiBandNavStreamer {
         link.appendLog("Opening Navil on Mi Band 9 (\(uri))...")
     }
 
-    func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data) async {
-        guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
+    func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data) async -> Bool {
+        guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return false }
         if jpegData.count > NavilConstants.mapMaxBytes {
             link.appendLog("Map skipped: \(jpegData.count)B exceeds \(NavilConstants.mapMaxBytes)B cap")
-            return
+            return false
         }
-        if jpegData == lastUploadedJpeg { return }
+        if jpegData == lastUploadedJpeg { return true }
         frameGeneration += 1
         let gen = frameGeneration
+        // Drop any unsequenced map chunks still queued from the superseded frame.
+        link.clearPendingBulkWrites()
         while isTransmittingFrame && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
             try? await Task.sleep(nanoseconds: 15_000_000)
         }
-        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated, !link.isInstallingRpk else { return }
+        while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
+            try? await Task.sleep(nanoseconds: 15_000_000)
+        }
+        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated, !link.isInstallingRpk else { return false }
         isTransmittingFrame = true
         defer { isTransmittingFrame = false }
 
@@ -400,26 +405,35 @@ final class MiBandNavStreamer {
         }
 
         sendJson(["type": "jb", "id": id, "n": total])
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        try? await Task.sleep(nanoseconds: 25_000_000)
 
         for i in 0..<total {
-            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen else { return }
+            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen else {
+                link.clearPendingBulkWrites()
+                return false
+            }
             sendJson(["type": "jc", "id": id, "i": i, "d": chunks[i]])
-            if link.hasPendingWrites {
-                // Sleeping alone lets chunks pile up on a slow link and reach the band in a burst.
-                while link.hasPendingWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
+            if link.hasPendingBulkWrites {
+                // Wait for bulk chunks to drain to CoreBluetooth so chunks never reach the band in a burst.
+                while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
                     try? await Task.sleep(nanoseconds: 15_000_000)
                 }
             } else {
                 try? await Task.sleep(nanoseconds: 25_000_000)
             }
         }
-        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated else { return }
-        lastUploadedJpeg = jpegData
-        if !link.hasPendingWrites {
-            try? await Task.sleep(nanoseconds: 20_000_000)
+        while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
+            try? await Task.sleep(nanoseconds: 15_000_000)
         }
+        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated else {
+            link.clearPendingBulkWrites()
+            return false
+        }
+        lastUploadedJpeg = jpegData
+        // Give Vela FW 2.3.98 flash I/O breathing room to finish writeArrayBuffer before allowing the next frame.
+        try? await Task.sleep(nanoseconds: 45_000_000)
         link.appendLog("Map #\(id): \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(jpegData.count)B, \(total) chunks")
+        return true
     }
 
     func retransmitFrameChunks(
@@ -430,19 +444,31 @@ final class MiBandNavStreamer {
         guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
         guard frameId == lastFrameId, !lastFrameChunks.isEmpty else { return }
         let gen = frameGeneration
-        guard !isTransmittingFrame else { return }
+        guard !isTransmittingFrame, !link.hasPendingBulkWrites else { return }
         let valid = Array(Set(missingIndices.filter { $0 >= 0 && $0 < lastFrameChunks.count })).sorted().prefix(Self.maxRetransmitChunks)
         guard !valid.isEmpty else { return }
         isTransmittingFrame = true
         defer { isTransmittingFrame = false }
 
         for i in valid {
-            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen, frameId == lastFrameId else { return }
+            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen, frameId == lastFrameId else {
+                link.clearPendingBulkWrites()
+                return
+            }
             let obj: [String: Any] = ["type": "jc", "id": frameId, "i": i, "d": lastFrameChunks[i]]
             if let data = try? JSONSerialization.data(withJSONObject: obj) {
                 link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
             }
-            try? await Task.sleep(nanoseconds: 25_000_000)
+            if link.hasPendingBulkWrites {
+                while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen && frameId == lastFrameId {
+                    try? await Task.sleep(nanoseconds: 15_000_000)
+                }
+            } else {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+        }
+        while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen && frameId == lastFrameId {
+            try? await Task.sleep(nanoseconds: 15_000_000)
         }
         link.appendLog("Retransmitted \(valid.count) chunk(s) for frame #\(frameId): \(Array(valid))")
     }

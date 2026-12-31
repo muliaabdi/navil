@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 enum CompassMath {
@@ -84,6 +85,78 @@ struct TurnProgressPolicy {
     mutating func reset() {
         activeStepKey = nil
         initialDistanceMeters = 60.0
+    }
+}
+
+struct DarkMapSyncPolicy {
+    private var lastLocation: CLLocation?
+    private var lastDate: Date?
+    private var lastHeading: CLLocationDirection = 0
+    private var lastManeuver: String = ""
+    private var lastRouteId: ObjectIdentifier?
+    private var lastOrientation: String = ""
+    private var forcePending: Bool = false
+
+    mutating func shouldSend(
+        now: Date,
+        location: CLLocation,
+        headingDegrees: CLLocationDirection,
+        routeId: ObjectIdentifier?,
+        maneuver: String,
+        orientation: String,
+        minInterval: TimeInterval = NavilConstants.mapMinInterval,
+        refreshInterval: TimeInterval = NavilConstants.mapRefreshInterval,
+        refreshMeters: Double = NavilConstants.mapRefreshMeters,
+        refreshHeadingDegrees: Double = NavilConstants.mapRefreshHeadingDegrees
+    ) -> Bool {
+        let elapsed = lastDate.map { now.timeIntervalSince($0) } ?? .infinity
+        let cooldownOk = elapsed >= minInterval
+        let headingDelta = CompassMath.angularDeltaDegrees(lastHeading, headingDegrees)
+        let moved = lastLocation.map { location.distance(from: $0) } ?? .infinity
+        let mustRefresh = lastLocation == nil
+            || lastRouteId != routeId
+            || lastManeuver != maneuver
+            || lastOrientation != orientation
+        let due = mustRefresh
+            || (cooldownOk && (
+                forcePending
+                    || headingDelta >= refreshHeadingDegrees
+                    || moved >= refreshMeters
+                    || elapsed >= refreshInterval
+            ))
+        return due
+    }
+
+    mutating func recordSent(
+        at now: Date,
+        location: CLLocation,
+        headingDegrees: CLLocationDirection,
+        routeId: ObjectIdentifier?,
+        maneuver: String,
+        orientation: String
+    ) {
+        forcePending = false
+        lastDate = now
+        lastLocation = location
+        lastHeading = headingDegrees
+        lastRouteId = routeId
+        lastManeuver = maneuver
+        lastOrientation = orientation
+    }
+
+    /// Schedules a fresh frame once `minInterval` has elapsed since the previous completed upload.
+    mutating func forceNext() {
+        forcePending = true
+    }
+
+    mutating func reset() {
+        forcePending = false
+        lastLocation = nil
+        lastDate = nil
+        lastHeading = 0
+        lastManeuver = ""
+        lastRouteId = nil
+        lastOrientation = ""
     }
 }
 

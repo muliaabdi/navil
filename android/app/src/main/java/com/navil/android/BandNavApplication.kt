@@ -523,7 +523,12 @@ class BandNavApplication : Application() {
             return
         }
         if (!sppClient.isInstallingRpk && sppClient.isAuthenticated && sppClient.bandVisible) {
-            sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
+            val report = sppClient.sendNavFrame(jpegBytes = frame.jpegBytes) { msg -> bleManager.logExternal(msg) }
+            if (report.authenticated) {
+                darkMapPolicy.recordSent(
+                    System.currentTimeMillis(), center, headingDegrees, route, maneuver, orientation
+                )
+            }
         }
     }
 

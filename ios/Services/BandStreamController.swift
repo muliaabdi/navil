@@ -1,12 +1,14 @@
+import Combine
 import CoreLocation
 import UIKit
 
 /// App-wide band streaming loop mirroring Android's `startAppScopedBandStream()`.
 @MainActor
-final class BandStreamController {
-    private let navEngine: NavigationEngine
-    private let bleManager: MiBandBLEManager
+final class BandStreamController: ObservableObject {
+    private var navEngine: NavigationEngine?
+    private var bleManager: MiBandBLEManager?
     private let voiceService: VoiceGuidanceService
+    private var isBound = false
 
     private var wasStreaming = false
     private var wasSleeping = false
@@ -14,15 +16,10 @@ final class BandStreamController {
     private var inFlightMapManeuver: String?
     private var inFlightMapOrientation: String?
     private var sleepPolicy = BandScreenSleepPolicy()
+    private var darkMapPolicy = DarkMapSyncPolicy()
     private var voicePolicy = VoiceGuidancePolicy()
     private var lastShortVibrateKey: String?
     private var lastLongVibrateKey: String?
-    private var lastMapLocation: CLLocation?
-    private var lastMapDate: Date = .distantPast
-    private var lastMapOrientation: String = ""
-    private var lastMapHeading: CLLocationDirection = 0
-    private var lastMapManeuver: String = ""
-    private var lastMapRouteId: ObjectIdentifier?
     private var lastRecordedLocation: CLLocation?
     private var wakeContinuation: CheckedContinuation<Void, Never>?
     private var pendingWake = false
@@ -32,22 +29,30 @@ final class BandStreamController {
     private static let minTickInterval: TimeInterval = 0.4
 
     init(
-        navEngine: NavigationEngine,
-        bleManager: MiBandBLEManager,
+        navEngine: NavigationEngine? = nil,
+        bleManager: MiBandBLEManager? = nil,
         voiceService: VoiceGuidanceService? = nil
     ) {
-        self.navEngine = navEngine
-        self.bleManager = bleManager
         self.voiceService = voiceService ?? VoiceGuidanceService()
         self.lastObservedOrientation = UserDefaults.standard.string(forKey: BandOrientation.storageKey) ?? BandOrientation.portrait
         UIDevice.current.isBatteryMonitoringEnabled = true
-        self.bleManager.onBandCommand = { [weak self] action in
+        if let navEngine, let bleManager {
+            bind(navEngine: navEngine, bleManager: bleManager)
+        }
+    }
+
+    func bind(navEngine: NavigationEngine, bleManager: MiBandBLEManager) {
+        guard !isBound else { return }
+        isBound = true
+        self.navEngine = navEngine
+        self.bleManager = bleManager
+        bleManager.onBandCommand = { [weak self] action in
             self?.handleBandCommand(action)
         }
-        self.bleManager.onBandEvent = { [weak self] event in
+        bleManager.onBandEvent = { [weak self] event in
             self?.handleBandEvent(event)
         }
-        self.navEngine.onStateChange = { [weak self] in
+        navEngine.onStateChange = { [weak self] in
             self?.signalWake()
         }
         self.defaultsObserver = NotificationCenter.default.addObserver(
@@ -87,19 +92,32 @@ final class BandStreamController {
             if visible {
                 forceNextMapRefresh()
                 signalWake()
+            } else {
+                mapTask?.cancel()
+                mapTask = nil
+                retransmitTask?.cancel()
+                retransmitTask = nil
+                inFlightMapManeuver = nil
+                inFlightMapOrientation = nil
+                bleManager?.clearPendingBulkWrites()
             }
         case let .frameAck(frameId, ok, missing):
             if ok {
                 frameRetryCounts.removeValue(forKey: frameId)
                 return
             }
-            guard bleManager.bandVisible, !bleManager.isInstallingRpk, !missing.isEmpty else { return }
+            guard let bleManager, bleManager.bandVisible, !bleManager.isInstallingRpk, !missing.isEmpty else { return }
             let count = frameRetryCounts[frameId] ?? 0
             guard count < Self.maxFrameRetransmitRetries, retransmitTask == nil else { return }
             frameRetryCounts[frameId] = count + 1
+            if frameRetryCounts.count > 16 {
+                for staleId in frameRetryCounts.keys where staleId < frameId - 4 {
+                    frameRetryCounts.removeValue(forKey: staleId)
+                }
+            }
             retransmitTask = Task { [weak self] in
                 guard let self else { return }
-                await self.bleManager.retransmitFrameChunks(frameId: frameId, missingIndices: missing)
+                await self.bleManager?.retransmitFrameChunks(frameId: frameId, missingIndices: missing)
                 self.retransmitTask = nil
             }
         case let .pan(dx, dy):
@@ -125,16 +143,17 @@ final class BandStreamController {
     }
 
     private func handleBandCommand(_ action: String) {
+        guard let navEngine else { return }
         switch action {
         case "cycle_zoom":
             let current = UserDefaults.standard.object(forKey: "band_map_zoom") as? Int ?? NavilConstants.bandMapZoomDefault
             let next = current >= 18 ? 16 : current + 1
             UserDefaults.standard.set(next, forKey: "band_map_zoom")
-            resetMapCache()
+            forceNextMapRefresh()
             signalWake()
         case "toggle_north_up":
             navEngine.setNorthUpLocked(!navEngine.northUpLocked)
-            resetMapCache()
+            forceNextMapRefresh()
             signalWake()
         case "toggle_arrows_only":
             let next = !UserDefaults.standard.bool(forKey: "arrows_only")
@@ -144,6 +163,9 @@ final class BandStreamController {
                 mapTask = nil
                 inFlightMapManeuver = nil
                 inFlightMapOrientation = nil
+                bleManager?.clearPendingBulkWrites()
+            } else {
+                forceNextMapRefresh()
             }
             signalWake()
         case "stop_nav":
@@ -166,6 +188,16 @@ final class BandStreamController {
 
     private var autoScreenOff: Bool {
         UserDefaults.standard.object(forKey: "auto_screen_off") as? Bool ?? false
+    }
+
+    private var runTask: Task<Void, Never>?
+
+    func startIfNeeded(navEngine: NavigationEngine, bleManager: MiBandBLEManager) {
+        bind(navEngine: navEngine, bleManager: bleManager)
+        guard runTask == nil else { return }
+        runTask = Task { [weak self] in
+            await self?.run()
+        }
     }
 
     func run() async {
@@ -220,6 +252,7 @@ final class BandStreamController {
 
     private func tick() async {
         lastTickDate = Date()
+        guard let navEngine, let bleManager else { return }
         if navEngine.isRecordingTrip,
            let loc = navEngine.userLocation,
            loc !== lastRecordedLocation {
@@ -258,6 +291,7 @@ final class BandStreamController {
     }
 
     private func streamNavigation() async {
+        guard let navEngine, let bleManager else { return }
         guard bleManager.isAuthenticated else {
             wasStreaming = false
             bleManager.connectDirectly()
@@ -277,7 +311,7 @@ final class BandStreamController {
             vibrateMode: mode
         )
         if wasSleeping && !shouldSleep {
-            resetMapCache()
+            forceNextMapRefresh()
         }
         wasSleeping = shouldSleep
 
@@ -344,7 +378,7 @@ final class BandStreamController {
 
     /// Runs beside the HUD loop so a slow snapshot or upload never holds back arrows and distance.
     private func startMapUpdate() {
-        let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
+        let maneuver = navEngine?.currentStep?.maneuver.velaKey ?? ""
         let currentOrientation = orientation
         if mapTask != nil {
             guard inFlightMapManeuver != maneuver || inFlightMapOrientation != currentOrientation else { return }
@@ -364,27 +398,18 @@ final class BandStreamController {
     }
 
     private func launchBandAppIfNeeded() async {
-        guard !wasStreaming, bleManager.appFingerprints[NavilConstants.bandPackage] != nil else { return }
+        guard let bleManager, !wasStreaming, bleManager.appFingerprints[NavilConstants.bandPackage] != nil else { return }
         bleManager.launchBandApp()
         wasStreaming = true
         try? await Task.sleep(nanoseconds: 650_000_000)
     }
 
     private func forceNextMapRefresh() {
-        lastMapLocation = nil
-        lastMapOrientation = ""
-        lastMapHeading = 0
-        lastMapManeuver = ""
-        lastMapRouteId = nil
+        darkMapPolicy.forceNext()
     }
 
     private func resetMapCache() {
-        lastMapLocation = nil
-        lastMapDate = .distantPast
-        lastMapOrientation = ""
-        lastMapHeading = 0
-        lastMapManeuver = ""
-        lastMapRouteId = nil
+        darkMapPolicy.reset()
     }
 
     private func enterStandby() {
@@ -392,12 +417,13 @@ final class BandStreamController {
         mapTask = nil
         retransmitTask?.cancel()
         retransmitTask = nil
+        bleManager?.clearPendingBulkWrites()
         frameRetryCounts.removeAll()
         mapPanOffsetX = 0
         mapPanOffsetY = 0
         inFlightMapManeuver = nil
         inFlightMapOrientation = nil
-        if wasStreaming {
+        if wasStreaming, let bleManager, let navEngine {
             bleManager.sendNavIdle(phoneBat: phoneBatteryPercent, gpsOk: navEngine.gpsOk)
         }
         wasStreaming = false
@@ -411,6 +437,7 @@ final class BandStreamController {
     }
 
     private func vibrateMode(for step: NavStepInfo) -> String? {
+        guard let navEngine else { return nil }
         let key = "\(step.maneuver.velaKey)_\(step.streetName)"
         let lead = Double(navEngine.speedKmh) / 3.6 * NavilConstants.vibrateLeadSeconds
         let cueMeters = step.distanceMeters - lead
@@ -452,29 +479,30 @@ final class BandStreamController {
     }
 
     private func sendDarkMapIfNeeded() async {
-        guard let loc = navEngine.userLocation, bleManager.isAuthenticated, !bleManager.isInstallingRpk, bleManager.bandVisible else { return }
+        guard let navEngine, let bleManager,
+              let loc = navEngine.userLocation,
+              bleManager.isAuthenticated,
+              !bleManager.isInstallingRpk,
+              bleManager.bandVisible else { return }
         if navEngine.speedKmh > 5 && (mapPanOffsetX != 0 || mapPanOffsetY != 0) {
             mapPanOffsetX = 0
             mapPanOffsetY = 0
         }
-        let moved = lastMapLocation.map { loc.distance(from: $0) } ?? 999
-        let elapsed = Date().timeIntervalSince(lastMapDate)
         let heading = navEngine.headingDegrees
         let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
         let route = navEngine.activeRoute
         let routeId = route.map { ObjectIdentifier($0) }
         let currentOrientation = orientation
-        let headingDelta = CompassMath.angularDeltaDegrees(lastMapHeading, heading)
-        let mustRefresh = lastMapLocation == nil
-            || lastMapRouteId != routeId
-            || lastMapManeuver != maneuver
-            || lastMapOrientation != currentOrientation
-        let wantsPeriodicRefresh = headingDelta >= NavilConstants.mapRefreshHeadingDegrees
-            || moved >= NavilConstants.mapRefreshMeters
-            || elapsed >= NavilConstants.mapRefreshInterval
-        guard mustRefresh || (wantsPeriodicRefresh && elapsed >= NavilConstants.mapMinInterval) else { return }
+        let now = Date()
+        guard darkMapPolicy.shouldSend(
+            now: now,
+            location: loc,
+            headingDegrees: heading,
+            routeId: routeId,
+            maneuver: maneuver,
+            orientation: currentOrientation
+        ) else { return }
 
-        let renderStartedAt = Date()
         let center = (navEngine.predictedLocation ?? loc).coordinate
         let zoom = UserDefaults.standard.object(forKey: "band_map_zoom") as? Int ?? NavilConstants.bandMapZoomDefault
         let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
@@ -488,17 +516,20 @@ final class BandStreamController {
         )
         guard !Task.isCancelled else { return }
         guard let jpeg else {
-            resetMapCache()
+            darkMapPolicy.forceNext()
             return
         }
         bleManager.latestDarkMapImage = UIImage(data: jpeg)
-        await bleManager.sendNavFrame(jpegData: jpeg)
-        guard !Task.isCancelled, bleManager.isAuthenticated else { return }
-        lastMapLocation = loc
-        lastMapDate = renderStartedAt
-        lastMapOrientation = currentOrientation
-        lastMapHeading = heading
-        lastMapManeuver = maneuver
-        lastMapRouteId = routeId
+        let sent = await bleManager.sendNavFrame(jpegData: jpeg)
+        guard sent, !Task.isCancelled, bleManager.isAuthenticated else { return }
+        // Stamp completion time so `mapMinInterval` enforces a true post-upload pause for Vela flash I/O.
+        darkMapPolicy.recordSent(
+            at: Date(),
+            location: loc,
+            headingDegrees: heading,
+            routeId: routeId,
+            maneuver: maneuver,
+            orientation: currentOrientation
+        )
     }
 }
