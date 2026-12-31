@@ -28,7 +28,7 @@ BLUE, WHITE, GREEN, CYAN = '#38bdf8', '#f4f4f5', '#4ade80', '#22d3ee'
 ORANGE, GREY, RED = '#fb923c', '#a1a1aa', '#f87171'
 
 # Band 9 data sources (Mi Create src/data/sources.json, "xiaomi_band_9").
-HOUR, MINUTE, DAY, WEEKDAY, MONTH = '0811', '1011', '1812', '2012', '1012'
+HOUR, MINUTE, SECOND_LOW, DAY, WEEKDAY, MONTH = '0811', '1011', '1911', '1812', '2012', '1012'
 HEART, STEPS, CALORIE, STAND, BATTERY = '0822', '0821', '0823', '0824', '0841'
 
 DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
@@ -60,7 +60,7 @@ def glyph(text, size, color, width, height):
     return im
 
 
-def date_row(screen, preview, images, color):
+def date_row(screen, preview, images, color, y=108):
     """Add "WED, 23 DES" to a screen: weekday list, day digits, month-name list."""
     common = dict(Alpha='255', Visible_Src='0')
 
@@ -69,19 +69,19 @@ def date_row(screen, preview, images, color):
         for index, label in labels:
             glyph(label, 20, color, width, 26).save(images / f'{name}_{index}.png')
             entries.append(f'({index}):{name}_{index}.png')
-        ET.SubElement(screen, 'Widget', Shape='31', Name=name, X=str(x), Y='112', Width=str(width),
+        ET.SubElement(screen, 'Widget', Shape='31', Name=name, X=str(x), Y=str(y), Width=str(width),
                       Height='26', BitmapList='|'.join(entries), Index_Src=source, **common)
-        preview.alpha_composite(glyph(demo, 20, color, width, 26), (x, 112))
+        preview.alpha_composite(glyph(demo, 20, color, width, 26), (x, y))
 
     image_list('weekday', WEEKDAY, [(i, f'{d},') for i, d in enumerate(DAYS)], 32, 48, 'WED,')
     names = [f'day_{i}.png' for i in range(11)]
     for filename, c in zip(names, '0123456789-'):
         glyph(c, 20, color, 13, 26).save(images / filename)
-    ET.SubElement(screen, 'Widget', Shape='32', Name='day', X='90', Y='112', Width='26', Height='26',
+    ET.SubElement(screen, 'Widget', Shape='32', Name='day', X='90', Y=str(y), Width='26', Height='26',
                   BitmapList='|'.join(names), Value_Src=DAY, Digits='2', Alignment='0',
                   Blanking='0', Spacing='0', **common)
     for i, c in enumerate('23'):
-        preview.alpha_composite(glyph(c, 20, color, 13, 26), (90 + i * 13, 112))
+        preview.alpha_composite(glyph(c, 20, color, 13, 26), (90 + i * 13, y))
     image_list('month', MONTH, list(enumerate(MONTHS, 1)), 124, 36, 'DES')
 
 
@@ -96,22 +96,25 @@ def main():
         for value, color in parts:
             draw.text((x, y), value, font=font(size, style), fill=color, anchor='ls')
             x += draw.textlength(value, font=font(size, style))
+        return x
 
-    draw.ellipse((92, 58, 100, 66), fill=RED)          # top colon dot
-    draw.ellipse((92, 84, 100, 92), fill=BLUE)
-    text(8, 188, [('root@miband9', GREEN), (' : ', WHITE), ('~', BLUE), ('$', WHITE)], 16, 'Bold')
-    text(8, 207, [('node stats.js', WHITE)], 16, 'Bold')
-    text(10, 228, [('{', WHITE)], 18)
-    text(16, 244, [('// private info,', GREY)], 13, 'Regular')
-    text(16, 257, [('// do NOT share', GREY)], 13, 'Regular')
-    text(8, 278, [('"', CYAN), ('stats', GREEN), ('"', CYAN), (': ', WHITE), ('{', WHITE)], 16)
-    for y, key in ((299, 'heart'), (320, 'steps'), (341, 'calorie'), (362, 'stand')):
+    prompt = [('root@miband9', GREEN), (' : ', WHITE), ('~', BLUE), ('$ ', WHITE)]
+    draw.ellipse((92, 55, 100, 63), fill=RED)          # top colon dot
+    draw.ellipse((92, 81, 100, 89), fill=BLUE)
+    text(8, 178, prompt, 15, 'Bold')
+    text(8, 196, [('node stats.js', WHITE)], 15, 'Bold')
+    text(10, 216, [('{', WHITE)], 18)
+    text(16, 232, [('// private info,', GREY)], 13, 'Regular')
+    text(16, 245, [('// do NOT share', GREY)], 13, 'Regular')
+    text(8, 265, [('"', CYAN), ('stats', GREEN), ('"', CYAN), (': ', WHITE), ('{', WHITE)], 16)
+    for y, key in ((285, 'heart'), (305, 'steps'), (325, 'calorie'), (345, 'stand')):
         text(18, y, [('"', CYAN), (key, GREEN), ('"', CYAN), (':', WHITE)], 16)
-    for y in (299, 320, 341):
+    for y in (285, 305, 325):
         text(178, y, [(',', WHITE)], 16)
-    text(8, 383, [('},', WHITE)], 16)
-    text(8, 404, [('"', CYAN), ('batt', GREEN), ('"', CYAN), (':', WHITE)], 16)
-    text(10, 428, [('}', WHITE)], 18)
+    text(8, 365, [('},', WHITE)], 16)
+    text(8, 385, [('"', CYAN), ('batt', GREEN), ('"', CYAN), (':', WHITE)], 16)
+    text(10, 406, [('}', WHITE)], 18)
+    cursor_x = round(text(10, 424, prompt, 15, 'Bold'))
     bg.save(images / 'background.png')
 
     root, screen, common = init_project()
@@ -140,19 +143,30 @@ def main():
             idx = DIGIT_CHARS.index(c)
             preview.alpha_composite(frames[idx], (start + i * width, y))
 
-    number('hour', HOUR, large, 10, 45, 2, '08')
-    number('minute', MINUTE, large, 106, 45, 2, '53')
+    number('hour', HOUR, large, 10, 42, 2, '08')
+    number('minute', MINUTE, large, 106, 42, 2, '53')
 
-    date_row(screen, preview, images, WHITE)
+    date_row(screen, preview, images, WHITE, y=108)
 
     for name, source, y, digits, demo in (
-        ('heart', HEART, 284, 3, '85'),
-        ('steps', STEPS, 305, 5, '2112'),
-        ('calorie', CALORIE, 326, 4, '212'),
-        ('stand', STAND, 347, 2, '4'),
-        ('batt', BATTERY, 389, 3, '82'),
+        ('heart', HEART, 270, 3, '85'),
+        ('steps', STEPS, 290, 5, '2112'),
+        ('calorie', CALORIE, 310, 4, '212'),
+        ('stand', STAND, 330, 2, '4'),
+        ('batt', BATTERY, 370, 3, '82'),
     ):
         number(name, source, value, 176 - 11 * digits, y, digits, demo, align=2, zeros=False)
+
+    cursor_w, cursor_h, cursor_y = 9, 15, 411
+    cursor_on = Image.new('RGBA', (cursor_w, cursor_h), WHITE)
+    cursor_off = Image.new('RGBA', (cursor_w, cursor_h), (0, 0, 0, 0))
+    cursor_on.save(images / 'cursor_on.png')
+    cursor_off.save(images / 'cursor_off.png')
+    cursor_entries = [f'({i}):cursor_{"on" if i % 2 == 0 else "off"}.png' for i in range(10)]
+    ET.SubElement(screen, 'Widget', Shape='31', Name='cursor', X=str(cursor_x), Y=str(cursor_y),
+                  Width=str(cursor_w), Height=str(cursor_h), BitmapList='|'.join(cursor_entries),
+                  Index_Src=SECOND_LOW, **common)
+    preview.alpha_composite(cursor_on, (cursor_x, cursor_y))
 
     preview.save(images / 'preview.png')
     ET.indent(root)
