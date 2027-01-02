@@ -126,6 +126,10 @@ enum MapFrameRenderer {
     /// Encodes an 8-bit baseline JFIF without Display P3 `ICC_PROFILE` (`APP2`) or `Exif` (`APP1`) segments,
     /// matching Android Skia's bare JPEG stream for Vela FW 2.3.98's embedded decoder.
     static func encodeBaselineJpeg(_ image: UIImage, quality: CGFloat) -> Data? {
+        renderJpeg(image, quality: quality).map(stripJpegMetadata)
+    }
+
+    private static func renderJpeg(_ image: UIImage, quality: CGFloat) -> Data? {
         let width = Int(image.size.width.rounded())
         let height = Int(image.size.height.rounded())
         guard width > 0, height > 0 else { return nil }
@@ -166,6 +170,25 @@ enum MapFrameRenderer {
             return image.jpegData(compressionQuality: quality)
         }
         return out as Data
+    }
+
+    /// Drops `APP1`...`APP15` segments; ImageIO can emit `Exif`/`ICC_PROFILE` even when none is requested.
+    private static func stripJpegMetadata(_ jpeg: Data) -> Data {
+        let bytes = [UInt8](jpeg)
+        guard bytes.count > 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return jpeg }
+        var out = Data([0xFF, 0xD8])
+        var i = 2
+        // 0xDA (start of scan) begins the entropy-coded data, which is copied verbatim.
+        while i + 3 < bytes.count, bytes[i] == 0xFF, bytes[i + 1] != 0xDA {
+            let end = i + 2 + (Int(bytes[i + 2]) << 8 | Int(bytes[i + 3]))
+            guard end <= bytes.count else { return jpeg }
+            if !(0xE1...0xEF).contains(bytes[i + 1]) {
+                out.append(contentsOf: bytes[i..<end])
+            }
+            i = end
+        }
+        out.append(contentsOf: bytes[i...])
+        return out
     }
 
     @MainActor

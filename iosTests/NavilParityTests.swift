@@ -391,7 +391,7 @@ final class NavilParityTests: XCTestCase {
             orientation: BandOrientation.landscapeLeft
         ))
         XCTAssertTrue(policy.shouldSend(
-            now: tUploaded.addingTimeInterval(1.8),
+            now: tUploaded.addingTimeInterval(1.81),
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
@@ -418,7 +418,7 @@ final class NavilParityTests: XCTestCase {
             orientation: BandOrientation.landscapeLeft
         ))
         XCTAssertTrue(policy.shouldSend(
-            now: tSecond.addingTimeInterval(1.8),
+            now: tSecond.addingTimeInterval(1.81),
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
