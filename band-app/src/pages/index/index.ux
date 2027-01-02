@@ -185,6 +185,7 @@ import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import file from '@system.file'
+import router from '@system.router'
 
 const ARROW_FILES = {
   STRAIGHT: 'straight.png',
@@ -227,6 +228,22 @@ const MAX_CALLER_LEN = 48
 const MAX_CALL_APP_LEN = 32
 const VIB_COOLDOWN_MS = 500
 const VIB_LONG_COOLDOWN_MS = 2000
+const MAP_RECYCLE_FRAMES = 28
+
+function getAppBus(vm) {
+  if (vm && vm.$app && vm.$app.$def && typeof vm.$app.$def.attachPage === 'function') {
+    return vm.$app.$def
+  }
+  if (vm && vm.$app && typeof vm.$app.attachPage === 'function') {
+    return vm.$app
+  }
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.__navilApp) {
+      return globalThis.__navilApp
+    }
+  } catch (e) {}
+  return null
+}
 
 function clampStr(val, maxLen) {
   if (typeof val !== 'string') return ''
@@ -424,6 +441,11 @@ export default {
     this.callTimer = null
     this.clockTimer = null
     this.keepOnState = null
+    this._destroyed = false
+    this._recycling = false
+    this._restoredFromRecycle = false
+    this._recycleTimer = null
+    this._mapRenderCount = 0
     // Non-reactive internal state (avoids QuickApp watcher churn on every chunk/tick)
     this._rxId = -1
     this._rxTotal = 0
@@ -440,10 +462,10 @@ export default {
     this._mapWriteWarned = false
     this._mapWriteToken = 0
     this._mapWriteUri = ''
-    this._mapGcCount = 0
     this._gcSweeping = false
     this._lastCompletedFrameId = -1
     this._prevMapUri = ''
+    this._olderMapUri = ''
     this._pendingMap = null
     this._ackTimer = null
     this._helloVisTimer = null
@@ -471,24 +493,186 @@ export default {
     this._pShowNextTurn = false
     this._pStatus = 'Standby'
     this._pStatusColor = '#3b82f6'
-    this.purgeMapFiles()
 
-    const conn = interconnect.instance()
-    this._conn = conn
-    conn.onmessage = (event) => this.handleMessage(event)
-    conn.onopen = () => {
-      this.scheduleHelloAndVisibility(this._appShown)
-      if (this.isIdle) {
+    const bus = getAppBus(this)
+    if (bus && bus.savedHud) {
+      const saved = bus.savedHud
+      bus.savedHud = null
+      this.restoreSavedHud(saved)
+      this._restoredFromRecycle = true
+      this.sweepOrphanMapFiles()
+    } else {
+      this.purgeMapFiles()
+    }
+
+    if (bus) {
+      bus.attachPage(this)
+      if (bus.connOpen && this.isIdle) {
         this._pStatus = 'Connected'
         if (this.status !== 'Connected') this.status = 'Connected'
       }
+    } else {
+      const conn = interconnect.instance()
+      this._conn = conn
+      conn.onmessage = (event) => this.handleMessage(event)
+      conn.onopen = () => this.handleConnOpen()
+      conn.onclose = () => this.handleConnClose()
     }
-    conn.onclose = () => {
-      if (this.isIdle) {
-        this._pStatus = 'Standby'
-        if (this.status !== 'Standby') this.status = 'Standby'
+  },
+  handleConnOpen() {
+    this.scheduleHelloAndVisibility(this._appShown)
+    if (this.isIdle) {
+      this._pStatus = 'Connected'
+      if (this.status !== 'Connected') this.status = 'Connected'
+    }
+  },
+  handleConnClose() {
+    if (this.isIdle) {
+      this._pStatus = 'Standby'
+      if (this.status !== 'Standby') this.status = 'Standby'
+    }
+  },
+  restoreSavedHud(s) {
+    this._isLandscape = !!s.isLandscape
+    this._isLandscapeRight = !!s.isLandscapeRight
+    this._isPortrait = !this._isLandscape
+    this.isLandscapeRight = this._isLandscapeRight
+    this.isIdle = !!s.isIdle
+    this.arrowsOnly = !!s.arrowsOnly
+    this.speed = s.speed || '0'
+    this.unit = s.unit || 'km/h'
+    this._isOverspeed = !!s.isOverspeed
+    this._pSpeedColor = s.pSpeedColor || '#ffffff'
+    this.speedColor = this._pSpeedColor
+    this.distance = s.distance || '-- m'
+    this._pStreet = s.pStreet || ''
+    this._maneuver = s.maneuver || 'STRAIGHT'
+    this._pArrowSrc = s.pArrowSrc || ARROWS.STRAIGHT
+    this._lArrowSrc = s.lArrowSrc || LAND_ARROWS.STRAIGHT
+    this.arrowSrc = this._pArrowSrc
+    this.landArrowSrc = this._lArrowSrc
+    this.roundaboutExit = s.roundaboutExit || 0
+    this.landExitSrc = s.landExitSrc || ''
+    this._pNextArrowSrc = s.pNextArrowSrc || ''
+    this._pNextDistance = s.pNextDistance || ''
+    this._pShowNextTurn = !!s.pShowNextTurn
+    this.ttsMuted = !!s.ttsMuted
+    this._gpsOk = s.gpsOk
+    this.statusBadge = s.statusBadge || ''
+    this.statusBadgeColor = s.statusBadgeColor || '#a1a1aa'
+    this._offRoute = !!s.offRoute
+    this._pStatusColor = s.pStatusColor || '#3b82f6'
+    this.statusColor = this._pStatusColor
+    this._arcStep = s.arcStep || 0
+    this._lastProgress = (typeof s.lastProgress === 'number') ? s.lastProgress : -1
+    this.rallyArcSrc = s.rallyArcSrc || '/common/rally_arc_0.png'
+    this.rallyArcLandSrc = s.rallyArcLandSrc || resolveLandRallyArc(0, this._isLandscapeRight)
+    this._lastNavStatus = s.lastNavStatus || 'Live'
+    this._pStatus = s.pStatus || 'Live'
+    this.status = this._pStatus
+    this._serverSleep = !!s.serverSleep
+    this.isSleeping = !!s.isSleeping
+    this._lastCompletedFrameId = (typeof s.lastCompletedFrameId === 'number') ? s.lastCompletedFrameId : -1
+    this.mapSrc = s.mapSrc || ''
+    this.showPortrait = !this.isIdle && !this._isLandscape
+    this.showLandscape = !this.isIdle && this._isLandscape
+    this.showMapImage = !this.isIdle && !this.arrowsOnly && this.mapSrc.length > 0
+    if (this.showLandscape) {
+      this.flushLandscapeState()
+    } else if (this.showPortrait) {
+      this.flushPortraitState()
+    }
+  },
+  snapshotHudForRecycle() {
+    return {
+      isIdle: this.isIdle,
+      isLandscape: this._isLandscape,
+      isLandscapeRight: this._isLandscapeRight,
+      arrowsOnly: this.arrowsOnly,
+      speed: this.speed,
+      unit: this.unit,
+      isOverspeed: this._isOverspeed,
+      pSpeedColor: this._pSpeedColor,
+      distance: this.distance,
+      pStreet: this._pStreet,
+      maneuver: this._maneuver,
+      pArrowSrc: this._pArrowSrc,
+      lArrowSrc: this._lArrowSrc,
+      roundaboutExit: this.roundaboutExit,
+      landExitSrc: this.landExitSrc,
+      pNextArrowSrc: this._pNextArrowSrc,
+      pNextDistance: this._pNextDistance,
+      pShowNextTurn: this._pShowNextTurn,
+      ttsMuted: this.ttsMuted,
+      gpsOk: this._gpsOk,
+      statusBadge: this.statusBadge,
+      statusBadgeColor: this.statusBadgeColor,
+      offRoute: this._offRoute,
+      pStatusColor: this._pStatusColor,
+      arcStep: this._arcStep,
+      lastProgress: this._lastProgress,
+      rallyArcSrc: this.rallyArcSrc,
+      rallyArcLandSrc: this.rallyArcLandSrc,
+      lastNavStatus: this._lastNavStatus,
+      pStatus: this._pStatus,
+      serverSleep: this._serverSleep,
+      isSleeping: this.isSleeping,
+      lastCompletedFrameId: this._lastCompletedFrameId,
+      mapSrc: this.mapSrc
+    }
+  },
+  clearRecycleTimer() {
+    if (this._recycleTimer) {
+      clearTimeout(this._recycleTimer)
+      this._recycleTimer = null
+    }
+  },
+  // Periodically bounces through /pages/flush so Vela destroys the page DOM and evicts all URI-keyed <image> bitmaps.
+  scheduleRecycleCheck() {
+    this.clearRecycleTimer()
+    this._recycleTimer = setTimeout(() => {
+      this._recycleTimer = null
+      if (
+        this._destroyed ||
+        this._recycling ||
+        this._mapRenderCount < MAP_RECYCLE_FRAMES ||
+        !this._appShown ||
+        this.isIdle ||
+        this.isSleeping ||
+        this.arrowsOnly ||
+        this._mapWriting ||
+        this._pendingMap ||
+        this._rxTotal > 0 ||
+        this.showCall ||
+        this.showActions
+      ) {
+        return
       }
-    }
+      const bus = getAppBus(this)
+      if (!bus) {
+        this._mapRenderCount = 0
+        return
+      }
+      const prev = this._prevMapUri
+      const older = this._olderMapUri
+      this._prevMapUri = ''
+      this._olderMapUri = ''
+      if (prev && prev !== this.mapSrc) {
+        try { file.delete({ uri: prev }) } catch (e) {}
+      }
+      if (older && older !== this.mapSrc && older !== prev) {
+        try { file.delete({ uri: older }) } catch (e) {}
+      }
+      bus.savedHud = this.snapshotHudForRecycle()
+      this._recycling = true
+      try {
+        router.replace({ uri: '/pages/flush' })
+      } catch (e) {
+        this._recycling = false
+        bus.savedHud = null
+        this._mapRenderCount = 0
+      }
+    }, 220)
   },
   handleMessage(event) {
     let msg = null
@@ -591,10 +775,16 @@ export default {
       this.distSprites = toSprites(this.distance, 'd', D_W, D_H, this._isLandscapeRight)
     }
     if (this.showMapImage) this.showMapImage = false
+    this.clearRecycleTimer()
     const old = this.mapSrc
     const prev = this._prevMapUri
+    const older = this._olderMapUri
     this._prevMapUri = ''
+    this._olderMapUri = ''
     this._mapWriteToken++
+    if (this._pendingMap) {
+      this.scheduleAck(this._pendingMap.id)
+    }
     this._pendingMap = null
     this._lastCompletedFrameId = -1
     if (this.mapSrc !== '') this.mapSrc = ''
@@ -602,11 +792,15 @@ export default {
     if (this.status !== 'Standby') this.status = 'Standby'
     this.updateStatusBadge(msg)
     if (old) {
-      this.scheduleDeleteFile(old, 250)
+      this.scheduleDeleteFile(old, 400)
     }
     if (prev && prev !== old) {
-      this.scheduleDeleteFile(prev, 250)
+      this.scheduleDeleteFile(prev, 400)
     }
+    if (older && older !== old && older !== prev) {
+      this.scheduleDeleteFile(older, 400)
+    }
+    this.sweepOrphanMapFiles()
   },
   handleOrientation(orientation) {
     const isRight = (orientation === 'landscape_right')
@@ -615,12 +809,18 @@ export default {
     if (changed) {
       const old = this.mapSrc
       const prev = this._prevMapUri
+      const older = this._olderMapUri
       this._prevMapUri = ''
+      this._olderMapUri = ''
+      if (this._pendingMap) {
+        this.scheduleAck(this._pendingMap.id)
+      }
       this._pendingMap = null
       if (this.mapSrc !== '') this.mapSrc = ''
       if (this.showMapImage) this.showMapImage = false
-      if (old) this.scheduleDeleteFile(old, 250)
-      if (prev && prev !== old) this.scheduleDeleteFile(prev, 250)
+      if (old) this.scheduleDeleteFile(old, 400)
+      if (prev && prev !== old) this.scheduleDeleteFile(prev, 400)
+      if (older && older !== old && older !== prev) this.scheduleDeleteFile(older, 400)
     }
     this._isLandscape = land
     this._isLandscapeRight = isRight
@@ -829,7 +1029,7 @@ export default {
     this.sendHello()
     this._helloVisTimer = setTimeout(() => {
       this._helloVisTimer = null
-      if (this._conn) this.sendVisibility(visible)
+      if (!this._destroyed) this.sendVisibility(visible)
     }, 150)
   },
   clearDeleteTimers() {
@@ -844,7 +1044,12 @@ export default {
     const t = setTimeout(() => {
       const idx = this._deleteTimers.indexOf(t)
       if (idx >= 0) this._deleteTimers.splice(idx, 1)
-      if (uri !== this.mapSrc && uri !== this._prevMapUri && uri !== this._mapWriteUri) {
+      if (
+        uri !== this.mapSrc &&
+        uri !== this._prevMapUri &&
+        uri !== this._olderMapUri &&
+        uri !== this._mapWriteUri
+      ) {
         try { file.delete({ uri: uri }) } catch (e) {}
       }
     }, delayMs)
@@ -868,7 +1073,7 @@ export default {
       if (miss.length > 0) {
         this.sendJson({ type: 'ack', id: frameId, ok: false, miss: miss })
       }
-    }, 1500)
+    }, 2200)
   },
   handleChunkBegin(msg) {
     const total = (typeof msg.n === 'number' && isFinite(msg.n)) ? Math.floor(msg.n) : 0
@@ -913,7 +1118,6 @@ export default {
       this._rxLen = 0
       this._rxStartedAt = 0
       this._lastCompletedFrameId = msg.id
-      this.scheduleAck(msg.id)
       this.saveMap(msg.id, parts)
     }
   },
@@ -945,10 +1149,12 @@ export default {
     const lSrc = resolveLandRallyArc(this._arcStep, isRight)
     if (this.rallyArcLandSrc !== lSrc) this.rallyArcLandSrc = lSrc
   },
-  // One write per frame: unique URI per frame busts Vela FW 2.3.98's URI-keyed <image> cache.
+  // One write per frame: unique URI per frame busts Vela FW 2.3.98's URI-keyed <image> cache,
+  // paired with post-write ACK backpressure and periodic /pages/flush DOM+ImageCache recycling.
   saveMap(id, parts) {
-    if (!this._appShown || this.isSleeping || this.isIdle) {
+    if (!this._appShown || this.isSleeping || this.isIdle || this._recycling) {
       this._pendingMap = null
+      this.scheduleAck(id)
       return
     }
     const now = Date.now()
@@ -961,11 +1167,15 @@ export default {
         this._mapWriteWarned = false
         this._mapWriteUri = ''
         this._mapWriteToken++
-        if (stuckUri && stuckUri !== this.mapSrc && stuckUri !== this._prevMapUri) {
-          this.scheduleDeleteFile(stuckUri, 300)
+        if (stuckUri && stuckUri !== this.mapSrc && stuckUri !== this._prevMapUri && stuckUri !== this._olderMapUri) {
+          this.scheduleDeleteFile(stuckUri, 500)
         }
       } else {
+        const oldPending = this._pendingMap
         this._pendingMap = { id: id, parts: parts }
+        if (oldPending && oldPending.id !== id) {
+          this.scheduleAck(oldPending.id)
+        }
         return
       }
     }
@@ -977,11 +1187,13 @@ export default {
     if (b64.length === 0 || b64.length > MAX_MAP_B64_LEN) {
       this._mapWriting = false
       this._mapWriteStartedAt = 0
+      this.scheduleAck(id)
       return
     }
     const uri = 'internal://files/m_' + (now % 1000000) + '_' + id + '.jpg'
     this._mapWriteUri = uri
     const finishWrite = () => {
+      this.scheduleAck(id)
       if (token !== this._mapWriteToken) return
       this._mapWriting = false
       this._mapWriteStartedAt = 0
@@ -989,8 +1201,13 @@ export default {
       this._mapWriteUri = ''
       const pending = this._pendingMap
       this._pendingMap = null
-      if (pending && !this.isIdle && !this.isSleeping && this._appShown && pending.id >= this._lastCompletedFrameId) {
+      if (pending && !this.isIdle && !this.isSleeping && this._appShown && !this._recycling && pending.id >= this._lastCompletedFrameId) {
         this.saveMap(pending.id, pending.parts)
+      } else {
+        if (pending) this.scheduleAck(pending.id)
+        if (this._mapRenderCount >= MAP_RECYCLE_FRAMES) {
+          this.scheduleRecycleCheck()
+        }
       }
     }
     try {
@@ -1000,18 +1217,20 @@ export default {
         success: () => {
           // Delete orphaned file and ignore late callbacks from a stale/idle-reset write.
           if (token !== this._mapWriteToken) {
-            if (uri !== this.mapSrc && uri !== this._prevMapUri) {
-              this.scheduleDeleteFile(uri, 250)
+            this.scheduleAck(id)
+            if (uri !== this.mapSrc && uri !== this._prevMapUri && uri !== this._olderMapUri) {
+              this.scheduleDeleteFile(uri, 500)
             }
             return
           }
-          if (this.isIdle || !this._appShown || id < this._lastCompletedFrameId) {
-            this.scheduleDeleteFile(uri, 250)
+          if (this.isIdle || !this._appShown || this._recycling || id < this._lastCompletedFrameId) {
+            this.scheduleDeleteFile(uri, 500)
             finishWrite()
             return
           }
           const prevUri = this.mapSrc
           const oldPrev = this._prevMapUri
+          const oldOlder = this._olderMapUri
           this.mapSrc = uri
           const nextShow = !this.arrowsOnly && uri.length > 0
           if (this.showMapImage !== nextShow) this.showMapImage = nextShow
@@ -1022,21 +1241,19 @@ export default {
             }
           }
           this._prevMapUri = prevUri
-          if (oldPrev && oldPrev !== uri && oldPrev !== prevUri) {
-            this.scheduleDeleteFile(oldPrev, 250)
+          this._olderMapUri = oldPrev
+          if (oldOlder && oldOlder !== uri && oldOlder !== prevUri && oldOlder !== oldPrev) {
+            this.scheduleDeleteFile(oldOlder, 650)
           }
-          this._mapGcCount = (this._mapGcCount || 0) + 1
-          if (this._mapGcCount >= 16) {
-            this._mapGcCount = 0
-            this.sweepOrphanMapFiles()
-          }
+          this._mapRenderCount = (this._mapRenderCount || 0) + 1
           finishWrite()
         },
         fail: (data, code) => {
-          if (uri !== this.mapSrc && uri !== this._prevMapUri) {
-            this.scheduleDeleteFile(uri, 250)
+          if (uri !== this.mapSrc && uri !== this._prevMapUri && uri !== this._olderMapUri) {
+            this.scheduleDeleteFile(uri, 500)
           }
           if (token !== this._mapWriteToken) {
+            this.scheduleAck(id)
             return
           }
           const err = 'FE:' + code
@@ -1047,10 +1264,11 @@ export default {
         }
       })
     } catch (e) {
-      if (uri !== this.mapSrc && uri !== this._prevMapUri) {
-        this.scheduleDeleteFile(uri, 250)
+      if (uri !== this.mapSrc && uri !== this._prevMapUri && uri !== this._olderMapUri) {
+        this.scheduleDeleteFile(uri, 500)
       }
       if (token !== this._mapWriteToken) {
+        this.scheduleAck(id)
         return
       }
       const err = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
@@ -1073,8 +1291,9 @@ export default {
             if ((u.indexOf('/m_') >= 0 || u.indexOf('/nav_') >= 0) &&
                 u !== this.mapSrc &&
                 u !== this._prevMapUri &&
+                u !== this._olderMapUri &&
                 u !== this._mapWriteUri) {
-              this.scheduleDeleteFile(u, 150 + i * 40)
+              this.scheduleDeleteFile(u, 200 + i * 50)
             }
           }
         },
@@ -1128,6 +1347,11 @@ export default {
     }
   },
   sendJson(payload) {
+    const bus = getAppBus(this)
+    if (bus) {
+      bus.sendJson(payload)
+      return
+    }
     try {
       const conn = this._conn || interconnect.instance()
       if (!this._conn) this._conn = conn
@@ -1135,7 +1359,7 @@ export default {
     } catch (e) {}
   },
   sendHello() {
-    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.54' })
+    this.sendJson({ type: 'hi', w: 192, h: 490, ver: '0.9.55' })
   },
   sendVisibility(visible) {
     this.sendJson({ type: 'vis', on: !!visible })
@@ -1282,11 +1506,20 @@ export default {
   },
   onShow() {
     this._appShown = true
-    this.scheduleHelloAndVisibility(true)
+    if (this._restoredFromRecycle) {
+      this._restoredFromRecycle = false
+    } else {
+      this.scheduleHelloAndVisibility(true)
+    }
     this.setScreenKeepOn(!this.isSleeping, true)
   },
   onHide() {
     this._appShown = false
+    this.clearRecycleTimer()
+    if (this._recycling) return
+    if (this._pendingMap) {
+      this.scheduleAck(this._pendingMap.id)
+    }
     this._pendingMap = null
     this.resetRx()
     this.clearHelloVisTimer()
@@ -1295,8 +1528,9 @@ export default {
     this.sweepOrphanMapFiles()
   },
   onDestroy() {
+    this._destroyed = true
+    this.clearRecycleTimer()
     this.clearHelloVisTimer()
-    this.sendVisibility(false)
     this.clearRxCheckTimer()
     this.clearAckTimer()
     this.clearDeleteTimers()
@@ -1308,6 +1542,10 @@ export default {
     this.clearPeekTimer()
     this.clearCallTimer()
     this.clearVibTimers()
+    const bus = getAppBus(this)
+    if (bus) {
+      bus.detachPage(this)
+    }
     if (this._conn) {
       try {
         this._conn.onmessage = null
@@ -1316,6 +1554,9 @@ export default {
       } catch (e) {}
       this._conn = null
     }
+    if (this._recycling) return
+    if (bus) bus.savedHud = null
+    this.sendVisibility(false)
     this.setScreenKeepOn(false, true)
     this.purgeMapFiles()
   },

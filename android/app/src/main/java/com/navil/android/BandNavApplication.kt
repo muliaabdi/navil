@@ -364,11 +364,11 @@ class BandNavApplication : Application() {
                         // The map runs beside this loop so it never holds back arrows and distance.
                         if (!arrowsOnly && !shouldSleep) {
                             val myManeuver = navStep.maneuver.name
-                            if (mapJob?.isActive == true && inFlightMapManeuver != myManeuver) {
-                                mapJob?.cancel()
-                                mapJob = null
-                            }
-                            if (mapJob?.isActive != true) {
+                            if (mapJob?.isActive == true) {
+                                if (inFlightMapManeuver != myManeuver) {
+                                    darkMapPolicy.forceNext()
+                                }
+                            } else {
                                 inFlightMapManeuver = myManeuver
                                 mapJob = launch {
                                     try {

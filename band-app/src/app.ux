@@ -1,7 +1,90 @@
 <script>
+import interconnect from '@system.interconnect'
+
 export default {
   onCreate() {
-    console.log('BandNav Vela created')
+    this._conn = null
+    this.activePage = null
+    this.savedHud = null
+    this.pendingEvents = []
+    this.connOpen = false
+    try { globalThis.__navilApp = this } catch (e) {}
+    this.ensureConn()
+  },
+  ensureConn() {
+    if (this._conn) return this._conn
+    try {
+      const conn = interconnect.instance()
+      this._conn = conn
+      conn.onmessage = (event) => {
+        const page = this.activePage
+        if (page && !page._destroyed) {
+          page.handleMessage(event)
+          return
+        }
+        // Buffer latest control/HUD messages during a 25ms page cache recycle; skip bulk map chunks.
+        const raw = event && event.data
+        if (typeof raw === 'string' && (raw.indexOf('"jc"') >= 0 || raw.indexOf('"jb"') >= 0)) {
+          return
+        }
+        if (this.pendingEvents.length >= 6) {
+          this.pendingEvents.shift()
+        }
+        this.pendingEvents.push(event)
+      }
+      conn.onopen = () => {
+        this.connOpen = true
+        const page = this.activePage
+        if (page && !page._destroyed && typeof page.handleConnOpen === 'function') {
+          page.handleConnOpen()
+        }
+      }
+      conn.onclose = () => {
+        this.connOpen = false
+        const page = this.activePage
+        if (page && !page._destroyed && typeof page.handleConnClose === 'function') {
+          page.handleConnClose()
+        }
+      }
+      return conn
+    } catch (e) {
+      return null
+    }
+  },
+  attachPage(page) {
+    this.activePage = page
+    this.ensureConn()
+    if (this.pendingEvents.length > 0) {
+      const queued = this.pendingEvents.splice(0, this.pendingEvents.length)
+      for (let i = 0; i < queued.length; i++) {
+        if (page._destroyed) break
+        page.handleMessage(queued[i])
+      }
+    }
+  },
+  detachPage(page) {
+    if (this.activePage === page) {
+      this.activePage = null
+    }
+  },
+  sendJson(payload) {
+    try {
+      const conn = this.ensureConn()
+      if (conn) conn.send({ data: JSON.stringify(payload) })
+    } catch (e) {}
+  },
+  onDestroy() {
+    this.activePage = null
+    this.savedHud = null
+    this.pendingEvents = []
+    if (this._conn) {
+      try {
+        this._conn.onmessage = null
+        this._conn.onopen = null
+        this._conn.onclose = null
+      } catch (e) {}
+      this._conn = null
+    }
   }
 }
 </script>

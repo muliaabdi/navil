@@ -25,32 +25,35 @@ class DarkMapSyncPolicyTest {
 
     @Test
     fun skipsWhenNothingMeaningfulChanged() {
-        // 0.00003 deg of latitude is about 3.3 m (< 5 m), heading 9 deg (< 10 deg), elapsed 4999 ms (< 5000 ms).
-        assertFalse(send(nowMs = 5_999L, heading = 9f, center = GeoCoord(-6.20883, 106.8456)))
+        // 0.00008 deg of latitude is about 8.9 m (< 12 m), heading 11 deg (< 12 deg), elapsed 6999 ms (< 7000 ms).
+        assertFalse(send(nowMs = 7_999L, heading = 11f, center = GeoCoord(-6.20888, 106.8456)))
     }
 
     @Test
-    fun resendsAfterMoving5Meters() {
-        // Suppressed inside the 1s min-gap cooldown, then sent once 1s has elapsed.
-        assertFalse(send(nowMs = 1_999L, center = GeoCoord(-6.20886, 106.8456)))
-        // 0.00006 deg of latitude is about 6.7 m (>= 5 m).
-        assertTrue(send(nowMs = 2_000L, center = GeoCoord(-6.20886, 106.8456)))
+    fun resendsAfterMoving12MetersPastCooldown() {
+        // Suppressed inside the 1.8s min-gap cooldown, then sent once 1.8s has elapsed.
+        // 0.00012 deg of latitude is about 13.3 m (>= 12 m).
+        val moved = GeoCoord(-6.20892, 106.8456)
+        assertFalse(send(nowMs = 2_799L, center = moved))
+        assertTrue(send(nowMs = 2_800L, center = moved))
     }
 
     @Test
     fun resendsOnHeadingChangeIncludingAcrossNorth() {
-        assertFalse(send(nowMs = 1_999L, heading = 350f))
-        assertFalse(send(nowMs = 2_000L, heading = 351f))
-        assertTrue(send(nowMs = 2_000L, heading = 350f))
+        assertFalse(send(nowMs = 2_799L, heading = 348f))
+        assertFalse(send(nowMs = 2_800L, heading = 349f))
+        assertTrue(send(nowMs = 2_800L, heading = 348f))
     }
 
     @Test
-    fun resendsOnManeuverOrientationAndInterval() {
-        // Maneuver and orientation changes bypass the 1s min-gap cooldown.
-        assertTrue(send(nowMs = 1_100L, maneuver = "TURN_LEFT"))
-        assertTrue(send(nowMs = 1_200L, maneuver = "TURN_LEFT", orientation = "landscape"))
-        assertTrue(send(nowMs = 1_300L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
-        assertTrue(send(nowMs = 6_300L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
+    fun resendsImmediatelyOnOrientationAndRespectsCooldownOnManeuver() {
+        // Maneuver change honors post-upload flash cooldown (1.8s) to prevent back-to-back burst frames.
+        assertFalse(send(nowMs = 1_500L, maneuver = "TURN_LEFT"))
+        assertTrue(send(nowMs = 2_800L, maneuver = "TURN_LEFT"))
+        // Orientation changes still refresh immediately because existing map rotation no longer matches screen layout.
+        assertTrue(send(nowMs = 2_900L, maneuver = "TURN_LEFT", orientation = "landscape"))
+        assertTrue(send(nowMs = 3_000L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
+        assertTrue(send(nowMs = 10_000L, maneuver = "TURN_LEFT", orientation = "landscape_right"))
     }
 
     @Test

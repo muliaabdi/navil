@@ -381,9 +381,18 @@ final class BandStreamController: ObservableObject {
         let maneuver = navEngine?.currentStep?.maneuver.velaKey ?? ""
         let currentOrientation = orientation
         if mapTask != nil {
-            guard inFlightMapManeuver != maneuver || inFlightMapOrientation != currentOrientation else { return }
-            mapTask?.cancel()
-            mapTask = nil
+            // Never abort an in-flight chunked upload just because the step maneuver advanced;
+            // let it finish cleanly and queue a post-cooldown refresh instead. Only cancel on screen rotation.
+            if inFlightMapOrientation != currentOrientation {
+                mapTask?.cancel()
+                mapTask = nil
+                bleManager?.clearPendingBulkWrites()
+            } else {
+                if inFlightMapManeuver != maneuver {
+                    forceNextMapRefresh()
+                }
+                return
+            }
         }
         inFlightMapManeuver = maneuver
         inFlightMapOrientation = currentOrientation
@@ -510,6 +519,7 @@ final class BandStreamController: ObservableObject {
             headingDegrees: heading,
             route: route,
             orientation: currentOrientation,
+            jpegQuality: 0.64,
             zoom: zoom,
             panOffsetX: mapPanOffsetX,
             panOffsetY: mapPanOffsetY

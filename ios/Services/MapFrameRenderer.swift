@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import MapKit
 import UIKit
 
@@ -15,7 +16,7 @@ enum MapFrameRenderer {
         route: NavRoute?,
         orientation: String = BandOrientation.portrait,
         landscape: Bool = false,
-        jpegQuality: CGFloat = 0.78,
+        jpegQuality: CGFloat = 0.64,
         zoom: Int = NavilConstants.bandMapZoomDefault,
         panOffsetX: CGFloat = 0,
         panOffsetY: CGFloat = 0
@@ -51,6 +52,8 @@ enum MapFrameRenderer {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = true
+        // Force 8-bit standard range so Display P3 iPhones never emit wide-gamut buffers or ICC profiles.
+        format.preferredRange = .standard
         let baseImg = UIGraphicsImageRenderer(size: drawSize, format: format).image { ctx in
             let cg = ctx.cgContext
             cg.setFillColor(UIColor(red: 24/255, green: 34/255, blue: 48/255, alpha: 1.0).cgColor)
@@ -110,13 +113,59 @@ enum MapFrameRenderer {
         } else {
             finalImg = baseImg
         }
-        var quality = min(max(jpegQuality, 0.28), 0.88)
-        var jpeg = finalImg.jpegData(compressionQuality: quality)
-        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.15 {
-            quality -= 0.06
-            jpeg = finalImg.jpegData(compressionQuality: quality)
+        var quality = min(max(jpegQuality, 0.24), 0.82)
+        var jpeg = encodeBaselineJpeg(finalImg, quality: quality)
+        while let data = jpeg, data.count > NavilConstants.mapMaxBytes, quality > 0.08 {
+            quality = max(0.08, quality - 0.06)
+            jpeg = encodeBaselineJpeg(finalImg, quality: quality)
+            if quality <= 0.08 { break }
         }
         return jpeg
+    }
+
+    /// Encodes an 8-bit baseline JFIF without Display P3 `ICC_PROFILE` (`APP2`) or `Exif` (`APP1`) segments,
+    /// matching Android Skia's bare JPEG stream for Vela FW 2.3.98's embedded decoder.
+    static func encodeBaselineJpeg(_ image: UIImage, quality: CGFloat) -> Data? {
+        let width = Int(image.size.width.rounded())
+        let height = Int(image.size.height.rounded())
+        guard width > 0, height > 0 else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        if let cg = image.cgImage, image.imageOrientation == .up {
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        } else {
+            UIGraphicsPushContext(ctx)
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            image.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
+            UIGraphicsPopContext()
+        }
+        guard let strippedImage = ctx.makeImage() else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        let props: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: min(max(quality, 0.05), 1.0)
+        ]
+        CGImageDestinationAddImage(dest, strippedImage, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        return out as Data
     }
 
     @MainActor

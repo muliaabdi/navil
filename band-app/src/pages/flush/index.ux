@@ -1,0 +1,36 @@
+<template>
+  <div class="root"></div>
+</template>
+
+<script>
+import router from '@system.router'
+
+export default {
+  onInit() {
+    this._timer = null
+  },
+  onShow() {
+    if (this._timer) clearTimeout(this._timer)
+    this._timer = setTimeout(() => {
+      this._timer = null
+      try {
+        router.replace({ uri: '/pages/index' })
+      } catch (e) {}
+    }, 25)
+  },
+  onDestroy() {
+    if (this._timer) {
+      clearTimeout(this._timer)
+      this._timer = null
+    }
+  }
+}
+</script>
+
+<style>
+.root {
+  width: 192px;
+  height: 490px;
+  background-color: #000000;
+}
+</style>

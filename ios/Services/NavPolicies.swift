@@ -113,13 +113,11 @@ struct DarkMapSyncPolicy {
         let cooldownOk = elapsed >= minInterval
         let headingDelta = CompassMath.angularDeltaDegrees(lastHeading, headingDegrees)
         let moved = lastLocation.map { location.distance(from: $0) } ?? .infinity
-        let mustRefresh = lastLocation == nil
-            || lastRouteId != routeId
-            || lastManeuver != maneuver
-            || lastOrientation != orientation
-        let due = mustRefresh
+        let immediateRefresh = lastLocation == nil || lastOrientation != orientation
+        let urgentAfterCooldown = lastRouteId != routeId || lastManeuver != maneuver || forcePending
+        let due = immediateRefresh
             || (cooldownOk && (
-                forcePending
+                urgentAfterCooldown
                     || headingDelta >= refreshHeadingDegrees
                     || moved >= refreshMeters
                     || elapsed >= refreshInterval

@@ -1,8 +1,8 @@
 {
   "package": "com.bandnav.band",
   "name": "Navil",
-  "versionName": "0.9.54",
-  "versionCode": 80,
+  "versionName": "0.9.55",
+  "versionCode": 81,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -20,6 +20,9 @@
     },
     {
       "name": "system.file"
+    },
+    {
+      "name": "system.router"
     }
   ],
   "config": {
@@ -30,6 +33,9 @@
     "entry": "pages/index",
     "pages": {
       "pages/index": {
+        "component": "index"
+      },
+      "pages/flush": {
         "component": "index"
       }
     }

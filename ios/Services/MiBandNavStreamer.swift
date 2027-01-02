@@ -26,12 +26,66 @@ final class MiBandNavStreamer {
         case recenter
     }
 
+    private enum FrameWriteAckResult {
+        case confirmed
+        case missing([Int])
+        case timedOut
+        case cancelled
+    }
+
+    @MainActor
+    private final class FrameWriteAckWaiter {
+        let frameId: Int
+        private var continuation: CheckedContinuation<FrameWriteAckResult, Never>?
+        private var timeoutTask: Task<Void, Never>?
+        private var finished = false
+
+        init(frameId: Int) {
+            self.frameId = frameId
+        }
+
+        func wait(timeoutNs: UInt64) async -> FrameWriteAckResult {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (cont: CheckedContinuation<FrameWriteAckResult, Never>) in
+                    if finished || Task.isCancelled {
+                        finished = true
+                        cont.resume(returning: .cancelled)
+                        return
+                    }
+                    continuation = cont
+                    timeoutTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: timeoutNs)
+                        guard !Task.isCancelled else { return }
+                        self?.finish(.timedOut)
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.finish(.cancelled)
+                }
+            }
+        }
+
+        func finish(_ result: FrameWriteAckResult) {
+            guard !finished else { return }
+            finished = true
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            guard let pending = continuation else { return }
+            continuation = nil
+            pending.resume(returning: result)
+        }
+    }
+
     private var frameGeneration: Int = 0
     private var lastUploadedJpeg: Data?
     private var lastFrameId: Int = -1
     private var lastFrameChunks: [String] = []
     private var isTransmittingFrame = false
+    private var frameWriteAckWaiter: FrameWriteAckWaiter?
     private static let maxRetransmitChunks = 8
+    private static let maxInlineRetransmitAttempts = 2
+    private static let minBulkChunkIntervalSeconds: TimeInterval = 0.035
 
     func resetStatusKeepalive() {
         lastStatusDate = .distantPast
@@ -39,6 +93,25 @@ final class MiBandNavStreamer {
         deltaTickCount = 0
         lastUploadedJpeg = nil
         frameGeneration += 1
+        cancelFrameWriteAckWaiter()
+    }
+
+    private func cancelFrameWriteAckWaiter() {
+        let active = frameWriteAckWaiter
+        frameWriteAckWaiter = nil
+        active?.finish(.cancelled)
+    }
+
+    /// Routes band `{ type: "ack", id, ok, miss }` into any active upload awaiting post-write confirmation.
+    /// Returns `true` when consumed by an active `sendNavFrame` waiter.
+    @discardableResult
+    func didReceiveFrameAck(frameId: Int, ok: Bool, missing: [Int]) -> Bool {
+        guard let waiter = frameWriteAckWaiter, waiter.frameId == frameId else {
+            return false
+        }
+        frameWriteAckWaiter = nil
+        waiter.finish(ok ? .confirmed : .missing(missing))
+        return true
     }
 
     init(link: MiBandBLEManager) {
@@ -331,6 +404,7 @@ final class MiBandNavStreamer {
         deltaTickCount = 0
         lastUploadedJpeg = nil
         frameGeneration += 1
+        cancelFrameWriteAckWaiter()
         guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
         let obj = Self.buildIdlePayload(phoneBat: phoneBat, gpsOk: gpsOk)
         guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
@@ -368,6 +442,7 @@ final class MiBandNavStreamer {
         if jpegData == lastUploadedJpeg { return true }
         frameGeneration += 1
         let gen = frameGeneration
+        cancelFrameWriteAckWaiter()
         // Drop any unsequenced map chunks still queued from the superseded frame.
         link.clearPendingBulkWrites()
         while isTransmittingFrame && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
@@ -399,41 +474,86 @@ final class MiBandNavStreamer {
         lastFrameId = id
         lastFrameChunks = chunks
 
-        func sendJson(_ obj: [String: Any]) {
-            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-            link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
-        }
-
-        sendJson(["type": "jb", "id": id, "n": total])
-        try? await Task.sleep(nanoseconds: 25_000_000)
-
-        for i in 0..<total {
-            guard link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen else {
-                link.clearPendingBulkWrites()
+        func sendPacedBulkJson(_ obj: [String: Any], minFloorSeconds: TimeInterval) async -> Bool {
+            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return false }
+            let packetStarted = Date()
+            let cmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data)
+            let acked = await link.sendEncryptedBulkAndAwaitAck(cmd)
+            guard acked, link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen else {
                 return false
             }
-            sendJson(["type": "jc", "id": id, "i": i, "d": chunks[i]])
-            if link.hasPendingBulkWrites {
-                // Wait for bulk chunks to drain to CoreBluetooth so chunks never reach the band in a burst.
-                while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
-                    try? await Task.sleep(nanoseconds: 15_000_000)
-                }
-            } else {
-                try? await Task.sleep(nanoseconds: 25_000_000)
+            let elapsed = Date().timeIntervalSince(packetStarted)
+            if elapsed < minFloorSeconds {
+                try? await Task.sleep(nanoseconds: UInt64((minFloorSeconds - elapsed) * 1_000_000_000))
             }
+            return link.isAuthenticated && !link.isInstallingRpk && !Task.isCancelled && frameGeneration == gen
         }
-        while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen {
-            try? await Task.sleep(nanoseconds: 15_000_000)
-        }
-        guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated else {
+
+        // Arm the QuickApp post-write ACK waiter before the final chunk so fast replies never race.
+        let initialWaiter = FrameWriteAckWaiter(frameId: id)
+        frameWriteAckWaiter = initialWaiter
+
+        guard await sendPacedBulkJson(["type": "jb", "id": id, "n": total], minFloorSeconds: 0.045) else {
+            cancelFrameWriteAckWaiter()
             link.clearPendingBulkWrites()
             return false
         }
-        lastUploadedJpeg = jpegData
-        // Give Vela FW 2.3.98 flash I/O breathing room to finish writeArrayBuffer before allowing the next frame.
-        try? await Task.sleep(nanoseconds: 45_000_000)
-        link.appendLog("Map #\(id): \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(jpegData.count)B, \(total) chunks")
-        return true
+
+        for i in 0..<total {
+            guard await sendPacedBulkJson(
+                ["type": "jc", "id": id, "i": i, "d": chunks[i]],
+                minFloorSeconds: Self.minBulkChunkIntervalSeconds
+            ) else {
+                cancelFrameWriteAckWaiter()
+                link.clearPendingBulkWrites()
+                return false
+            }
+        }
+
+        // Wait for the band QuickApp to finish `file.writeArrayBuffer` (or request missing chunk retransmit)
+        // before marking the frame complete and starting the post-upload cooldown.
+        var activeWaiter = initialWaiter
+        var retransmitAttempt = 0
+        while true {
+            let outcome = await activeWaiter.wait(timeoutNs: 1_500_000_000)
+            guard frameGeneration == gen, !Task.isCancelled, link.isAuthenticated, !link.isInstallingRpk else {
+                cancelFrameWriteAckWaiter()
+                link.clearPendingBulkWrites()
+                return false
+            }
+            switch outcome {
+            case .confirmed, .timedOut:
+                lastUploadedJpeg = jpegData
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                link.appendLog("Map #\(id): \(String(format: "%.2f", Date().timeIntervalSince(started))) s, \(jpegData.count)B, \(total) chunks")
+                return true
+            case let .missing(missingIndices):
+                guard retransmitAttempt < Self.maxInlineRetransmitAttempts else {
+                    return false
+                }
+                retransmitAttempt += 1
+                let valid = Array(Set(missingIndices.filter { $0 >= 0 && $0 < chunks.count }))
+                    .sorted()
+                    .prefix(Self.maxRetransmitChunks)
+                guard !valid.isEmpty else { return false }
+                let retryWaiter = FrameWriteAckWaiter(frameId: id)
+                frameWriteAckWaiter = retryWaiter
+                for idx in valid {
+                    guard await sendPacedBulkJson(
+                        ["type": "jc", "id": id, "i": idx, "d": chunks[idx]],
+                        minFloorSeconds: Self.minBulkChunkIntervalSeconds
+                    ) else {
+                        cancelFrameWriteAckWaiter()
+                        link.clearPendingBulkWrites()
+                        return false
+                    }
+                }
+                link.appendLog("Retransmitted \(valid.count) chunk(s) inline for frame #\(id): \(Array(valid))")
+                activeWaiter = retryWaiter
+            case .cancelled:
+                return false
+            }
+        }
     }
 
     func retransmitFrameChunks(
@@ -456,19 +576,18 @@ final class MiBandNavStreamer {
                 return
             }
             let obj: [String: Any] = ["type": "jc", "id": frameId, "i": i, "d": lastFrameChunks[i]]
-            if let data = try? JSONSerialization.data(withJSONObject: obj) {
-                link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
+            guard let data = try? JSONSerialization.data(withJSONObject: obj) else { continue }
+            let packetStarted = Date()
+            let cmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data)
+            let acked = await link.sendEncryptedBulkAndAwaitAck(cmd)
+            guard acked, link.isAuthenticated, !link.isInstallingRpk, !Task.isCancelled, frameGeneration == gen, frameId == lastFrameId else {
+                link.clearPendingBulkWrites()
+                return
             }
-            if link.hasPendingBulkWrites {
-                while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen && frameId == lastFrameId {
-                    try? await Task.sleep(nanoseconds: 15_000_000)
-                }
-            } else {
-                try? await Task.sleep(nanoseconds: 25_000_000)
+            let elapsed = Date().timeIntervalSince(packetStarted)
+            if elapsed < Self.minBulkChunkIntervalSeconds {
+                try? await Task.sleep(nanoseconds: UInt64((Self.minBulkChunkIntervalSeconds - elapsed) * 1_000_000_000))
             }
-        }
-        while link.hasPendingBulkWrites && link.isAuthenticated && !Task.isCancelled && frameGeneration == gen && frameId == lastFrameId {
-            try? await Task.sleep(nanoseconds: 15_000_000)
         }
         link.appendLog("Retransmitted \(valid.count) chunk(s) for frame #\(frameId): \(Array(valid))")
     }

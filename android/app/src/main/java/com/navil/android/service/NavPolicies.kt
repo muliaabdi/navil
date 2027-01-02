@@ -127,13 +127,12 @@ class DarkMapSyncPolicy {
         val headingDelta = abs(((headingDegrees - lastHeading + 540f) % 360f) - 180f)
         val elapsed = nowMs - lastTimeMs
         val cooldownOk = elapsed >= BandConstants.MAP_MIN_INTERVAL_MS
+        val urgentAfterCooldown = lastRoute !== route || lastManeuver != maneuver || forcePending
         val due = prev == null ||
-            lastRoute !== route ||
-            lastManeuver != maneuver ||
             lastOrientation != orientation ||
             (
                 cooldownOk && (
-                    forcePending ||
+                    urgentAfterCooldown ||
                         headingDelta >= BandConstants.MAP_REFRESH_HEADING_DEGREES ||
                         metersBetween(prev, center) >= BandConstants.MAP_REFRESH_METERS ||
                         elapsed >= BandConstants.MAP_REFRESH_INTERVAL_MS

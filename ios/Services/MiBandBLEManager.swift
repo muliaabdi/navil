@@ -74,8 +74,66 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         var payload: QueuedPayload?
         var chunks: [Data] = []
         var started: Bool = false
+        var sentSeq: UInt8? = nil
+        var onFrameSent: ((UInt8) -> Void)? = nil
+        var onDropped: (() -> Void)? = nil
+    }
+    @MainActor
+    private final class BulkPacketAckWaiter {
+        let id = UUID()
+        var assignedSeq: UInt8?
+        private var continuation: CheckedContinuation<Bool, Never>?
+        private var timeoutTask: Task<Void, Never>?
+        private var finished = false
+        private weak var owner: MiBandBLEManager?
+
+        init(owner: MiBandBLEManager) {
+            self.owner = owner
+        }
+
+        func armTimeout(nanoseconds: UInt64) {
+            guard !finished, timeoutTask == nil else { return }
+            timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                guard !Task.isCancelled else { return }
+                // Do not abort a whole map frame on a single missed BLE ACK notification; QuickApp ack.miss recovers lost chunks.
+                self?.finish(true)
+            }
+        }
+
+        func wait(enqueue: (BulkPacketAckWaiter) -> Void) async -> Bool {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    if finished || Task.isCancelled {
+                        finished = true
+                        owner?.removeBulkAckWaiter(id)
+                        cont.resume(returning: false)
+                        return
+                    }
+                    continuation = cont
+                    enqueue(self)
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.finish(false)
+                }
+            }
+        }
+
+        func finish(_ ok: Bool) {
+            guard !finished else { return }
+            finished = true
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            owner?.removeBulkAckWaiter(id)
+            guard let pending = continuation else { return }
+            continuation = nil
+            pending.resume(returning: ok)
+        }
     }
     private var writeQueue: [QueuedFrame] = []
+    private var bulkAckWaiters: [UUID: BulkPacketAckWaiter] = [:]
+    private var recentAckedSeqs: [UInt8] = []
     /// Band ACKs seen since the RPK installer last reset it.
     var ackCount = 0
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
@@ -290,7 +348,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         isAuthenticated = false
         sessionKeys = nil
         rxBuffer = Data()
-        writeQueue.removeAll()
+        dropAllQueuedWrites()
         connectionStatus = "Connecting..."
         centralManager.connect(peripheral, options: nil)
         appendLog("Connecting to \(peripheral.name ?? "Mi Band 9")...")
@@ -319,7 +377,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         sessionKeys = nil
         rxBuffer = Data()
         loggedMaxWriteLength = false
-        writeQueue.removeAll()
+        dropAllQueuedWrites()
         streamer.resetStatusKeepalive()
     }
 
@@ -452,23 +510,63 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     // MARK: - Transport Helpers (BLE V2 005E/005F)
 
-    /// Drops unstarted bulk (map chunk) frames before sequencing so superseded frames never create a Vela v5 seq gap.
+    private func removeBulkAckWaiter(_ id: UUID) {
+        bulkAckWaiters.removeValue(forKey: id)
+    }
+
+    private func dropAllQueuedWrites() {
+        let queued = writeQueue
+        writeQueue.removeAll()
+        for frame in queued {
+            frame.onDropped?()
+        }
+        recentAckedSeqs.removeAll()
+        let waiters = Array(bulkAckWaiters.values)
+        bulkAckWaiters.removeAll()
+        for waiter in waiters {
+            waiter.finish(false)
+        }
+    }
+
+    /// Drops unstarted bulk (map chunk) frames before sequencing so superseded frames never create a Vela v5 seq gap,
+    /// and wakes any awaiting bulk sender immediately without truncating an already-started frame on the wire.
     func clearPendingBulkWrites() {
-        writeQueue.removeAll { $0.tier == .bulk && !$0.started }
+        var kept: [QueuedFrame] = []
+        kept.reserveCapacity(writeQueue.count)
+        for frame in writeQueue {
+            if frame.tier == .bulk && !frame.started {
+                frame.onDropped?()
+            } else {
+                kept.append(frame)
+            }
+        }
+        writeQueue = kept
+        let waiters = Array(bulkAckWaiters.values)
+        for waiter in waiters {
+            waiter.finish(false)
+        }
     }
 
     private func enqueueFrame(_ frame: QueuedFrame) {
-        guard activePeripheral != nil, charTx5F != nil else { return }
+        guard activePeripheral != nil, charTx5F != nil else {
+            frame.onDropped?()
+            return
+        }
         if frame.tier != .ack {
             while writeQueue.count >= Self.maxWriteQueueFrames {
                 if let dropIdx = writeQueue.firstIndex(where: { $0.tier == .bulk && !$0.started }) {
-                    writeQueue.remove(at: dropIdx)
+                    let dropped = writeQueue.remove(at: dropIdx)
+                    dropped.onDropped?()
                 } else if frame.tier == .control,
                           let dropIdx = writeQueue.firstIndex(where: { $0.tier == .control && !$0.started }) {
-                    writeQueue.remove(at: dropIdx)
+                    let dropped = writeQueue.remove(at: dropIdx)
+                    dropped.onDropped?()
                 } else {
                     // Never drop an already-started frame or an unsequenced auth/control frame blindly; drop incoming bulk instead.
-                    if frame.tier == .bulk { return }
+                    if frame.tier == .bulk {
+                        frame.onDropped?()
+                        return
+                    }
                     break
                 }
             }
@@ -491,11 +589,15 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         channel: UInt8,
         opcode: UInt8,
         payload: Data,
-        tier: FrameTier
+        tier: FrameTier,
+        onFrameSent: ((UInt8) -> Void)? = nil,
+        onDropped: (() -> Void)? = nil
     ) {
         enqueueFrame(QueuedFrame(
             tier: tier,
-            payload: .dataFrame(fixedSeq: fixedSeq, channel: channel, opcode: opcode, payload: payload)
+            payload: .dataFrame(fixedSeq: fixedSeq, channel: channel, opcode: opcode, payload: payload),
+            onFrameSent: onFrameSent,
+            onDropped: onDropped
         ))
     }
 
@@ -515,6 +617,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                     rawBytes = data
                 case let .dataFrame(fixedSeq, channel, opcode, payload):
                     let seq = fixedSeq ?? nextSeq()
+                    writeQueue[0].sentSeq = seq
                     rawBytes = MiWearProtocol.encodeDataFrame(
                         seq: seq,
                         channel: channel,
@@ -522,7 +625,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                         payload: payload
                     )
                 case .none:
-                    writeQueue.removeFirst()
+                    let empty = writeQueue.removeFirst()
+                    empty.onDropped?()
                     continue
                 }
                 var chunks: [Data] = []
@@ -533,7 +637,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                     offset = end
                 }
                 guard !chunks.isEmpty else {
-                    writeQueue.removeFirst()
+                    let empty = writeQueue.removeFirst()
+                    empty.onDropped?()
                     continue
                 }
                 writeQueue[0].payload = nil
@@ -541,10 +646,15 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 writeQueue[0].started = true
             }
             let chunk = writeQueue[0].chunks.removeFirst()
+            var completedCallback: (() -> Void)?
             if writeQueue[0].chunks.isEmpty {
-                writeQueue.removeFirst()
+                let finishedFrame = writeQueue.removeFirst()
+                if let seq = finishedFrame.sentSeq, let cb = finishedFrame.onFrameSent {
+                    completedCallback = { cb(seq) }
+                }
             }
             peripheral.writeValue(chunk, for: tx, type: writeType)
+            completedCallback?()
         }
     }
 
@@ -561,6 +671,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private func nextSeq() -> UInt8 {
         let s = txSeq
         txSeq = txSeq &+ 1
+        recentAckedSeqs.removeAll { $0 == s }
         return s
     }
 
@@ -578,6 +689,45 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         )
     }
 
+    /// Enqueues one bulk Vela v5 encrypted command and waits for Mi Band 9's transport `pktAck(seq)`
+    /// so iOS BLE `writeWithoutResponse` never overruns Vela's `miwear_ble` / `interconnect` heap.
+    func sendEncryptedBulkAndAwaitAck(_ plain: Data, timeoutNs: UInt64 = 180_000_000) async -> Bool {
+        guard isAuthenticated, activePeripheral != nil, charTx5F != nil, let keys = sessionKeys else {
+            return false
+        }
+        guard let encrypted = MiWearProtocol.aes128Ctr(key: keys.encKey, data: plain) else {
+            appendLog("BLE V2: AES-128-CTR encryption failed, bulk command dropped.")
+            return false
+        }
+        let waiter = BulkPacketAckWaiter(owner: self)
+        bulkAckWaiters[waiter.id] = waiter
+        return await waiter.wait { [weak self] box in
+            guard let self else {
+                box.finish(false)
+                return
+            }
+            self.enqueueDataFrame(
+                channel: MiWearProtocol.chPb,
+                opcode: MiWearProtocol.opEncrypted,
+                payload: encrypted,
+                tier: .bulk,
+                onFrameSent: { [weak self, weak box] seq in
+                    guard let self, let box else { return }
+                    box.assignedSeq = seq
+                    if self.recentAckedSeqs.contains(seq) {
+                        self.recentAckedSeqs.removeAll { $0 == seq }
+                        box.finish(true)
+                    } else {
+                        box.armTimeout(nanoseconds: timeoutNs)
+                    }
+                },
+                onDropped: { [weak box] in
+                    box?.finish(false)
+                }
+            )
+        }
+    }
+
     private func beginAuthHandshake() {
         guard pendingAuthKey != nil, charRx5E != nil, charTx5F != nil else { return }
         txSeq = 2
@@ -590,6 +740,19 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private func handleIncomingFrame(_ frame: MiWearProtocol.Frame) {
         if frame.type == MiWearProtocol.pktAck {
             ackCount += 1
+            let matched = bulkAckWaiters.values.filter { $0.assignedSeq == frame.seq }
+            if matched.isEmpty {
+                if !recentAckedSeqs.contains(frame.seq) {
+                    if recentAckedSeqs.count >= 16 {
+                        recentAckedSeqs.removeFirst()
+                    }
+                    recentAckedSeqs.append(frame.seq)
+                }
+            } else {
+                for waiter in matched {
+                    waiter.finish(true)
+                }
+            }
             return
         }
         if isInstallingRpk && frame.type != MiWearProtocol.pktData {
@@ -711,7 +874,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                     bandVisible = visible
                     appendLog("Band visibility: \(visible ? "shown" : "hidden")")
                     onBandEvent?(event)
-                case .frameAck, .pan, .recenter:
+                case let .frameAck(frameId, ok, missing):
+                    let handledInline = streamer.didReceiveFrameAck(frameId: frameId, ok: ok, missing: missing)
+                    if ok || !handledInline {
+                        onBandEvent?(event)
+                    }
+                case .pan, .recenter:
                     onBandEvent?(event)
                 }
                 return

@@ -1,4 +1,5 @@
 import CoreLocation
+import UIKit
 import XCTest
 @testable import Navil
 
@@ -357,7 +358,7 @@ final class NavilParityTests: XCTestCase {
         var policy = DarkMapSyncPolicy()
         let t0 = Date(timeIntervalSince1970: 1_000)
         let loc0 = CLLocation(latitude: -6.91750, longitude: 107.61910)
-        let locMoved = CLLocation(latitude: -6.91742, longitude: 107.61910) // ~8.9 m
+        let locMoved = CLLocation(latitude: -6.91737, longitude: 107.61910) // ~14.5 m
 
         // Initial frame is immediately due.
         XCTAssertTrue(policy.shouldSend(
@@ -379,10 +380,10 @@ final class NavilParityTests: XCTestCase {
             orientation: BandOrientation.landscapeLeft
         )
 
-        // Visibility/pan forceNext() must still respect the 1.0 s post-upload cooldown.
+        // Visibility/pan forceNext() must respect the 1.8 s post-upload cooldown.
         policy.forceNext()
         XCTAssertFalse(policy.shouldSend(
-            now: tUploaded.addingTimeInterval(0.5),
+            now: tUploaded.addingTimeInterval(0.9),
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
@@ -390,7 +391,7 @@ final class NavilParityTests: XCTestCase {
             orientation: BandOrientation.landscapeLeft
         ))
         XCTAssertTrue(policy.shouldSend(
-            now: tUploaded.addingTimeInterval(1.0),
+            now: tUploaded.addingTimeInterval(1.8),
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
@@ -398,23 +399,68 @@ final class NavilParityTests: XCTestCase {
             orientation: BandOrientation.landscapeLeft
         ))
 
-        // Orientation or maneuver changes still refresh immediately.
+        // Maneuver changes also respect the 1.8 s post-upload flash cooldown, whereas orientation refreshes immediately.
+        let tSecond = tUploaded.addingTimeInterval(1.8)
         policy.recordSent(
-            at: tUploaded.addingTimeInterval(1.0),
+            at: tSecond,
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
             maneuver: "STRAIGHT",
             orientation: BandOrientation.landscapeLeft
         )
-        XCTAssertTrue(policy.shouldSend(
-            now: tUploaded.addingTimeInterval(1.2),
+        XCTAssertFalse(policy.shouldSend(
+            now: tSecond.addingTimeInterval(0.4),
             location: locMoved,
             headingDegrees: 0,
             routeId: nil,
             maneuver: "TURN_RIGHT",
             orientation: BandOrientation.landscapeLeft
         ))
+        XCTAssertTrue(policy.shouldSend(
+            now: tSecond.addingTimeInterval(1.8),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "TURN_RIGHT",
+            orientation: BandOrientation.landscapeLeft
+        ))
+        policy.recordSent(
+            at: tSecond.addingTimeInterval(1.8),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "TURN_RIGHT",
+            orientation: BandOrientation.landscapeLeft
+        )
+        XCTAssertTrue(policy.shouldSend(
+            now: tSecond.addingTimeInterval(2.0),
+            location: locMoved,
+            headingDegrees: 0,
+            routeId: nil,
+            maneuver: "TURN_RIGHT",
+            orientation: BandOrientation.landscapeRight
+        ))
+    }
+
+    @MainActor
+    func testBaselineJpegStripsDisplayP3IccAndExifMetadata() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 176, height: 176), format: format).image { ctx in
+            UIColor(red: 0.1, green: 0.15, blue: 0.22, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 176, height: 176))
+        }
+        guard let jpeg = MapFrameRenderer.encodeBaselineJpeg(img, quality: 0.64) else {
+            return XCTFail("Expected baseline JPEG bytes")
+        }
+        XCTAssertGreaterThan(jpeg.count, 100)
+        XCTAssertLessThanOrEqual(jpeg.count, NavilConstants.mapMaxBytes)
+        XCTAssertEqual(jpeg[0], 0xFF)
+        XCTAssertEqual(jpeg[1], 0xD8)
+        XCTAssertNil(jpeg.range(of: Data("ICC_PROFILE".utf8)))
+        XCTAssertNil(jpeg.range(of: Data("Exif".utf8)))
     }
 
     private func encodePolyline6(_ coords: [CLLocationCoordinate2D]) -> String {
